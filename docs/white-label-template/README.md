@@ -1,6 +1,6 @@
 # White-Label Institution Template (Tier 2)
 
-Put these files in your school's own tiny configuration repository — **you never fork KoAkademy Mobile**:
+Use the turnkey GitHub Template repository **[koamishin/koakademy-mobile-whitelabel](https://github.com/koamishin/koakademy-mobile-whitelabel)** (click **Use this template** or **Fork**) or copy these starter files into your own tiny config repo — **you never fork KoAkademy Mobile**:
 
 ```text
 my-school-mobile-config/

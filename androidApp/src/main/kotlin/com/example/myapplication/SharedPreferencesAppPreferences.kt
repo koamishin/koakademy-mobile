@@ -131,6 +131,36 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_NTFY_TOPIC, value).apply()
         }
 
+    override var authToken: String?
+        get() = storage.getString(KEY_AUTH_TOKEN, null)
+        set(value) {
+            storage.edit().putString(KEY_AUTH_TOKEN, value).apply()
+        }
+
+    override var cachedAccountJson: String?
+        get() = storage.getString(KEY_CACHED_ACCOUNT_JSON, null)
+        set(value) {
+            storage.edit().putString(KEY_CACHED_ACCOUNT_JSON, value).apply()
+        }
+
+    override var cachedStudentPortalJson: String?
+        get() = storage.getString(KEY_CACHED_STUDENT_PORTAL_JSON, null)
+        set(value) {
+            storage.edit().putString(KEY_CACHED_STUDENT_PORTAL_JSON, value).apply()
+        }
+
+    override var cachedFacultyPortalJson: String?
+        get() = storage.getString(KEY_CACHED_FACULTY_PORTAL_JSON, null)
+        set(value) {
+            storage.edit().putString(KEY_CACHED_FACULTY_PORTAL_JSON, value).apply()
+        }
+
+    override var lastSyncedAt: String?
+        get() = storage.getString(KEY_LAST_SYNCED_AT, null)
+        set(value) {
+            storage.edit().putString(KEY_LAST_SYNCED_AT, value).apply()
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
@@ -152,5 +182,10 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_BACKGROUND_POLLING = "background_polling_enabled"
         const val KEY_NTFY_SERVER_URL = "ntfy_server_url"
         const val KEY_NTFY_TOPIC = "ntfy_topic"
+        const val KEY_AUTH_TOKEN = "auth_token"
+        const val KEY_CACHED_ACCOUNT_JSON = "cached_account_json"
+        const val KEY_CACHED_STUDENT_PORTAL_JSON = "cached_student_portal_json"
+        const val KEY_CACHED_FACULTY_PORTAL_JSON = "cached_faculty_portal_json"
+        const val KEY_LAST_SYNCED_AT = "last_synced_at"
     }
 }

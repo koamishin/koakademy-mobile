@@ -6,17 +6,22 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,12 +57,14 @@ import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.avatarLabel
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
@@ -201,6 +209,10 @@ fun PortalScreen(
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     biometricLockEnabled: Boolean = false,
     onBiometricLockChange: (Boolean) -> Unit = {},
+    studentData: StudentPortalData = SampleStudentPortal,
+    facultyDataOverride: FacultyPortalData? = null,
+    syncState: PortalSyncState = PortalSyncState.Demo,
+    onRetrySync: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -217,7 +229,7 @@ fun PortalScreen(
         platformActions.setSecureWindow(secure)
         onDispose { platformActions.setSecureWindow(false) }
     }
-    val facultyData = portalState.applyTo(SampleFacultyPortal)
+    val facultyData = portalState.applyTo(facultyDataOverride ?: SampleFacultyPortal)
     val badges = if (account.role == PortalRole.Faculty) {
         mapOf(
             PortalTab.FacultyGrading to facultyData.pendingGrading,
@@ -256,19 +268,24 @@ fun PortalScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         InstitutionLogoBadge(institution = institution, size = 36.dp)
                         Spacer(Modifier.width(10.dp))
-                        val subtitle = when (account.role) {
-                            PortalRole.Student -> if (account.id == "2024-00123" ||
+                        val subtitle = when {
+                            !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
+                                PortalRole.Student -> "${studentData.program} · ${studentData.section}"
+                                PortalRole.Faculty -> "Faculty · ${facultyData.department}"
+                            }
+
+                            account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
                                 account.id.equals("ada.santos@school.edu", ignoreCase = true)
                             ) {
-                                "Student · ${SampleStudentPortal.section}"
+                                "Student · ${studentData.section}"
                             } else {
                                 account.role.portalName
                             }
 
-                            PortalRole.Faculty -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
+                            else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
                                 account.id.equals("m.cruz@school.edu", ignoreCase = true)
                             ) {
-                                "Faculty · Computer Science"
+                                "Faculty · ${facultyData.department}"
                             } else {
                                 account.role.portalName
                             }
@@ -291,6 +308,17 @@ fun PortalScreen(
                     }
                 },
                 actions = {
+                    if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
+                        IconButton(
+                            onClick = onRetrySync,
+                            modifier = Modifier.semantics { contentDescription = "Refresh campus data" },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showCampusId = true },
                         modifier = Modifier.semantics { contentDescription = "Open digital campus ID" },
@@ -325,50 +353,74 @@ fun PortalScreen(
             )
         },
     ) { innerPadding ->
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                (
-                    fadeIn(tween(durationMillis = 260)) +
-                        slideInVertically(animationSpec = KoMotion.offset) { height -> height / 24 }
-                    ) togetherWith fadeOut(tween(durationMillis = 140))
-            },
-            label = "portalSection",
-        ) { tab ->
-            val tabLocked = biometricLockEnabled &&
-                !portalState.sensitiveAreaUnlocked &&
-                (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading)
+        val showSyncBanner = syncState is PortalSyncState.OfflineCached ||
+            syncState is PortalSyncState.Error ||
+            syncState is PortalSyncState.Syncing
+        val contentPadding = if (showSyncBanner) {
+            PaddingValues(bottom = innerPadding.calculateBottomPadding())
+        } else {
+            innerPadding
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showSyncBanner) {
+                SyncStatusBanner(
+                    syncState = syncState,
+                    onRetry = onRetrySync,
+                    modifier = Modifier.padding(
+                        top = innerPadding.calculateTopPadding() + 4.dp,
+                        start = 20.dp,
+                        end = 20.dp,
+                        bottom = 4.dp,
+                    ),
+                )
+            }
+            AnimatedContent(
+                targetState = selectedTab,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    (
+                        fadeIn(tween(durationMillis = 260)) +
+                            slideInVertically(animationSpec = KoMotion.offset) { height -> height / 24 }
+                        ) togetherWith fadeOut(tween(durationMillis = 140))
+                },
+                label = "portalSection",
+            ) { tab ->
+                val tabLocked = biometricLockEnabled &&
+                    !portalState.sensitiveAreaUnlocked &&
+                    (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading)
 
-            if (tabLocked) {
-                val authCapability = rememberDeviceAuthCapability(platformActions)
-                PrivacyGateView(
-                    sectionName = tab.label,
-                    capability = authCapability,
-                    statusMessage = biometricStatus,
-                    onUnlock = {
-                        biometricStatus = null
-                        platformActions.authenticateWithPasskeyOrDeviceLock(
-                            title = "Unlock ${tab.label}",
-                            subtitle = "Confirm with biometrics or device screen lock",
-                            onSuccess = { portalState.sensitiveAreaUnlocked = true },
-                            onError = { message -> biometricStatus = message },
-                        )
-                    },
-                    onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
-                    onDisableLock = { onBiometricLockChange(false) },
-                    modifier = Modifier.fillMaxSize().padding(innerPadding),
-                )
-            } else {
-                PortalSection(
-                    tab = tab,
-                    account = account,
-                    facultyData = facultyData,
-                    institution = institution,
-                    portalState = portalState,
-                    innerPadding = innerPadding,
-                    onOpenTab = ::openTab,
-                    onOpenFacultySection = ::openFacultySection,
-                )
+                if (tabLocked) {
+                    val authCapability = rememberDeviceAuthCapability(platformActions)
+                    PrivacyGateView(
+                        sectionName = tab.label,
+                        capability = authCapability,
+                        statusMessage = biometricStatus,
+                        onUnlock = {
+                            biometricStatus = null
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = "Unlock ${tab.label}",
+                                subtitle = "Confirm with biometrics or device screen lock",
+                                onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                                onError = { message -> biometricStatus = message },
+                            )
+                        },
+                        onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                        onDisableLock = { onBiometricLockChange(false) },
+                        modifier = Modifier.fillMaxSize().padding(contentPadding),
+                    )
+                } else {
+                    PortalSection(
+                        tab = tab,
+                        account = account,
+                        studentData = studentData,
+                        facultyData = facultyData,
+                        institution = institution,
+                        portalState = portalState,
+                        innerPadding = contentPadding,
+                        onOpenTab = ::openTab,
+                        onOpenFacultySection = ::openFacultySection,
+                    )
+                }
             }
         }
     }
@@ -383,10 +435,78 @@ fun PortalScreen(
     }
 }
 
+private data class SyncBannerStyle(
+    val bg: androidx.compose.ui.graphics.Color,
+    val fg: androidx.compose.ui.graphics.Color,
+    val label: String,
+    val showRetry: Boolean,
+)
+
+@Composable
+private fun SyncStatusBanner(
+    syncState: PortalSyncState,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val style = when (syncState) {
+        is PortalSyncState.OfflineCached -> SyncBannerStyle(
+            bg = colors.tertiaryContainer,
+            fg = colors.onTertiaryContainer,
+            label = "Offline · Showing saved campus data",
+            showRetry = true,
+        )
+        is PortalSyncState.Error -> SyncBannerStyle(
+            bg = colors.errorContainer,
+            fg = colors.onErrorContainer,
+            label = syncState.message,
+            showRetry = true,
+        )
+        is PortalSyncState.Syncing -> SyncBannerStyle(
+            bg = colors.secondaryContainer,
+            fg = colors.onSecondaryContainer,
+            label = "Syncing campus records…",
+            showRetry = false,
+        )
+        else -> return
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = style.bg,
+        contentColor = style.fg,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (syncState is PortalSyncState.Syncing) Icons.Outlined.Refresh else Icons.Outlined.CloudOff,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = style.label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (style.showRetry) {
+                TextButton(onClick = onRetry) {
+                    Text("Retry")
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PortalSection(
     tab: PortalTab,
     account: PortalAccount,
+    studentData: StudentPortalData,
     facultyData: FacultyPortalData,
     institution: InstitutionBrandConfig,
     portalState: PortalSessionState,
@@ -398,25 +518,25 @@ private fun PortalSection(
         when (tab) {
             PortalTab.StudentHome -> StudentHomeScreen(
                 account = account,
-                data = SampleStudentPortal,
+                data = studentData,
                 innerPadding = innerPadding,
                 institution = institution,
                 onOpenTab = onOpenTab,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(
-                data = SampleStudentPortal,
+                data = studentData,
                 innerPadding = innerPadding,
             )
 
             PortalTab.StudentGrades -> StudentGradesScreen(
-                data = SampleStudentPortal,
+                data = studentData,
                 innerPadding = innerPadding,
                 account = account,
             )
 
             PortalTab.StudentFinance -> StudentFinanceScreen(
-                data = SampleStudentPortal,
+                data = studentData,
                 innerPadding = innerPadding,
                 account = account,
             )

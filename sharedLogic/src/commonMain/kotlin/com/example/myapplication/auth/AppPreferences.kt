@@ -85,6 +85,21 @@ interface AppPreferences {
 
     /** Optional self-hosted ntfy topic subscribed by this student/faculty device. */
     var ntfyTopic: String?
+
+    /** Sanctum bearer token returned by `/api/v1/auth/login` when connected to a live server. */
+    var authToken: String?
+
+    /** Serialized [com.example.myapplication.portal.PortalAccount] JSON for offline startup hydration. */
+    var cachedAccountJson: String?
+
+    /** Serialized `/api/v1/student/portal` JSON snapshot for offline viewing. */
+    var cachedStudentPortalJson: String?
+
+    /** Serialized faculty portal JSON snapshot for offline viewing. */
+    var cachedFacultyPortalJson: String?
+
+    /** ISO-8601 timestamp or display label of the most recent successful portal sync. */
+    var lastSyncedAt: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -108,4 +123,9 @@ class InMemoryAppPreferences(
     override var backgroundPollingEnabled: Boolean = false,
     override var ntfyServerUrl: String? = null,
     override var ntfyTopic: String? = null,
+    override var authToken: String? = null,
+    override var cachedAccountJson: String? = null,
+    override var cachedStudentPortalJson: String? = null,
+    override var cachedFacultyPortalJson: String? = null,
+    override var lastSyncedAt: String? = null,
 ) : AppPreferences

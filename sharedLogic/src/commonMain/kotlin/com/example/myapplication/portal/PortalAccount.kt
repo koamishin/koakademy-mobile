@@ -85,9 +85,17 @@ fun readableName(account: String): String? {
         .joinToString(" ") { part -> part.replaceFirstChar { it.uppercaseChar() } }
 }
 
-/** First name for students, "Prof. <surname>" for faculty. */
+/** First name for students, "Prof. <surname>" for faculty (handles both "First Last" and "Last, First Middle"). */
 fun PortalAccount.greetingName(): String? {
-    val full = name ?: return null
+    val full = name?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (',' in full) {
+        val surname = full.substringBefore(',').trim()
+        val firstName = full.substringAfter(',').trim().substringBefore(' ').trim()
+        return when (role) {
+            PortalRole.Student -> firstName.ifEmpty { surname }
+            PortalRole.Faculty -> "Prof. $surname"
+        }
+    }
     return when (role) {
         PortalRole.Student -> full.substringBefore(' ')
         PortalRole.Faculty -> "Prof. ${full.substringAfterLast(' ')}"
@@ -96,8 +104,14 @@ fun PortalAccount.greetingName(): String? {
 
 /** One or two letters for the header avatar. */
 fun PortalAccount.avatarLabel(): String {
-    val full = name
+    val full = name?.trim()?.takeIf { it.isNotEmpty() }
     if (full != null) {
+        if (',' in full) {
+            val last = full.substringBefore(',').trim().firstOrNull()?.uppercaseChar()
+            val first = full.substringAfter(',').trim().firstOrNull()?.uppercaseChar()
+            val combo = listOfNotNull(first, last).joinToString("")
+            if (combo.isNotEmpty()) return combo
+        }
         val initials = full.split(' ')
             .filter { it.isNotBlank() }
             .map { it.first().uppercaseChar() }

@@ -60,7 +60,7 @@ Schools self-hosting KoAkademy (`C:\Users\MIS\koakademy`) **do not fork mobile c
 ### Option B — Tier 2: Custom White-Label App (Zero-Fork Overlay CI)
 Institutions that want their **own Google Play package ID, permanent app drawer label, custom icon artwork, and locked server URL** never fork `:sharedLogic` or `:sharedUI`:
 
-1. Create a tiny config repository using the template in [`docs/white-label-template/`](./docs/white-label-template/):
+1. Create your school's config repo by forking or clicking **Use this template** on **[koamishin/koakademy-mobile-whitelabel](https://github.com/koamishin/koakademy-mobile-whitelabel)** (matching [`docs/white-label-template/`](./docs/white-label-template/)):
    - `school-brand.properties` (`brand.applicationId`, `brand.appName`, `brand.shortCode`, `brand.lockedServerUrl`, `brand.defaultPrimaryHex`, optional `brand.resOverlayDir=res-overlay`)
    - `.github/workflows/release.yml` calling [`koamishin/koakademy-mobile/.github/workflows/build-branded.yml@main`](./.github/workflows/build-branded.yml)
 2. Add your Android keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and set `MOBILE_WHITE_LABEL_PACKAGE` / `MOBILE_WHITE_LABEL_SHA256` in your KoAkademy `.env` for Passkeys.

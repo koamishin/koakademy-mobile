@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +70,8 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoLoginResult
+import com.example.myapplication.ui.loginToKoAkademy
 import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
@@ -77,6 +81,7 @@ import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.heroGradient
 import com.example.myapplication.ui.theme.onHero
+import kotlinx.coroutines.launch
 
 /**
  * Institutional sign-in behind an expressive brand moment. The form accepts either the student ID
@@ -89,25 +94,48 @@ fun LoginScreen(
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     canChangeServer: Boolean = true,
     onChangeServer: () -> Unit = {},
+    onLiveSignIn: (KoLoginResult.Success) -> Unit = { onSignIn(it.account.id) },
 ) {
     var account by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var isAuthenticating by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
     val passwordFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val useLiveAuth = !institution.isDemo && institution.serverUrl.isNotBlank()
 
     fun submit() {
         val accountProblem = validateAccount(account)
         val passwordProblem = validatePassword(password)
         accountError = accountProblem
         passwordError = passwordProblem
-        if (accountProblem == null && passwordProblem == null) {
+        authError = null
+        if (accountProblem == null && passwordProblem == null && !isAuthenticating) {
             focusManager.clearFocus()
-            onSignIn(account.trim())
+            if (!useLiveAuth) {
+                onSignIn(account.trim())
+            } else {
+                isAuthenticating = true
+                val trimmedEmail = account.trim()
+                scope.launch {
+                    val result = loginToKoAkademy(
+                        serverUrl = institution.serverUrl,
+                        email = trimmedEmail,
+                        password = password,
+                    )
+                    isAuthenticating = false
+                    when (result) {
+                        is KoLoginResult.Success -> onLiveSignIn(result)
+                        is KoLoginResult.Failure -> authError = result.message
+                    }
+                }
+            }
         }
     }
 
@@ -255,61 +283,108 @@ fun LoginScreen(
                             }
                         }
 
+                        if (authError != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.errorContainer,
+                            ) {
+                                Text(
+                                    text = authError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+
                         Button(
                             onClick = ::submit,
+                            enabled = !isAuthenticating,
                             modifier = Modifier.fillMaxWidth().height(56.dp),
                             shape = CircleShape,
                         ) {
-                            Text("Sign in", style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            if (isAuthenticating) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.onPrimary,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("Signing in…", style = MaterialTheme.typography.titleSmall)
+                            } else {
+                                Text("Sign in", style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Text(
-                    text = "PREVIEW ACCOUNTS",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
-                    color = colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PreviewAccountCard(
-                        role = "Student",
-                        account = "2024-00123",
-                        icon = Icons.Outlined.Person,
-                        modifier = Modifier.weight(1f),
-                        onPick = {
-                            account = "2024-00123"
-                            password = previewPassword
-                            accountError = null
-                            passwordError = null
-                        },
+                if (useLiveAuth) {
+                    Text(
+                        text = "LIVE SERVER CONNECTION",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                        color = colors.onSurfaceVariant,
                     )
-                    PreviewAccountCard(
-                        role = "Faculty",
-                        account = "F-2019-004",
-                        icon = Icons.Outlined.School,
-                        modifier = Modifier.weight(1f),
-                        onPick = {
-                            account = "F-2019-004"
-                            password = previewPassword
-                            accountError = null
-                            passwordError = null
-                        },
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainerLow,
+                    ) {
+                        Text(
+                            text = "Authenticating against ${institution.subtitle}. Use the KoAkademy student or faculty email and password provisioned by your registrar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "PREVIEW ACCOUNTS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                        color = colors.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PreviewAccountCard(
+                            role = "Student",
+                            account = "2024-00123",
+                            icon = Icons.Outlined.Person,
+                            modifier = Modifier.weight(1f),
+                            onPick = {
+                                account = "2024-00123"
+                                password = previewPassword
+                                accountError = null
+                                passwordError = null
+                            },
+                        )
+                        PreviewAccountCard(
+                            role = "Faculty",
+                            account = "F-2019-004",
+                            icon = Icons.Outlined.School,
+                            modifier = Modifier.weight(1f),
+                            onPick = {
+                                account = "F-2019-004"
+                                password = previewPassword
+                                accountError = null
+                                passwordError = null
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Preview password for both accounts: $previewPassword",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Preview password for both accounts: $previewPassword",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
             }
         }
     }

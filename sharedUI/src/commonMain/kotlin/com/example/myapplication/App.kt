@@ -11,20 +11,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.ThemePreference
+import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.portal.FacultyPortalData
+import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.server.saveInstitutionConfig
+import com.example.myapplication.ui.KoLoginResult
+import com.example.myapplication.ui.KoPortalSyncResult
+import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.fetchFacultyPortalFromServer
+import com.example.myapplication.ui.fetchStudentPortalFromServer
+import com.example.myapplication.ui.logoutFromKoAkademy
+import com.example.myapplication.ui.parseCachedAccount
+import com.example.myapplication.ui.parseCachedFacultyPortal
+import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.serializeAccountCache
 import com.example.myapplication.ui.auth.LoginScreen
 import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
@@ -33,6 +51,7 @@ import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.ServerConnectSheet
 import com.example.myapplication.ui.profile.ProfileScreen
 import com.example.myapplication.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 
 private sealed interface Destination {
     data object Onboarding : Destination
@@ -114,7 +133,28 @@ fun App(
     var institution by remember(preferences, brand) {
         mutableStateOf(defaultInstitution)
     }
+    var authToken by remember(preferences) { mutableStateOf(preferences.authToken) }
+    var liveAccount by remember(preferences) {
+        mutableStateOf(parseCachedAccount(preferences.cachedAccountJson))
+    }
+    var liveStudentData by remember(preferences) {
+        mutableStateOf(parseCachedStudentPortal(preferences.cachedStudentPortalJson))
+    }
+    var liveFacultyData by remember(preferences) {
+        mutableStateOf(parseCachedFacultyPortal(preferences.cachedFacultyPortalJson))
+    }
+    var refreshNonce by remember { mutableIntStateOf(0) }
+    var syncState by remember {
+        mutableStateOf<PortalSyncState>(
+            if (defaultInstitution.isDemo || defaultInstitution.serverUrl.isBlank()) {
+                PortalSyncState.Demo
+            } else {
+                PortalSyncState.Syncing
+            },
+        )
+    }
     var showServerConnect by remember { mutableStateOf(false) }
+    val appScope = rememberCoroutineScope()
     val darkTheme = when (themePreference) {
         ThemePreference.System -> isSystemInDarkTheme()
         ThemePreference.Light -> false
@@ -136,7 +176,24 @@ fun App(
         setAsDefault: Boolean,
         onStatus: (String) -> Unit = {},
     ) {
+        val serverChanged = institution.serverUrl != selected.serverUrl
         institution = selected
+        if (serverChanged) {
+            preferences.authToken = null
+            preferences.cachedAccountJson = null
+            preferences.cachedStudentPortalJson = null
+            preferences.cachedFacultyPortalJson = null
+            preferences.lastSyncedAt = null
+            authToken = null
+            liveAccount = null
+            liveStudentData = null
+            liveFacultyData = null
+            syncState = if (selected.isDemo || selected.serverUrl.isBlank()) {
+                PortalSyncState.Demo
+            } else {
+                PortalSyncState.Syncing
+            }
+        }
         if (appTheme != AppTheme.KoAkademy) {
             preferences.appTheme = AppTheme.KoAkademy
             appTheme = AppTheme.KoAkademy
@@ -176,6 +233,79 @@ fun App(
         }
         val portalState = remember(activeAccountId) { PortalSessionState() }
 
+        LaunchedEffect(activeAccountId, institution.serverUrl, institution.isDemo, authToken, refreshNonce) {
+            val currentServer = institution.serverUrl
+            val token = authToken
+            val signedIn = activeAccountId
+            if (signedIn == null) return@LaunchedEffect
+            if (institution.isDemo || currentServer.isBlank() || token.isNullOrBlank()) {
+                syncState = PortalSyncState.Demo
+                return@LaunchedEffect
+            }
+
+            syncState = PortalSyncState.Syncing
+            val fallback = liveAccount ?: PortalDirectory.resolve(signedIn)
+            when (fallback.role) {
+                PortalRole.Student -> {
+                    when (val res = fetchStudentPortalFromServer(currentServer, token, fallback)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveStudentData = res.data
+                            liveAccount = res.account
+                            preferences.cachedStudentPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        is KoPortalSyncResult.Failure -> {
+                            syncState = if (liveStudentData != null) {
+                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                            } else {
+                                PortalSyncState.Error(res.message)
+                            }
+                        }
+                    }
+                }
+                PortalRole.Faculty -> {
+                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveFacultyData = res.data
+                            liveAccount = res.account
+                            preferences.cachedFacultyPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        is KoPortalSyncResult.Failure -> {
+                            syncState = if (liveFacultyData != null) {
+                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                            } else {
+                                PortalSyncState.Error(res.message)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun signOutCleanly() {
+            val tokenToRevoke = authToken
+            val serverToRevoke = institution.serverUrl
+            if (!tokenToRevoke.isNullOrBlank() && serverToRevoke.isNotBlank()) {
+                appScope.launch { logoutFromKoAkademy(serverToRevoke, tokenToRevoke) }
+            }
+            preferences.authToken = null
+            preferences.cachedAccountJson = null
+            preferences.cachedStudentPortalJson = null
+            preferences.cachedFacultyPortalJson = null
+            preferences.lastSyncedAt = null
+            authToken = null
+            liveAccount = null
+            liveStudentData = null
+            liveFacultyData = null
+            syncState = PortalSyncState.Demo
+            session.signOut()
+        }
+
         AnimatedContent(
             targetState = session.destination,
             transitionSpec = {
@@ -202,73 +332,162 @@ fun App(
                     institution = institution,
                     canChangeServer = !brand.isLocked,
                     onChangeServer = { showServerConnect = true },
-                    onSignIn = session::signIn,
+                    onSignIn = { accountId ->
+                        preferences.authToken = null
+                        preferences.cachedAccountJson = null
+                        preferences.cachedStudentPortalJson = null
+                        preferences.cachedFacultyPortalJson = null
+                        authToken = null
+                        liveAccount = null
+                        liveStudentData = null
+                        liveFacultyData = null
+                        syncState = PortalSyncState.Demo
+                        session.signIn(accountId)
+                    },
+                    onLiveSignIn = { result ->
+                        preferences.authToken = result.token
+                        preferences.cachedAccountJson = result.accountJson
+                        preferences.cachedStudentPortalJson = null
+                        preferences.cachedFacultyPortalJson = null
+                        preferences.lastSyncedAt = null
+                        authToken = result.token
+                        liveAccount = result.account
+                        liveStudentData = null
+                        liveFacultyData = null
+                        syncState = PortalSyncState.Syncing
+                        refreshNonce++
+                        session.signIn(result.account.id)
+                    },
                 )
 
-                is Destination.Home -> PortalScreen(
-                    account = remember(destination.account) { PortalDirectory.resolve(destination.account) },
-                    portalState = portalState,
-                    institution = institution,
-                    biometricLockEnabled = biometricLockEnabled,
-                    onBiometricLockChange = { enabled ->
-                        preferences.biometricLockEnabled = enabled
-                        biometricLockEnabled = enabled
-                        if (!enabled) portalState.sensitiveAreaUnlocked = false
-                    },
-                    onOpenProfile = { session.openProfile(destination.account) },
-                )
+                is Destination.Home -> {
+                    val isLiveSession = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+                    val resolvedAccount = remember(destination.account, liveAccount, isLiveSession) {
+                        if (isLiveSession) {
+                            liveAccount ?: PortalDirectory.resolve(destination.account)
+                        } else {
+                            PortalDirectory.resolve(destination.account)
+                        }
+                    }
+                    val activeStudentData = when {
+                        liveStudentData != null -> liveStudentData!!
+                        isLiveSession -> emptyLoadingStudentPortal(institution.name)
+                        else -> SampleStudentPortal
+                    }
+                    val activeFacultyOverride: FacultyPortalData? = when {
+                        liveFacultyData != null -> liveFacultyData
+                        isLiveSession -> emptyLoadingFacultyPortal(institution.name)
+                        else -> null
+                    }
+                    PortalScreen(
+                        account = resolvedAccount,
+                        portalState = portalState,
+                        institution = institution,
+                        biometricLockEnabled = biometricLockEnabled,
+                        onBiometricLockChange = { enabled ->
+                            preferences.biometricLockEnabled = enabled
+                            biometricLockEnabled = enabled
+                            if (!enabled) portalState.sensitiveAreaUnlocked = false
+                        },
+                        studentData = activeStudentData,
+                        facultyDataOverride = activeFacultyOverride,
+                        syncState = if (isLiveSession) syncState else PortalSyncState.Demo,
+                        onRetrySync = { refreshNonce++ },
+                        onOpenProfile = { session.openProfile(destination.account) },
+                    )
+                }
 
-                is Destination.Profile -> ProfileScreen(
-                    account = remember(destination.account) { PortalDirectory.resolve(destination.account) },
-                    preferences = preferences,
-                    institution = institution,
-                    canChangeServer = !brand.isLocked,
-                    onOpenServerConnect = { showServerConnect = true },
-                    themePreference = themePreference,
-                    onThemePreferenceChange = { chosen ->
-                        preferences.themePreference = chosen
-                        themePreference = chosen
-                    },
-                    appTheme = appTheme,
-                    onAppThemeChange = { chosen ->
-                        preferences.appTheme = chosen
-                        appTheme = chosen
-                    },
-                    biometricLockEnabled = biometricLockEnabled,
-                    onBiometricLockChange = { enabled ->
-                        preferences.biometricLockEnabled = enabled
-                        biometricLockEnabled = enabled
-                        if (!enabled) portalState.sensitiveAreaUnlocked = false
-                    },
-                    onBack = { session.closeProfile(destination.account) },
-                    onSignOut = session::signOut,
-                )
+                is Destination.Profile -> {
+                    val isLiveSession = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+                    val resolvedAccount = remember(destination.account, liveAccount, isLiveSession) {
+                        if (isLiveSession) {
+                            liveAccount ?: PortalDirectory.resolve(destination.account)
+                        } else {
+                            PortalDirectory.resolve(destination.account)
+                        }
+                    }
+                    ProfileScreen(
+                        account = resolvedAccount,
+                        preferences = preferences,
+                        institution = institution,
+                        canChangeServer = !brand.isLocked,
+                        onOpenServerConnect = { showServerConnect = true },
+                        themePreference = themePreference,
+                        onThemePreferenceChange = { chosen ->
+                            preferences.themePreference = chosen
+                            themePreference = chosen
+                        },
+                        appTheme = appTheme,
+                        onAppThemeChange = { chosen ->
+                            preferences.appTheme = chosen
+                            appTheme = chosen
+                        },
+                        biometricLockEnabled = biometricLockEnabled,
+                        onBiometricLockChange = { enabled ->
+                            preferences.biometricLockEnabled = enabled
+                            biometricLockEnabled = enabled
+                            if (!enabled) portalState.sensitiveAreaUnlocked = false
+                        },
+                        onBack = { session.closeProfile(destination.account) },
+                        onSignOut = ::signOutCleanly,
+                    )
+                }
             }
         }
 
         val activeConnectPrompt = showServerConnect || (pendingConnectUrl != null && !brand.isLocked)
-        if (activeConnectPrompt && !brand.isLocked) {
-            ServerConnectSheet(
-                currentInstitution = institution,
-                defaultInstitution = defaultInstitution,
-                fallbackBrand = brand,
-                initialServerInput = pendingConnectUrl ?: institution.serverUrl,
-                onPrepareInstitution = { platformActions.prepareInstitutionBranding(it) },
-                onSelectInstitution = { chosen, setAsDefault, onStatus ->
-                    applyInstitution(chosen, setAsDefault, onStatus)
-                    onConsumeConnectUrl()
-                },
-                onPinInstitutionIcon = { chosen, onStatus ->
-                    platformActions.pinInstitutionShortcut(chosen, onStatus)
-                },
-                onDismiss = {
-                    showServerConnect = false
-                    onConsumeConnectUrl()
-                },
-            )
-        }
+    if (activeConnectPrompt && !brand.isLocked) {
+        ServerConnectSheet(
+            currentInstitution = institution,
+            defaultInstitution = defaultInstitution,
+            fallbackBrand = brand,
+            initialServerInput = pendingConnectUrl ?: institution.serverUrl,
+            onPrepareInstitution = { platformActions.prepareInstitutionBranding(it) },
+            onSelectInstitution = { chosen, setAsDefault, onStatus ->
+                val changed = institution.serverUrl != chosen.serverUrl
+                applyInstitution(chosen, setAsDefault, onStatus)
+                if (changed && activeAccountId != null) {
+                    session.signOut()
+                }
+                onConsumeConnectUrl()
+            },
+            onPinInstitutionIcon = { chosen, onStatus ->
+                platformActions.pinInstitutionShortcut(chosen, onStatus)
+            },
+            onDismiss = {
+                showServerConnect = false
+                onConsumeConnectUrl()
+            },
+        )
     }
 }
+}
+
+private fun emptyLoadingStudentPortal(institutionName: String): StudentPortalData = StudentPortalData(
+    term = "Syncing campus term…",
+    program = institutionName,
+    yearLevel = "Connected student",
+    section = "Syncing",
+    today = ClassDay.Mon,
+    courses = emptyList(),
+    tuitionTotal = 0.0,
+    tuitionPaid = 0.0,
+    tuitionBalance = "—",
+    tuitionDue = "Syncing…",
+    fees = emptyList(),
+    payments = emptyList(),
+    announcements = emptyList(),
+)
+
+private fun emptyLoadingFacultyPortal(institutionName: String): FacultyPortalData = FacultyPortalData(
+    term = "Syncing campus term…",
+    department = institutionName,
+    today = ClassDay.Mon,
+    sections = emptyList(),
+    gradingQueue = emptyList(),
+    messages = emptyList(),
+    deadlines = emptyList(),
+)
 
 @Preview(name = "First start")
 @Composable

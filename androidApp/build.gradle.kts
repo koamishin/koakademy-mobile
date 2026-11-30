@@ -80,7 +80,9 @@ android {
     val brandAppLinkHost = brandProp("brand.appLinkHost", derivedHost ?: "portal.koakademy.invalid")
 
     brandPathProp("brand.resOverlayDir", "brandResDir")?.takeIf { it.exists() }?.let { overlayDir ->
-        sourceSets.getByName("main").res.directories.add(overlayDir.absolutePath)
+        listOf("debug", "release").forEach { buildType ->
+            sourceSets.getByName(buildType).res.directories.add(overlayDir.absolutePath)
+        }
     }
 
     val keystoreFile = (project.findProperty("keystoreFile")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
