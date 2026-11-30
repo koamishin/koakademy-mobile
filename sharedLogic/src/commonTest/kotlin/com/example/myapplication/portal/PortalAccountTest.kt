@@ -47,7 +47,15 @@ class PortalAccountTest {
         val account = PortalDirectory.resolve("juan.dela.cruz@school.edu")
 
         assertEquals(PortalRole.Student, account.role)
-        assertEquals("Juan Dela", account.name)
+        assertEquals("Juan Dela Cruz", account.name)
         assertEquals("JD", account.avatarLabel())
+    }
+
+    @Test
+    fun emailStartingWithFIsNotTreatedAsFacultyEmployeeId() {
+        val account = PortalDirectory.resolve("f-2019@school.edu")
+
+        assertEquals(PortalRole.Student, account.role)
+        assertEquals("F 2019", account.name)
     }
 }

@@ -1,26 +1,101 @@
 package com.example.myapplication
 
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.auth.ThemePreference
+import com.example.myapplication.server.WhiteLabelBrand
+import com.example.myapplication.server.parseConnectDeepLink
+import com.example.myapplication.widget.KoAkademyWidget
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var pendingConnectServer by mutableStateOf<String?>(null)
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            runCatching { KoAkademyWidget().updateAll(applicationContext) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let(::parseConnectDeepLink)?.let { url ->
+            pendingConnectServer = url
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        intent?.dataString?.let(::parseConnectDeepLink)?.let { url ->
+            pendingConnectServer = url
+        }
+
+        val brand = buildConfigWhiteLabelBrand()
         val preferences = SharedPreferencesAppPreferences(applicationContext)
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
         setContent {
-            App(preferences)
+            val initialDark = when (preferences.themePreference) {
+                ThemePreference.System -> systemDark
+                ThemePreference.Light -> false
+                ThemePreference.Dark -> true
+            }
+            var currentDark by remember { mutableStateOf(initialDark) }
+
+            LaunchedEffect(currentDark) {
+                val barStyle = if (currentDark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            App(
+                preferences = preferences,
+                brand = brand,
+                pendingConnectUrl = pendingConnectServer,
+                onConsumeConnectUrl = { pendingConnectServer = null },
+                onDarkThemeChange = { currentDark = it },
+                onInstitutionChanged = {
+                    lifecycleScope.launch {
+                        runCatching { KoAkademyWidget().updateAll(applicationContext) }
+                    }
+                },
+            )
         }
     }
 }
+
+internal fun buildConfigWhiteLabelBrand(): WhiteLabelBrand = WhiteLabelBrand(
+    appName = BuildConfig.BRAND_APP_NAME,
+    shortCode = BuildConfig.BRAND_SHORT_CODE,
+    lockedServerUrl = BuildConfig.BRAND_LOCKED_SERVER_URL.takeIf { it.isNotBlank() },
+    defaultPrimaryHex = BuildConfig.BRAND_PRIMARY_HEX,
+    supportEmail = BuildConfig.BRAND_SUPPORT_EMAIL,
+    supportPhone = BuildConfig.BRAND_SUPPORT_PHONE,
+)
 
 @Preview
 @Composable

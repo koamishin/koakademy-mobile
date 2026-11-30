@@ -20,33 +20,36 @@ Multiplatform project targeting Android and iOS.
 
 ### Design system
 
-The interface is Material 3 rendered in KoAkademy's own brand: the warm paper background, near-black
-ink and terracotta accent from the web panel are mapped onto every Material colour role — including
-the surface containers, so dialogs, switches and sheets stay on-paper instead of falling back to the
-default purple-grey scheme.
+The app is built on **Material 3 Expressive**, not stock Material 3: Material components and colour
+roles underneath, with the expressive update's shape language, emphasis and spring motion on top.
+[DESIGN.md](./DESIGN.md) records the direction, references and component map.
 
-On top of that palette sits an **editorial layer** rather than a dashboard: every screen opens with a
-running head and a serif headline, sections are numbered like a printed register, the week is a set of
-filing tabs, the day is a timetable ruled to scale, grades are plotted on one shared axis, tuition is a
-perforated bursar's slip, and profile is an account file with a punched identity card. Rounded cards,
-tonal elevation and pill navigation are deliberately absent — rules, tabular figures and one accent ink
-do the work instead. [DESIGN.md](./DESIGN.md) records the reference designs behind those decisions and
-the full component vocabulary.
+- **Type** — two bundled Open Font License families. *Bricolage Grotesque* sets display styles,
+  headlines, titles and every key figure; *Plus Jakarta Sans* sets body copy, labels and controls. The
+  scale is custom (64sp display through 11sp labels) with tight tracking on display sizes.
+- **Shape** — a continuous-corner squircle for icons, avatars and the brand mark, an arch for
+  onboarding panels, a notched shape for the grading hero, and a 10–36dp corner scale. Selected chips
+  morph between rounded and pill; the navigation dock's selection is a filled pill.
+- **Colour** — five seeds (*KoAkademy* terracotta by default, *Material*, *Ocean*, *Forest*, *Sunset*),
+  each rendered into the full Material role set in light and dark. Hero cards use a primary→tertiary
+  wash with orbit decoration drawn from the card's own content colour.
+- **Motion** — Material's spring physics: press feedback on cards, spring-driven rings and meters,
+  morphing chips and dock selection, and a fade-and-rise transition between portal sections.
+- **Hero moments** — one saturated hero per screen (the teaching day, the term average, the tuition
+  balance, the grading stack) with the rest of the content on quiet tonal surfaces.
 
-Both light and dark schemes, the full type scale and the shape set live in
-[Theme.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/theme/Theme.kt). The editorial
-components — masthead, filing tabs, scaled timetable, receipt, barcode, stamps, register figures and
-transcript chart — are in
-[BrandSystem.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/portal/BrandSystem.kt)
-and [EditorialComponents.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/portal/EditorialComponents.kt);
-the KoAkademy mark and wordmark are in
-[KoakademyBrand.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/components/KoakademyBrand.kt).
-Design references for both roles and both themes are in [screenshots](./screenshots).
+**Appearance** (`Profile → Appearance`) chooses the mode (System / Light / Dark) and the colour theme
+from palette cards that preview each scheme. Both choices persist through
+[AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt).
 
-Onboarding and sign-in are deliberately the quietest screens in the app: one section name, one serif
-headline, one short line and, on onboarding, a single specimen document. They carry no numbered tabs,
-stamps or barcodes, so the first impression is the brand's typography and paper rather than its
-ornament — the portal is where the denser editorial detail earns its place.
+Themes and the type scale live in
+[Theme.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/theme/Theme.kt); shapes,
+motion and decoration live in
+[Expressive.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/theme/Expressive.kt);
+the shared building blocks — page body, hero card, stat tile, meters, rings, dock — are in
+[PortalComponents.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/portal/PortalComponents.kt).
+Fonts are bundled under [composeResources/font](./sharedUI/src/commonMain/composeResources/font) and
+licensed under the SIL Open Font License ([FONT-LICENSES.md](./FONT-LICENSES.md)).
 
 ### App flow
 
@@ -56,27 +59,26 @@ The UI is built with Jetpack Compose (Compose Multiplatform) and lives in [share
   enrollment with the registrar, and finance (grades and tuition). It is shown once, on the first start,
   and remembered through [AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt).
 - **Login** – institutional sign-in with either an institutional ID or the institution-issued email,
-  password visibility toggle, inline validation and registrar-focused password-reset guidance. Two ruled
-  rows at the foot of the page fill in a student or faculty demo account, since there is no server behind
-  this build yet.
-- **Role-aware portal** – the account decides which portal opens; both share the brand header, a
-  set of numbered index tabs and the avatar shortcut to profile settings. Role resolution lives in
+  password visibility toggle, inline validation and registrar-focused password-reset guidance. Two
+  preview-account cards at the foot of the page fill in a student or faculty demo account, since there
+  is no server behind this build yet.
+- **Role-aware portal** – the account decides which portal opens; both share the app bar with the
+  KoAkademy mark, a floating navigation dock and the avatar shortcut to settings. Sections cross-fade
+  and rise when you switch tabs. Role resolution lives in
   [PortalAccount.kt](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/portal/PortalAccount.kt).
-  - **Student portal** – *Home* (the week as filing tabs above a timetable ruled to scale, term
-    register, registrar notices), *Schedule* (the same day plan at reading size plus the class list),
-    *Grades* (general average as a display numeral and a seal, every course plotted midterm→final on a
-    shared 1.00–5.00 axis, attendance in a course record table), and *Finance* (a bursar's slip with a
-    perforated tear line, balance, settled progress, barcode and payment history).
-  - **Faculty portal** – *Home* (the teaching day to scale with free blocks annotated in the margin,
-    load register, queue counts, deadlines), *Classes* (a section register with graded progress and
-    averages, tapping through to a roster with attendance and standing), *Grading* (a deck of
-    submission slips you page through, each carrying the student's file and note, then the whole
-    queue), and *Inbox* (registrar, dean, HR and student letters as a correspondence ledger).
-- **Profile & settings** – opened from the avatar and presented as an account file: masthead,
-  institutional identity card with a barcode and a record strip, then ruled entries for grades,
-  announcement and payment notifications, appearance (System / Light / Dark), password and
-  active-session information, help, privacy, about, and sign out. Appearance and notification choices
-  are stored through
+  - **Student portal** – *Home* (a hero for the teaching day, morphing day picker over the timetable,
+    term tiles, a tuition ring and registrar notices), *Schedule* (dated week cards, the day's
+    timetable and the class list), *Grades* (hero average with a units ring, midterm/final meters and
+    attendance), and *Finance* (hero balance with a paid ring, assessed/paid tiles, the assessment
+    breakdown and payment history).
+  - **Faculty portal** – *Home* (teaching-day hero and session cards, load tiles, a term meter, queue
+    counts, deadlines and the latest letter), *Classes* (section cards with grading rings, tapping
+    through to a roster with attendance and standing), *Grading* (morphing filters above a notched
+    hero submission you page through, then the whole queue), and *Inbox* (unread-tinted rows and a
+    reading dialog).
+- **Profile & settings** – opened from the avatar: an account hero, appearance (segmented theme mode
+  and palette cards), notification switches, security, support and sign out. The colour theme, mode
+  and notification choices are stored through
   [AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt)
   and survive app restarts; the system back gesture returns from profile and class rosters instead of
   closing the app.

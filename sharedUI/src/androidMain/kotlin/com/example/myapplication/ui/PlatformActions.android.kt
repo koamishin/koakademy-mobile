@@ -1,0 +1,955 @@
+package com.example.myapplication.ui
+
+import android.Manifest
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.AlarmManager
+import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
+import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
+import android.graphics.pdf.PdfDocument
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.LauncherIconVariant
+import com.example.myapplication.server.matchLauncherIconVariant
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Calendar
+import java.util.concurrent.atomic.AtomicInteger
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val notificationCounter = AtomicInteger(2000)
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun ClassDay.toJavaCalendarDay(): Int = when (this) {
+    ClassDay.Mon -> Calendar.MONDAY
+    ClassDay.Tue -> Calendar.TUESDAY
+    ClassDay.Wed -> Calendar.WEDNESDAY
+    ClassDay.Thu -> Calendar.THURSDAY
+    ClassDay.Fri -> Calendar.FRIDAY
+    ClassDay.Sat -> Calendar.SATURDAY
+}
+
+private class AndroidPlatformActions(
+    private val context: Context,
+    private val onRequestNotificationPermission: ((Boolean) -> Unit) -> Unit,
+    private val onRequestDeviceCredentialConfirm: (Intent, () -> Unit, (String) -> Unit) -> Unit,
+) : PlatformActions {
+
+    private val activity: Activity? get() = context.findActivity()
+
+    private fun startSafely(intent: Intent, withChooserTitle: String? = null) {
+        val target = if (withChooserTitle != null) {
+            Intent.createChooser(intent, withChooserTitle)
+        } else {
+            intent
+        }
+        if (activity == null) {
+            target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(target) }
+    }
+
+    override fun shareText(title: String, body: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        startSafely(intent, withChooserTitle = title)
+    }
+
+    override fun copyToClipboard(label: String, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        runCatching {
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        }
+    }
+
+    override fun openEmail(email: String, subject: String, body: String) {
+        val mailtoUri = Uri.parse("mailto:${Uri.encode(email)}")
+        val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+            if (subject.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, subject)
+            if (body.isNotBlank()) putExtra(Intent.EXTRA_TEXT, body)
+        }
+        startSafely(intent)
+    }
+
+    override fun openDialer(phone: String) {
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+        startSafely(intent)
+    }
+
+    override fun addCalendarEvent(event: CalendarEventSpec) {
+        val startCal = Calendar.getInstance().apply {
+            val targetDow = event.day.toJavaCalendarDay()
+            var guard = 0
+            while (get(Calendar.DAY_OF_WEEK) != targetDow && guard < 7) {
+                add(Calendar.DAY_OF_YEAR, 1)
+                guard++
+            }
+            set(Calendar.HOUR_OF_DAY, event.startMinutes / 60)
+            set(Calendar.MINUTE, event.startMinutes % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endMillis = startCal.timeInMillis + (event.endMinutes - event.startMinutes).coerceAtLeast(30) * 60_000L
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, event.title)
+            putExtra(CalendarContract.Events.EVENT_LOCATION, event.location)
+            putExtra(CalendarContract.Events.DESCRIPTION, event.description)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startCal.timeInMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+            if (!event.rrule.isNullOrBlank()) {
+                putExtra(CalendarContract.Events.RRULE, event.rrule)
+            }
+        }
+        startSafely(intent)
+    }
+
+    private fun shareExportedFile(fileName: String, mimeType: String, shareTitle: String, writer: (File) -> Unit) {
+        runCatching {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, fileName)
+            writer(file)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_SUBJECT, shareTitle)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startSafely(intent, withChooserTitle = shareTitle)
+        }
+    }
+
+    override fun exportIcsCalendar(fileName: String, icsContent: String, shareTitle: String) {
+        shareExportedFile(fileName, "text/calendar", shareTitle) { file ->
+            file.writeText(icsContent)
+        }
+    }
+
+    override fun exportCsv(fileName: String, csvContent: String, shareTitle: String) {
+        shareExportedFile(fileName, "text/csv", shareTitle) { file ->
+            file.writeText(csvContent)
+        }
+    }
+
+    override fun exportAndSharePdf(spec: PdfDocumentSpec) {
+        shareExportedFile(spec.fileName, "application/pdf", spec.shareTitle) { file ->
+            renderA4Pdf(spec, file)
+        }
+    }
+
+    override fun setSecureWindow(enabled: Boolean) {
+        val window = activity?.window ?: return
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    override fun setMaxBrightness(enabled: Boolean) {
+        val window = activity?.window ?: return
+        val params = window.attributes
+        params.screenBrightness = if (enabled) {
+            1.0f
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = params
+    }
+
+    override fun deviceAuthCapability(): DeviceAuthCapability {
+        val biometricManager = context.getSystemService(BiometricManager::class.java)
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val canBiometric = runCatching {
+            biometricManager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        }.getOrNull() == BiometricManager.BIOMETRIC_SUCCESS
+        if (canBiometric) return DeviceAuthCapability.BiometricAndDeviceLock
+
+        val canCredential = runCatching {
+            biometricManager?.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        }.getOrNull() == BiometricManager.BIOMETRIC_SUCCESS || keyguardManager?.isDeviceSecure == true
+        return if (canCredential) {
+            DeviceAuthCapability.DeviceLockOnly
+        } else {
+            DeviceAuthCapability.NotEnrolled
+        }
+    }
+
+    override fun openDeviceLockSetup() {
+        val enrollIntent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
+            putExtra(
+                Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+        }
+        val candidates = listOf(
+            enrollIntent,
+            Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD),
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+        )
+        for (intent in candidates) {
+            if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(context.packageManager) != null) {
+                if (runCatching { context.startActivity(intent) }.isSuccess) return
+            }
+        }
+    }
+
+    override fun authenticateBiometric(
+        title: String,
+        subtitle: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val act = activity
+        if (act == null) {
+            onError("No active window available for device unlock.")
+            return
+        }
+        runCatching {
+            val manager = context.getSystemService(BiometricManager::class.java)
+            val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val combinedAuth = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            val credentialOnly = BiometricManager.Authenticators.DEVICE_CREDENTIAL
+
+            val combinedStatus = runCatching { manager?.canAuthenticate(combinedAuth) }.getOrNull()
+            val credentialStatus = runCatching { manager?.canAuthenticate(credentialOnly) }.getOrNull()
+
+            when {
+                combinedStatus == BiometricManager.BIOMETRIC_SUCCESS -> {
+                    launchBiometricPrompt(act, title, subtitle, combinedAuth, onSuccess, onError)
+                }
+
+                credentialStatus == BiometricManager.BIOMETRIC_SUCCESS -> {
+                    launchBiometricPrompt(act, title, subtitle, credentialOnly, onSuccess, onError)
+                }
+
+                keyguardManager?.isDeviceSecure == true -> {
+                    @Suppress("DEPRECATION")
+                    val confirmIntent = keyguardManager.createConfirmDeviceCredentialIntent(title, subtitle)
+                    if (confirmIntent != null) {
+                        onRequestDeviceCredentialConfirm(confirmIntent, onSuccess, onError)
+                    } else {
+                        onError("Device screen lock prompt unavailable.")
+                    }
+                }
+
+                else -> {
+                    onError("No fingerprint, passkey, or screen lock is set on this device yet. Tap Set up device lock to add a PIN or fingerprint.")
+                }
+            }
+        }.onFailure { throwable ->
+            val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            @Suppress("DEPRECATION")
+            val fallbackIntent = if (keyguardManager?.isDeviceSecure == true) {
+                keyguardManager.createConfirmDeviceCredentialIntent(title, subtitle)
+            } else {
+                null
+            }
+            if (fallbackIntent != null) {
+                onRequestDeviceCredentialConfirm(fallbackIntent, onSuccess, onError)
+            } else {
+                onError(throwable.localizedMessage ?: "Unable to launch device unlock prompt.")
+            }
+        }
+    }
+
+    private fun launchBiometricPrompt(
+        act: Activity,
+        title: String,
+        subtitle: String,
+        authenticators: Int,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val prompt = BiometricPrompt.Builder(act)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(authenticators)
+            .build()
+
+        prompt.authenticate(
+            CancellationSignal(),
+            act.mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    val message = when (errorCode) {
+                        BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
+                        -> "Unlock cancelled"
+
+                        else -> errString.toString().ifBlank { "Authentication could not be completed." }
+                    }
+                    onError(message)
+                }
+            },
+        )
+    }
+
+    override fun syncNotifications(
+        config: NotificationSyncConfig,
+        requestPermissionIfNeeded: Boolean,
+        onStatus: (String) -> Unit,
+    ) {
+        ensureNotificationChannels(context)
+        val applySchedules: (Boolean) -> Unit = { granted ->
+            if (!granted) {
+                onStatus("Notification permission denied — reminders paused.")
+            } else {
+                scheduleOrCancelReminders(config)
+                val activeCount = listOf(
+                    config.notifyClasses,
+                    config.notifyGrades,
+                    config.notifyAnnouncements,
+                    config.notifyDues,
+                ).count { it }
+                onStatus(
+                    if (activeCount == 0) {
+                        "All reminders paused"
+                    } else {
+                        "$activeCount reminder channel${if (activeCount == 1) "" else "s"} active"
+                    },
+                )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
+            if (requestPermissionIfNeeded) {
+                onRequestNotificationPermission(applySchedules)
+            } else {
+                onStatus("Tap a reminder switch or test notification to allow alerts.")
+            }
+        } else {
+            applySchedules(true)
+        }
+    }
+
+    override fun sendSampleReminder(
+        title: String,
+        body: String,
+        channelId: String,
+        onStatus: (String) -> Unit,
+    ) {
+        val dispatch: (Boolean) -> Unit = { granted ->
+            if (!granted) {
+                onStatus("Permission required to post notifications.")
+            } else {
+                val posted = postLocalNotification(
+                    context = context,
+                    notificationId = notificationCounter.incrementAndGet(),
+                    channelId = channelId,
+                    title = title,
+                    body = body,
+                )
+                onStatus(if (posted) "Sent to notification shade" else "Unable to post notification")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
+            onRequestNotificationPermission(dispatch)
+        } else {
+            dispatch(true)
+        }
+    }
+
+    private fun scheduleOrCancelReminders(config: NotificationSyncConfig) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+
+        val classIntent = PendingIntent.getBroadcast(
+            context,
+            301,
+            Intent(context, KoAkademyReminderReceiver::class.java).apply {
+                putExtra(EXTRA_NOTIFICATION_ID, 301)
+                putExtra(EXTRA_CHANNEL_ID, CHANNEL_CLASSES)
+                putExtra(
+                    EXTRA_TITLE,
+                    "Up in 15 min · ${config.nextClassTitle ?: "Next session"}",
+                )
+                putExtra(
+                    EXTRA_BODY,
+                    listOfNotNull(config.nextClassStart, config.nextClassRoom)
+                        .joinToString(" · ")
+                        .ifEmpty { "Scheduled class begins soon." },
+                )
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        if (config.notifyClasses) {
+            alarmManager.setInexactRepeating(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + AlarmManager.INTERVAL_HALF_DAY,
+                AlarmManager.INTERVAL_DAY,
+                classIntent,
+            )
+        } else {
+            alarmManager.cancel(classIntent)
+        }
+
+        val dueIntent = PendingIntent.getBroadcast(
+            context,
+            302,
+            Intent(context, KoAkademyReminderReceiver::class.java).apply {
+                putExtra(EXTRA_NOTIFICATION_ID, 302)
+                putExtra(EXTRA_CHANNEL_ID, CHANNEL_FINANCE)
+                putExtra(
+                    EXTRA_TITLE,
+                    if (config.isFaculty) "KoAkademy Inbox Reminder" else "Tuition Due Reminder",
+                )
+                putExtra(
+                    EXTRA_BODY,
+                    if (config.isFaculty) {
+                        "Check unread student messages and pending encoding deadlines."
+                    } else {
+                        "Remaining balance ${config.tuitionDue ?: "due soon"} — view Finance tab."
+                    },
+                )
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        if (config.notifyDues) {
+            alarmManager.setInexactRepeating(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + AlarmManager.INTERVAL_DAY,
+                AlarmManager.INTERVAL_DAY,
+                dueIntent,
+            )
+        } else {
+            alarmManager.cancel(dueIntent)
+        }
+    }
+
+    override suspend fun prepareInstitutionBranding(config: InstitutionBrandConfig): InstitutionBrandConfig {
+        val logoBitmap = InstitutionIconStore.fetchAndCacheBitmap(context, config.iconUrl)
+        val resolvedHex = config.primaryColorHex?.takeIf { it.isNotBlank() }
+            ?: logoBitmap?.let { InstitutionIconStore.extractDominantBrandHex(it) }
+        return if (resolvedHex != config.primaryColorHex) {
+            config.copy(primaryColorHex = resolvedHex)
+        } else {
+            config
+        }
+    }
+
+    override fun applyInstitutionAppIdentity(
+        config: InstitutionBrandConfig,
+        updateLauncherIcon: Boolean,
+        onStatus: (String) -> Unit,
+    ) {
+        val brandColor = parseBrandColorInt(config.primaryColorHex)
+        val cachedLogo = InstitutionIconStore.loadCachedBitmap(context, config.iconUrl)
+        applyTaskDescriptionBitmap(config, brandColor, cachedLogo)
+
+        if (cachedLogo == null && !config.iconUrl.isNullOrBlank()) {
+            CoroutineScope(Dispatchers.Main).launch {
+                val downloaded = InstitutionIconStore.fetchAndCacheBitmap(context, config.iconUrl)
+                if (downloaded != null) {
+                    applyTaskDescriptionBitmap(config, brandColor, downloaded)
+                }
+            }
+        }
+
+        if (!updateLauncherIcon) return
+
+        val variant = switchLauncherIconAlias(config.primaryColorHex)
+        broadcastWidgetRefresh()
+        if (variant != null) {
+            onStatus("Default set · ${variant.label} app icon & \"${config.name}\" title applied")
+        } else {
+            onStatus("Default set to \"${config.name}\"")
+        }
+    }
+
+    private fun applyTaskDescriptionBitmap(
+        config: InstitutionBrandConfig,
+        brandColor: Int,
+        logoBitmap: Bitmap?,
+    ) {
+        val act = activity
+        val iconBitmap = renderInstitutionIconBitmap(config, brandColor, logoBitmap)
+        if (act != null) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                val taskDescription = ActivityManager.TaskDescription(
+                    config.name,
+                    iconBitmap,
+                    brandColor,
+                )
+                act.setTaskDescription(taskDescription)
+            }.onFailure {
+                runCatching {
+                    val fallbackDesc = ActivityManager.TaskDescription.Builder()
+                        .setLabel(config.name)
+                        .setPrimaryColor(brandColor)
+                        .build()
+                    act.setTaskDescription(fallbackDesc)
+                }
+            }
+        }
+        updatePinnedCampusShortcuts(config, iconBitmap)
+    }
+
+    override fun pinInstitutionShortcut(
+        config: InstitutionBrandConfig,
+        onStatus: (String) -> Unit,
+    ) {
+        val shortcutManager = context.getSystemService(ShortcutManager::class.java)
+        if (shortcutManager == null || !shortcutManager.isRequestPinShortcutSupported) {
+            onStatus("Your launcher does not support pinned app icons.")
+            return
+        }
+
+        val cached = InstitutionIconStore.loadCachedBitmap(context, config.iconUrl)
+        if (cached != null || config.iconUrl.isNullOrBlank()) {
+            dispatchPinShortcut(shortcutManager, config, cached, onStatus)
+        } else {
+            CoroutineScope(Dispatchers.Main).launch {
+                val fetched = withContext(Dispatchers.IO) {
+                    InstitutionIconStore.fetchAndCacheBitmap(context, config.iconUrl)
+                }
+                dispatchPinShortcut(shortcutManager, config, fetched, onStatus)
+            }
+        }
+    }
+
+    private fun dispatchPinShortcut(
+        shortcutManager: ShortcutManager,
+        config: InstitutionBrandConfig,
+        logoBitmap: Bitmap?,
+        onStatus: (String) -> Unit,
+    ) {
+        val brandColor = parseBrandColorInt(config.primaryColorHex)
+        val bitmap = renderInstitutionIconBitmap(config, brandColor, logoBitmap)
+        val safeId = config.name.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .ifEmpty { "campus" }
+            .take(32)
+        val fingerprint = "${config.name}|${config.primaryColorHex.orEmpty()}|${config.iconUrl.orEmpty()}"
+            .hashCode()
+            .toUInt()
+            .toString(16)
+            .padStart(8, '0')
+        val shortcut = buildCampusShortcutInfo(
+            shortcutId = "koakademy_campus_${safeId}_$fingerprint",
+            config = config,
+            iconBitmap = bitmap,
+        )
+
+        runCatching {
+            shortcutManager.requestPinShortcut(shortcut, null)
+        }.onSuccess { requested ->
+            if (requested) {
+                updatePinnedCampusShortcuts(config, bitmap)
+                onStatus("Pin prompt opened for \"${config.name}\"")
+            } else {
+                onStatus("Launcher declined pinned icon request.")
+            }
+        }.onFailure {
+            onStatus("Unable to pin Home screen icon on this launcher.")
+        }
+    }
+
+    private fun updatePinnedCampusShortcuts(
+        config: InstitutionBrandConfig,
+        iconBitmap: Bitmap,
+    ) {
+        runCatching {
+            val shortcutManager = context.getSystemService(ShortcutManager::class.java) ?: return
+            val existingCampusShortcuts = shortcutManager.pinnedShortcuts.filter {
+                it.id.startsWith("koakademy_campus_")
+            }
+            if (existingCampusShortcuts.isEmpty()) return
+            val refreshed = existingCampusShortcuts.map { existing ->
+                buildCampusShortcutInfo(
+                    shortcutId = existing.id,
+                    config = config,
+                    iconBitmap = iconBitmap,
+                )
+            }
+            shortcutManager.updateShortcuts(refreshed)
+        }
+    }
+
+    private fun buildCampusShortcutInfo(
+        shortcutId: String,
+        config: InstitutionBrandConfig,
+        iconBitmap: Bitmap,
+    ): ShortcutInfo {
+        val launchIntent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(context.packageName, "com.example.myapplication.MainActivity")
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return ShortcutInfo.Builder(context, shortcutId)
+            .setShortLabel(shortcutShortLabel(config.name))
+            .setLongLabel(config.name)
+            .setIcon(Icon.createWithAdaptiveBitmap(iconBitmap))
+            .setIntent(launchIntent)
+            .build()
+    }
+
+    private fun switchLauncherIconAlias(primaryHex: String?): LauncherIconVariant? {
+        val pm = context.packageManager
+        val targetVariant = matchLauncherIconVariant(primaryHex)
+        val aliases = LauncherIconVariant.entries.associateWith { variant ->
+            ComponentName(context.packageName, "com.example.myapplication.Launcher${variant.aliasSuffix}")
+        }
+        val targetComponent = aliases[targetVariant] ?: return null
+        val targetRegistered = runCatching {
+            @Suppress("DEPRECATION")
+            pm.getActivityInfo(targetComponent, PackageManager.MATCH_DISABLED_COMPONENTS)
+        }.isSuccess
+        if (!targetRegistered) return null
+
+        val alreadyMatched = aliases.all { (variant, component) ->
+            val state = pm.getComponentEnabledSetting(component)
+            if (variant == targetVariant) {
+                state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                    (variant == LauncherIconVariant.Terracotta && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            } else {
+                state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    (variant != LauncherIconVariant.Terracotta && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            }
+        }
+        if (alreadyMatched) return targetVariant
+
+        // Enable the new alias first so the app never temporarily disappears from the launcher.
+        pm.setComponentEnabledSetting(
+            targetComponent,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        aliases.forEach { (variant, component) ->
+            if (variant != targetVariant) {
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+        }
+        return targetVariant
+    }
+
+    private fun broadcastWidgetRefresh() {
+        runCatching {
+            val widgetManager = AppWidgetManager.getInstance(context)
+            val provider = ComponentName(context.packageName, "com.example.myapplication.widget.KoAkademyWidgetReceiver")
+            val ids = widgetManager.getAppWidgetIds(provider)
+            if (ids.isNotEmpty()) {
+                val updateIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                    component = provider
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                context.sendBroadcast(updateIntent)
+            }
+        }
+    }
+}
+
+private fun shortcutShortLabel(name: String, maxChars: Int = 24): String {
+    val clean = name.trim().ifEmpty { "KoAkademy" }
+    if (clean.length <= maxChars) return clean
+    val boundary = clean.lastIndexOf(' ', maxChars - 1)
+    return if (boundary >= 8) clean.substring(0, boundary).trimEnd(',', '.') else clean.take(maxChars)
+}
+
+private fun parseBrandColorInt(hex: String?): Int {
+    if (hex.isNullOrBlank()) return Color.rgb(156, 65, 40)
+    return runCatching {
+        val normalized = if (hex.startsWith("#")) hex else "#$hex"
+        Color.parseColor(normalized)
+    }.getOrDefault(Color.rgb(156, 65, 40))
+}
+
+/**
+ * Renders an adaptive-safe school crest bitmap using the downloaded [logoBitmap] when available,
+ * or the school's uppercase [InstitutionBrandConfig.shortCode] monogram otherwise.
+ */
+private fun renderInstitutionIconBitmap(
+    config: InstitutionBrandConfig,
+    brandColor: Int,
+    logoBitmap: Bitmap? = null,
+    sizePx: Int = 432,
+): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    fillPaint.color = brandColor
+    canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), fillPaint)
+
+    val center = sizePx / 2f
+    if (logoBitmap != null && logoBitmap.width > 0 && logoBitmap.height > 0) {
+        // White medallion inside Android's 66/108 adaptive safe zone keeps any transparent crest legible.
+        val badgeRadius = sizePx * 0.27f
+        fillPaint.color = Color.WHITE
+        canvas.drawCircle(center, center, badgeRadius, fillPaint)
+
+        val maxSide = badgeRadius * 1.48f
+        val aspect = logoBitmap.width.toFloat() / logoBitmap.height.toFloat()
+        val drawW = if (aspect >= 1f) maxSide else maxSide * aspect
+        val drawH = if (aspect >= 1f) maxSide / aspect else maxSide
+        val dst = RectF(
+            center - drawW / 2f,
+            center - drawH / 2f,
+            center + drawW / 2f,
+            center + drawH / 2f,
+        )
+        canvas.drawBitmap(logoBitmap, null, dst, fillPaint)
+        return bitmap
+    }
+
+    // Fallback: subtle translucent ring + crisp monogram.
+    fillPaint.color = Color.argb(38, 255, 255, 255)
+    canvas.drawCircle(center, center, sizePx * 0.255f, fillPaint)
+
+    val label = config.shortCode.ifBlank { "K" }.take(3).uppercase()
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = when (label.length) {
+            1 -> sizePx * 0.28f
+            2 -> sizePx * 0.23f
+            else -> sizePx * 0.175f
+        }
+    }
+    val baseline = center - (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(label, center, baseline, textPaint)
+    return bitmap
+}
+
+private fun renderA4Pdf(spec: PdfDocumentSpec, outputFile: File) {
+    val pageWidth = 595
+    val pageHeight = 842
+    val margin = 42f
+    val document = PdfDocument()
+    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+    val page = document.startPage(pageInfo)
+    val canvas = page.canvas
+
+    val brandColor = Color.rgb(156, 65, 40)
+    val softSurface = Color.rgb(248, 242, 238)
+    val inkDark = Color.rgb(32, 26, 24)
+    val inkMuted = Color.rgb(104, 92, 88)
+    val dividerColor = Color.rgb(220, 210, 206)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Header band
+    fillPaint.color = brandColor
+    canvas.drawRect(0f, 0f, pageWidth.toFloat(), 124f, fillPaint)
+
+    textPaint.color = Color.WHITE
+    textPaint.textSize = 10f
+    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    canvas.drawText("KOAKADEMY · ${spec.eyebrow}", margin, 42f, textPaint)
+
+    textPaint.textSize = 22f
+    canvas.drawText(spec.title, margin, 74f, textPaint)
+
+    textPaint.textSize = 11f
+    textPaint.typeface = Typeface.DEFAULT
+    textPaint.alpha = 220
+    canvas.drawText(spec.subtitle, margin, 98f, textPaint)
+    textPaint.alpha = 255
+
+    // Meta row + highlight summary box
+    var y = 156f
+    textPaint.color = inkMuted
+    textPaint.textSize = 9.5f
+    canvas.drawText(spec.metaLeftLabel.uppercase(), margin, y, textPaint)
+    canvas.drawText(spec.metaRightLabel.uppercase(), pageWidth / 2f + 10f, y, textPaint)
+
+    y += 16f
+    textPaint.color = inkDark
+    textPaint.textSize = 11.5f
+    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    canvas.drawText(spec.metaLeftValue, margin, y, textPaint)
+    canvas.drawText(spec.metaRightValue, pageWidth / 2f + 10f, y, textPaint)
+
+    y += 24f
+    fillPaint.color = softSurface
+    canvas.drawRoundRect(margin, y, pageWidth - margin, y + 54f, 10f, 10f, fillPaint)
+
+    textPaint.typeface = Typeface.DEFAULT
+    textPaint.color = inkMuted
+    textPaint.textSize = 9.5f
+    canvas.drawText(spec.highlightLabel, margin + 16f, y + 20f, textPaint)
+
+    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    textPaint.color = brandColor
+    textPaint.textSize = 16f
+    canvas.drawText(spec.highlightValue, margin + 16f, y + 41f, textPaint)
+
+    // Table header
+    y += 84f
+    val col1X = margin
+    val col2X = pageWidth - margin - 170f
+    val col3X = pageWidth - margin
+    textPaint.color = inkMuted
+    textPaint.textSize = 9.5f
+    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    canvas.drawText(spec.columnLeftTitle.uppercase(), col1X, y, textPaint)
+    canvas.drawText(spec.columnMiddleTitle.uppercase(), col2X, y, textPaint)
+    textPaint.textAlign = Paint.Align.RIGHT
+    canvas.drawText(spec.columnRightTitle.uppercase(), col3X, y, textPaint)
+    textPaint.textAlign = Paint.Align.LEFT
+
+    y += 10f
+    fillPaint.color = dividerColor
+    canvas.drawLine(margin, y, pageWidth - margin, y, fillPaint)
+
+    // Rows
+    y += 22f
+    spec.rows.forEach { row ->
+        if (y > pageHeight - 100f) return@forEach
+        textPaint.typeface = Typeface.DEFAULT
+        textPaint.color = inkDark
+        textPaint.textSize = 10.5f
+        val clippedLabel = if (row.label.length > 44) row.label.take(43) + "…" else row.label
+        canvas.drawText(clippedLabel, col1X, y, textPaint)
+
+        textPaint.color = inkMuted
+        canvas.drawText(row.detail, col2X, y, textPaint)
+
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textPaint.color = inkDark
+        textPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(row.value, col3X, y, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+
+        y += 12f
+        fillPaint.color = dividerColor
+        fillPaint.alpha = 130
+        canvas.drawLine(margin, y, pageWidth - margin, y, fillPaint)
+        fillPaint.alpha = 255
+        y += 20f
+    }
+
+    // Footer
+    fillPaint.color = dividerColor
+    canvas.drawLine(margin, pageHeight - 64f, pageWidth - margin, pageHeight - 64f, fillPaint)
+    textPaint.typeface = Typeface.DEFAULT
+    textPaint.color = inkMuted
+    textPaint.textSize = 8.5f
+    val line1 = spec.footerNote.take(88)
+    val line2 = spec.footerNote.drop(88)
+    canvas.drawText(line1, margin, pageHeight - 46f, textPaint)
+    if (line2.isNotEmpty()) {
+        canvas.drawText(line2, margin, pageHeight - 33f, textPaint)
+    }
+
+    document.finishPage(page)
+    FileOutputStream(outputFile).use { stream ->
+        document.writeTo(stream)
+    }
+    document.close()
+}
+
+@Composable
+actual fun rememberPlatformActions(): PlatformActions {
+    val context = LocalContext.current
+    var pendingPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var pendingCredentialCallbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        pendingPermissionCallback?.invoke(granted)
+        pendingPermissionCallback = null
+    }
+
+    val credentialLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callbacks = pendingCredentialCallbacks
+        pendingCredentialCallbacks = null
+        if (callbacks != null) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                callbacks.first.invoke()
+            } else {
+                callbacks.second.invoke("Unlock cancelled")
+            }
+        }
+    }
+
+    return remember(context, permissionLauncher, credentialLauncher) {
+        AndroidPlatformActions(
+            context = context,
+            onRequestNotificationPermission = { callback ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pendingPermissionCallback = callback
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    callback(true)
+                }
+            },
+            onRequestDeviceCredentialConfirm = { intent, onSuccess, onError ->
+                pendingCredentialCallbacks = onSuccess to onError
+                runCatching { credentialLauncher.launch(intent) }
+                    .onFailure {
+                        pendingCredentialCallbacks = null
+                        onError("Unable to open device lock screen.")
+                    }
+            },
+        )
+    }
+}

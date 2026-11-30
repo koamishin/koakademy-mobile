@@ -1,0 +1,342 @@
+package com.example.myapplication.ui.portal
+
+import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.portal.ClassSession
+import com.example.myapplication.portal.FacultyPortalData
+import com.example.myapplication.portal.FacultySection
+import com.example.myapplication.portal.Payment
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.portal.parseClockMinutes
+import com.example.myapplication.ui.CalendarEventSpec
+import com.example.myapplication.ui.PdfDocumentSpec
+import com.example.myapplication.ui.PdfTableRow
+import com.example.myapplication.ui.student.formatMoney
+import com.example.myapplication.ui.student.formatRating
+
+const val SUPPORT_REGISTRAR_EMAIL = "registrar@school.edu"
+const val SUPPORT_HELPDESK_EMAIL = "it-helpdesk@school.edu"
+const val SUPPORT_REGISTRAR_PHONE = "+63285550142"
+
+val FACULTY_QUICK_REPLIES = listOf(
+    "Approved — see remarks",
+    "Office hours today 2:00 PM",
+    "Please submit before Friday",
+    "Noted, thank you for letting me know.",
+)
+
+data class UpcomingAssessment(val title: String, val dueLabel: String)
+
+fun upcomingAssessmentFor(courseCode: String): UpcomingAssessment = when (courseCode.trim().uppercase()) {
+    "CS 201" -> UpcomingAssessment("Tree Traversal Lab", "In 2 days")
+    "CS 210" -> UpcomingAssessment("OOP Design Quiz", "In 4 days")
+    "MATH 102" -> UpcomingAssessment("Graph Theory Exam", "In 5 days")
+    "GE 105" -> UpcomingAssessment("Ethics Case Essay", "In 6 days")
+    "FIL 101" -> UpcomingAssessment("Talumpati Outline", "In 1 week")
+    "PE 102" -> UpcomingAssessment("Fitness Practical", "In 1 week")
+    else -> UpcomingAssessment("Module Check-in", "Next week")
+}
+
+private fun csvEscape(value: String): String {
+    val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+    return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+}
+
+/** Formats a section roster + live roll-call state as CSV for faculty records. */
+fun buildAttendanceCsv(
+    section: FacultySection,
+    attendanceStatus: (String) -> String,
+): String = buildString {
+    appendLine("Section,Student ID,Name,Session Status,Standing,Rating,Term Attendance %")
+    section.roster.forEach { student ->
+        val row = listOf(
+            section.code,
+            student.id,
+            student.name,
+            attendanceStatus(student.id),
+            student.standing.label,
+            student.rating,
+            "${student.attendancePercent}%",
+        ).joinToString(",") { csvEscape(it) }
+        appendLine(row)
+    }
+}
+
+private val HONORIFICS = setOf("prof", "dr", "coach", "g", "mr", "ms", "mrs")
+
+/** Derives an institutional email address for faculty/students from display name. */
+fun deriveInstitutionalEmail(fullName: String): String {
+    val trimmed = fullName.trim()
+    if (trimmed.equals("Prof. Marisol Cruz", ignoreCase = true)) return "m.cruz@school.edu"
+    if (trimmed.equals("Ada Santos", ignoreCase = true)) return "ada.santos@school.edu"
+
+    val rawTokens = trimmed
+        .split(' ', '\t')
+        .map { token -> token.trim().trimEnd('.') }
+        .filter { it.isNotEmpty() }
+
+    val meaningful = rawTokens.dropWhile { it.lowercase() in HONORIFICS }
+        .ifEmpty { rawTokens }
+        .map { token ->
+            buildString {
+                for (ch in token.lowercase()) {
+                    when {
+                        ch in 'a'..'z' || ch in '0'..'9' -> append(ch)
+                        ch == 'ñ' -> append('n')
+                    }
+                }
+            }
+        }
+        .filter { it.isNotEmpty() }
+
+    if (meaningful.isEmpty()) return "portal@school.edu"
+    if (meaningful.size == 1) return "${meaningful.first()}@school.edu"
+    val firstInitial = meaningful.first().first()
+    val lastName = meaningful.last()
+    return "$firstInitial.$lastName@school.edu"
+}
+
+fun classDayToIcsByDay(day: ClassDay): String = when (day) {
+    ClassDay.Mon -> "MO"
+    ClassDay.Tue -> "TU"
+    ClassDay.Wed -> "WE"
+    ClassDay.Thu -> "TH"
+    ClassDay.Fri -> "FR"
+    ClassDay.Sat -> "SA"
+}
+
+fun buildWeeklyRRule(days: List<ClassDay>): String {
+    val ordered = days.distinct().sortedBy { it.ordinal }
+    val byDay = ordered.joinToString(",") { classDayToIcsByDay(it) }
+    return if (byDay.isEmpty()) "FREQ=WEEKLY" else "FREQ=WEEKLY;BYDAY=$byDay"
+}
+
+private fun anchorDateFor(day: ClassDay): String = when (day) {
+    ClassDay.Mon -> "20261026"
+    ClassDay.Tue -> "20261027"
+    ClassDay.Wed -> "20261028"
+    ClassDay.Thu -> "20261029"
+    ClassDay.Fri -> "20261030"
+    ClassDay.Sat -> "20261031"
+}
+
+private fun formatIcsTime(minutes: Int): String {
+    val safe = minutes.coerceIn(0, 23 * 60 + 59)
+    val h = (safe / 60).toString().padStart(2, '0')
+    val m = (safe % 60).toString().padStart(2, '0')
+    return "${h}${m}00"
+}
+
+private fun buildIcsDocument(calName: String, events: List<String>): String = buildString {
+    append("BEGIN:VCALENDAR\r\n")
+    append("VERSION:2.0\r\n")
+    append("PRODID:-//KoAkademy//Mobile Portal//EN\r\n")
+    append("X-WR-CALNAME:$calName\r\n")
+    events.forEach { append(it) }
+    append("END:VCALENDAR\r\n")
+}
+
+private fun appendIcsEvent(
+    uid: String,
+    summary: String,
+    location: String,
+    description: String,
+    sessions: List<ClassSession>,
+): String? {
+    if (sessions.isEmpty()) return null
+    val first = sessions.minBy { it.day.ordinal }
+    val date = anchorDateFor(first.day)
+    val startStr = formatIcsTime(parseClockMinutes(first.start))
+    val endStr = formatIcsTime(parseClockMinutes(first.end))
+    val rrule = buildWeeklyRRule(sessions.map { it.day })
+    return buildString {
+        append("BEGIN:VEVENT\r\n")
+        append("UID:$uid@koakademy.local\r\n")
+        append("DTSTART:${date}T$startStr\r\n")
+        append("DTEND:${date}T$endStr\r\n")
+        append("RRULE:$rrule;COUNT=48\r\n")
+        append("SUMMARY:$summary\r\n")
+        append("LOCATION:$location\r\n")
+        append("DESCRIPTION:$description\r\n")
+        append("END:VEVENT\r\n")
+    }
+}
+
+fun buildStudentScheduleIcs(data: StudentPortalData): String {
+    val events = data.courses.mapNotNull { course ->
+        appendIcsEvent(
+            uid = "student-${course.code.replace(" ", "")}",
+            summary = "${course.code} — ${course.title}",
+            location = course.sessions.firstOrNull()?.room ?: "Campus",
+            description = "${course.instructor} (${data.section} · ${course.units} units)",
+            sessions = course.sessions,
+        )
+    }
+    return buildIcsDocument("KoAkademy (${data.section})", events)
+}
+
+fun buildFacultyScheduleIcs(data: FacultyPortalData): String {
+    val events = data.sections.mapNotNull { section ->
+        appendIcsEvent(
+            uid = "faculty-${section.code.replace(" ", "")}",
+            summary = "${section.code} — ${section.title}",
+            location = section.room,
+            description = "${section.program} · ${section.enrolled} students",
+            sessions = section.sessions,
+        )
+    }
+    return buildIcsDocument("KoAkademy Teaching Load", events)
+}
+
+fun buildCourseCalendarEvent(
+    code: String,
+    title: String,
+    description: String,
+    sessions: List<ClassSession>,
+): CalendarEventSpec {
+    val sorted = sessions.sortedBy { it.day.ordinal }
+    val first = sorted.firstOrNull()
+    val start = first?.let { parseClockMinutes(it.start) } ?: 8 * 60
+    val end = first?.let { parseClockMinutes(it.end) } ?: 9 * 60
+    return CalendarEventSpec(
+        title = "$code — $title",
+        location = first?.room ?: "Campus",
+        description = description,
+        day = first?.day ?: ClassDay.Mon,
+        startMinutes = start,
+        endMinutes = end.coerceAtLeast(start + 30),
+        rrule = if (sorted.size > 1) buildWeeklyRRule(sorted.map { it.day }) else null,
+    )
+}
+
+fun buildSectionCalendarEvent(section: FacultySection): CalendarEventSpec =
+    buildCourseCalendarEvent(
+        code = section.code,
+        title = section.title,
+        description = "${section.program} (${section.yearLevel}) · ${section.enrolled} students",
+        sessions = section.sessions,
+    )
+
+fun buildGradeSlipPdfSpec(account: PortalAccount, data: StudentPortalData): PdfDocumentSpec =
+    PdfDocumentSpec(
+        fileName = "koakademy-grade-slip-${account.id}.pdf",
+        shareTitle = "KoAkademy Grade Slip PDF",
+        eyebrow = "UNOFFICIAL GRADE SLIP",
+        title = account.name ?: account.id,
+        subtitle = "${account.id} · ${data.program} (${data.section})",
+        metaLeftLabel = "Academic term",
+        metaLeftValue = data.term,
+        metaRightLabel = "Total load",
+        metaRightValue = "${data.units} units (${data.courses.size} courses)",
+        highlightLabel = "Term General Weighted Average",
+        highlightValue = "${data.gpaOrNull?.let(::formatRating) ?: "In progress"} · ${data.academicStanding}",
+        columnLeftTitle = "Course",
+        columnMiddleTitle = "Mid / Final / Att.",
+        columnRightTitle = "Grade",
+        rows = data.courses.map { course ->
+            PdfTableRow(
+                label = "${course.code} (${course.units}u) — ${course.title}",
+                detail = "${course.midtermRating} / ${course.finalRating} / ${course.attendancePercent}%",
+                value = course.finalGrade,
+            )
+        },
+        footerNote = "Generated by KoAkademy Mobile. Valid for personal & scholarship advising reference; verify official seals with the Registrar.",
+    )
+
+fun buildBillingStatementPdfSpec(account: PortalAccount, data: StudentPortalData): PdfDocumentSpec =
+    PdfDocumentSpec(
+        fileName = "koakademy-statement-${account.id}.pdf",
+        shareTitle = "KoAkademy Billing Statement PDF",
+        eyebrow = "STUDENT BILLING STATEMENT",
+        title = account.name ?: account.id,
+        subtitle = "${account.id} · ${data.program} (${data.section})",
+        metaLeftLabel = "Total assessed / Paid",
+        metaLeftValue = "${formatMoney(data.tuitionTotal)} / ${formatMoney(data.tuitionPaid)}",
+        metaRightLabel = "Due schedule",
+        metaRightValue = data.tuitionDue,
+        highlightLabel = "Remaining Balance Due",
+        highlightValue = data.tuitionBalance,
+        columnLeftTitle = "Assessment item",
+        columnMiddleTitle = "Category",
+        columnRightTitle = "Amount",
+        rows = data.fees.map { fee ->
+            PdfTableRow(
+                label = fee.label,
+                detail = "Assessed fee",
+                value = fee.amount,
+            )
+        } + PdfTableRow(
+            label = "Payments posted (${data.payments.size})",
+            detail = "Less total credited",
+            value = "-${formatMoney(data.tuitionPaid)}",
+        ),
+        footerNote = "Present your student ID (${account.id}) at the university cashier or online payment partner before ${data.tuitionDue}.",
+    )
+
+fun buildReceiptPdfSpec(account: PortalAccount, payment: Payment, term: String): PdfDocumentSpec =
+    PdfDocumentSpec(
+        fileName = "koakademy-receipt-${payment.reference}.pdf",
+        shareTitle = "KoAkademy Receipt ${payment.reference}",
+        eyebrow = "OFFICIAL PAYMENT RECEIPT",
+        title = account.name ?: account.id,
+        subtitle = "Student ID ${account.id} · $term",
+        metaLeftLabel = "Reference number",
+        metaLeftValue = payment.reference,
+        metaRightLabel = "Date posted",
+        metaRightValue = payment.date,
+        highlightLabel = "Confirmed Amount Posted",
+        highlightValue = payment.amount,
+        columnLeftTitle = "Transaction detail",
+        columnMiddleTitle = "Status",
+        columnRightTitle = "Value",
+        rows = listOf(
+            PdfTableRow("Payment channel", "Verified", payment.method),
+            PdfTableRow("OR / Trace reference", "Posted", payment.reference),
+            PdfTableRow("Amount credited", "Cleared", payment.amount),
+        ),
+        footerNote = "Keep this digital copy for accounting clearance. Official queries require reference ${payment.reference}.",
+    )
+
+/**
+ * ISO/IEC 15417 Code 128B module patterns (`11` modules per symbol 0..105, `13` modules for Stop 106).
+ * Returns a flat list of modules where `true` represents a dark bar and `false` represents a space.
+ */
+fun encodeCode128B(text: String): List<Boolean> {
+    val sanitized = text.filter { it.code in 32..126 }.ifEmpty { "0000" }
+    val codes = ArrayList<Int>(sanitized.length + 3)
+    codes.add(104) // Start Code B
+    var checksum = 104
+    sanitized.forEachIndexed { index, ch ->
+        val value = ch.code - 32
+        codes.add(value)
+        checksum += value * (index + 1)
+    }
+    codes.add(checksum % 103)
+    codes.add(106) // Stop
+
+    val modules = ArrayList<Boolean>(codes.size * 11 + 2)
+    codes.forEach { code ->
+        val pattern = CODE_128_PATTERNS[code]
+        var isBar = true
+        for (widthChar in pattern) {
+            val width = widthChar - '0'
+            repeat(width) { modules.add(isBar) }
+            isBar = !isBar
+        }
+    }
+    return modules
+}
+
+private val CODE_128_PATTERNS = arrayOf(
+    "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+    "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+    "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+    "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+    "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+    "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+    "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+    "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+    "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+    "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+    "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
+)

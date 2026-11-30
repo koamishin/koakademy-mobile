@@ -26,7 +26,7 @@ data class FacultySection(
     val average: String,
     val atRisk: Int,
     val roster: List<RosterStudent>,
-    val sessionsToday: List<ClassSession> = emptyList(),
+    val sessions: List<ClassSession> = emptyList(),
 ) {
     val gradedFraction: Float get() = if (enrolled == 0) 0f else graded.toFloat() / enrolled
 }
@@ -80,14 +80,14 @@ data class FacultyPortalData(
 
     fun sessionsFor(day: ClassDay): List<Pair<FacultySection, ClassSession>> =
         sections.flatMap { section ->
-            section.sessionsToday.filter { it.day == day }.map { section to it }
+            section.sessions.filter { it.day == day }.map { section to it }
         }.sortedBy { it.second.startMinutes }
 }
 
 val SampleFacultyPortal = FacultyPortalData(
     term = "First Semester · A.Y. 2026–2027",
     department = "Department of Computer Science",
-    today = ClassDay.Thu,
+    today = ClassDay.Wed,
     sections = listOf(
         FacultySection(
             code = "CS 201",
@@ -100,7 +100,11 @@ val SampleFacultyPortal = FacultyPortalData(
             graded = 38,
             average = "1.86",
             atRisk = 4,
-            sessionsToday = listOf(ClassSession(ClassDay.Thu, "10:00 AM", "11:00 AM", "Room 304")),
+            sessions = listOf(
+                ClassSession(ClassDay.Mon, "10:00 AM", "11:00 AM", "Room 304"),
+                ClassSession(ClassDay.Wed, "10:00 AM", "11:00 AM", "Room 304"),
+                ClassSession(ClassDay.Fri, "10:00 AM", "11:00 AM", "Room 304"),
+            ),
             roster = listOf(
                 RosterStudent("Ada Santos", "2024-00123", "1.50", 96, RosterStanding.Good),
                 RosterStudent("Miguel Reyes", "2024-00104", "1.75", 92, RosterStanding.Good),
@@ -123,8 +127,12 @@ val SampleFacultyPortal = FacultyPortalData(
             graded = 31,
             average = "2.02",
             atRisk = 5,
-            sessionsToday = listOf(ClassSession(ClassDay.Thu, "1:00 PM", "2:30 PM", "Lab 2")),
+            sessions = listOf(
+                ClassSession(ClassDay.Mon, "1:00 PM", "2:30 PM", "Lab 2"),
+                ClassSession(ClassDay.Wed, "1:00 PM", "2:30 PM", "Lab 2"),
+            ),
             roster = listOf(
+                RosterStudent("Ada Santos", "2024-00123", "1.25", 92, RosterStanding.Good),
                 RosterStudent("Rafael Bautista", "2024-00201", "1.50", 95, RosterStanding.Good),
                 RosterStudent("Trina Salazar", "2024-00214", "1.75", 88, RosterStanding.Good),
                 RosterStudent("Ivan Flores", "2024-00229", "2.75", 68, RosterStanding.AtRisk),
@@ -144,7 +152,10 @@ val SampleFacultyPortal = FacultyPortalData(
             graded = 27,
             average = "1.74",
             atRisk = 1,
-            sessionsToday = listOf(ClassSession(ClassDay.Thu, "2:30 PM", "4:00 PM", "Room 410")),
+            sessions = listOf(
+                ClassSession(ClassDay.Tue, "2:30 PM", "4:00 PM", "Room 410"),
+                ClassSession(ClassDay.Thu, "2:30 PM", "4:00 PM", "Room 410"),
+            ),
             roster = listOf(
                 RosterStudent("Angelo Pascual", "2023-00087", "1.50", 94, RosterStanding.Good),
                 RosterStudent("Liza Fernandez", "2023-00092", "1.25", 98, RosterStanding.Good),
@@ -222,9 +233,9 @@ val SampleFacultyPortal = FacultyPortalData(
         FacultyMessage(
             from = "Dean, College of Computing",
             fromRole = "Dean",
-            subject = "Faculty meeting — Thursday, 3:00 PM",
+            subject = "Faculty meeting — Friday, 3:00 PM",
             preview = "Agenda: second semester load assignment and lab equipment requests.",
-            body = "The college faculty meeting is on Thursday at 3:00 PM in the AVR. " +
+            body = "The college faculty meeting is on Friday at 3:00 PM in the AVR. " +
                 "Agenda: second semester load assignment, laboratory equipment requests, and " +
                 "the accreditation self-study. Attendance is required.",
             sent = "Oct 26",
@@ -232,7 +243,7 @@ val SampleFacultyPortal = FacultyPortalData(
         ),
         FacultyMessage(
             from = "Ada Santos",
-            fromRole = "Student, CS 201",
+            fromRole = "Student, CS 210",
             subject = "Re: Machine problem 2 extension",
             preview = "Good day, Prof. Cruz. May I ask if the deadline can be moved to Friday?",
             body = "Good day, Prof. Cruz. May I ask if the deadline for Machine problem 2 can be " +

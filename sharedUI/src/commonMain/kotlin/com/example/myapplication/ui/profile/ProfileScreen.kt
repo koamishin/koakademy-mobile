@@ -2,231 +2,459 @@ package com.example.myapplication.ui.profile
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.ThemePreference
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleFacultyPortal
+import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.avatarLabel
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.ui.DeviceAuthCapability
+import com.example.myapplication.ui.NotificationSyncConfig
+import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.PlatformBackHandler
-import com.example.myapplication.ui.portal.BarcodeStrip
-import com.example.myapplication.ui.portal.DocumentLabel
-import com.example.myapplication.ui.portal.MonogramTile
-import com.example.myapplication.ui.portal.PageMasthead
-import com.example.myapplication.ui.portal.RubberStamp
-import com.example.myapplication.ui.portal.SectionIndex
+import com.example.myapplication.ui.portal.AppAvatar
+import com.example.myapplication.ui.portal.DigitalCampusIdSheet
+import com.example.myapplication.ui.portal.GroupedCard
+import com.example.myapplication.ui.portal.IconBadge
+import com.example.myapplication.ui.portal.SUPPORT_HELPDESK_EMAIL
+import com.example.myapplication.ui.portal.SectionTitle
+import com.example.myapplication.ui.portal.StatusPill
+import com.example.myapplication.ui.portal.StatusTone
+import com.example.myapplication.ui.portal.TicketHeroCard
+import com.example.myapplication.ui.portal.rememberDeviceAuthCapability
+import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.onHero
+import com.example.myapplication.ui.theme.themePalette
+import com.example.myapplication.auth.AppTheme as AppColorTheme
 
 private enum class ProfileDialog { Password, Sessions, Support, Privacy, About }
 
 /**
- * Account file: the record header, the identity card, then the settings as ruled entries.
- * Everything here is real device state — the appearance choice and the notification
- * switches persist through [AppPreferences].
+ * Settings: an account hero, the theme switcher (mode and palette), notification switches,
+ * security, support and sign out.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     account: PortalAccount,
     preferences: AppPreferences,
     themePreference: ThemePreference,
     onThemePreferenceChange: (ThemePreference) -> Unit,
+    appTheme: AppColorTheme,
+    onAppThemeChange: (AppColorTheme) -> Unit,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    canChangeServer: Boolean = true,
+    onOpenServerConnect: () -> Unit = {},
+    biometricLockEnabled: Boolean = preferences.biometricLockEnabled,
+    onBiometricLockChange: (Boolean) -> Unit = { preferences.biometricLockEnabled = it },
     onBack: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    var notifyClasses by rememberSaveable { mutableStateOf(preferences.notifyClasses) }
     var notifyGrades by rememberSaveable { mutableStateOf(preferences.notifyGrades) }
     var notifyAnnouncements by rememberSaveable { mutableStateOf(preferences.notifyAnnouncements) }
     var notifyDues by rememberSaveable { mutableStateOf(preferences.notifyDues) }
+    var reminderStatus by remember { mutableStateOf<String?>(null) }
+    var showCampusId by rememberSaveable { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
 
+    val isFaculty = account.role == PortalRole.Faculty
+    fun syncAllNotifications(requestPermission: Boolean = true) {
+        val nextStudent = SampleStudentPortal.sessionsFor(SampleStudentPortal.today).firstOrNull()
+        val nextFaculty = SampleFacultyPortal.sessionsFor(SampleFacultyPortal.today).firstOrNull()
+        platformActions.syncNotifications(
+            config = NotificationSyncConfig(
+                notifyClasses = notifyClasses,
+                notifyGrades = notifyGrades,
+                notifyAnnouncements = notifyAnnouncements,
+                notifyDues = notifyDues,
+                isFaculty = isFaculty,
+                nextClassTitle = if (isFaculty) {
+                    nextFaculty?.first?.let { "${it.code} · ${it.title}" }
+                } else {
+                    nextStudent?.first?.let { "${it.code} · ${it.title}" }
+                },
+                nextClassRoom = if (isFaculty) nextFaculty?.second?.room else nextStudent?.second?.room,
+                nextClassStart = if (isFaculty) nextFaculty?.second?.start else nextStudent?.second?.start,
+                tuitionDue = SampleStudentPortal.tuitionDue,
+            ),
+            requestPermissionIfNeeded = requestPermission,
+            onStatus = { status -> reminderStatus = status },
+        )
+    }
+
     PlatformBackHandler(onBack = onBack)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        ProfileTitleBar(account = account, onBack = onBack)
-
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = "Appearance, alerts and account",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background,
+                    titleContentColor = colors.onBackground,
+                ),
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 30.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 28.dp),
         ) {
-            Spacer(Modifier.height(18.dp))
-            PageMasthead(
-                folio = "Account file · ${account.role.label} portal",
-                title = account.name ?: "Institutional account",
-                subtitle = account.affiliation,
-                meta = account.role.label,
+            AccountHero(
+                account = account,
+                onOpenDigitalId = { showCampusId = true },
             )
 
-            Spacer(Modifier.height(20.dp))
-            IdentityRecord(account = account)
-
-            Spacer(Modifier.height(30.dp))
-            SectionIndex(number = "01", title = "Notifications")
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            SwitchEntry(
-                title = "Grades posted",
-                subtitle = "When an instructor releases a rating",
-                checked = notifyGrades,
-                onCheckedChange = {
-                    notifyGrades = it
-                    preferences.notifyGrades = it
-                },
-            )
-            FileHairline()
-            SwitchEntry(
-                title = "Announcements",
-                subtitle = "Registrar and college notices",
-                checked = notifyAnnouncements,
-                onCheckedChange = {
-                    notifyAnnouncements = it
-                    preferences.notifyAnnouncements = it
-                },
-            )
-            FileHairline()
-            SwitchEntry(
-                title = "Payment reminders",
-                subtitle = "Tuition due dates and balances",
-                checked = notifyDues,
-                onCheckedChange = {
-                    notifyDues = it
-                    preferences.notifyDues = it
-                },
-            )
-            FileHairline()
-
-            Spacer(Modifier.height(28.dp))
-            SectionIndex(number = "02", title = "Appearance")
-            Spacer(Modifier.height(14.dp))
-            ThemeSelector(selected = themePreference, onSelect = onThemePreferenceChange)
+            Spacer(Modifier.height(24.dp))
+            SectionTitle(text = "Institution server")
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (themePreference == ThemePreference.System) {
-                    "Following your device. KoAkademy switches with system dark mode."
-                } else {
-                    "Always ${themePreference.label.lowercase()}, regardless of your device setting."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(28.dp))
-            SectionIndex(number = "03", title = "Security")
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            LinkEntry(
-                icon = Icons.Outlined.Lock,
-                title = "Password",
-                subtitle = "Resets are handled by your registrar or IT office",
-                onClick = { dialog = ProfileDialog.Password },
-            )
-            FileHairline()
-            LinkEntry(
-                icon = Icons.Outlined.Devices,
-                title = "Active sessions",
-                subtitle = "Signed in on this device",
-                onClick = { dialog = ProfileDialog.Sessions },
-            )
-            FileHairline()
-
-            Spacer(Modifier.height(28.dp))
-            SectionIndex(number = "04", title = "Support")
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            LinkEntry(
-                icon = Icons.Outlined.HelpOutline,
-                title = "Help and support",
-                subtitle = "Registrar, IT helpdesk and enrollment",
-                onClick = { dialog = ProfileDialog.Support },
-            )
-            FileHairline()
-            LinkEntry(
-                icon = Icons.Outlined.PrivacyTip,
-                title = "Privacy",
-                subtitle = "What this build stores on your device",
-                onClick = { dialog = ProfileDialog.Privacy },
-            )
-            FileHairline()
-            LinkEntry(
-                icon = Icons.Outlined.Info,
-                title = "About KoAkademy",
-                subtitle = "Version 1.0 · self-hosted by your institution",
-                onClick = { dialog = ProfileDialog.About },
-            )
-            FileHairline()
-
-            Spacer(Modifier.height(30.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .border(1.dp, colors.error.copy(alpha = 0.45f))
-                    .clickable { confirmSignOut = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "SIGN OUT",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-                    color = colors.error,
+            SettingsGroup {
+                SettingsRow(
+                    icon = Icons.Outlined.Dns,
+                    title = institution.name,
+                    subtitle = if (canChangeServer) {
+                        "${institution.subtitle} · ${institution.capabilities.size} capabilities"
+                    } else {
+                        "${institution.subtitle} · White-label build"
+                    },
+                    onClick = if (canChangeServer) onOpenServerConnect else null,
+                    trailing = if (canChangeServer) {
+                        {
+                            StatusPill(text = "Switch", tone = StatusTone.Primary)
+                        }
+                    } else {
+                        {
+                            StatusPill(text = "Locked", tone = StatusTone.Neutral)
+                        }
+                    },
                 )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle(text = "Appearance")
+            Spacer(Modifier.height(10.dp))
+            AppearanceCard(
+                themePreference = themePreference,
+                onThemePreferenceChange = onThemePreferenceChange,
+                appTheme = appTheme,
+                onAppThemeChange = onAppThemeChange,
+                schoolBrandName = institution.name,
+                schoolBrandHex = institution.primaryColorHex,
+            )
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle(text = "Notifications")
+            Spacer(Modifier.height(10.dp))
+            SettingsGroup {
+                SettingsRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "Class reminders (15 min)",
+                    subtitle = "Alert before scheduled sessions start",
+                ) {
+                    Switch(
+                        checked = notifyClasses,
+                        onCheckedChange = {
+                            notifyClasses = it
+                            preferences.notifyClasses = it
+                            syncAllNotifications(requestPermission = it)
+                        },
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = if (isFaculty) "Submissions & grading" else "Grades posted",
+                    subtitle = if (isFaculty) {
+                        "New student work and encoding deadlines"
+                    } else {
+                        "When an instructor releases a rating"
+                    },
+                ) {
+                    Switch(
+                        checked = notifyGrades,
+                        onCheckedChange = {
+                            notifyGrades = it
+                            preferences.notifyGrades = it
+                            syncAllNotifications(requestPermission = it)
+                        },
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = if (isFaculty) "Dean & registrar memos" else "Announcements",
+                    subtitle = if (isFaculty) {
+                        "Department meetings and calendar updates"
+                    } else {
+                        "Registrar and college notices"
+                    },
+                ) {
+                    Switch(
+                        checked = notifyAnnouncements,
+                        onCheckedChange = {
+                            notifyAnnouncements = it
+                            preferences.notifyAnnouncements = it
+                            syncAllNotifications(requestPermission = it)
+                        },
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = if (isFaculty) "Inbox messages" else "Payment reminders",
+                    subtitle = if (isFaculty) {
+                        "Student requests and office correspondence"
+                    } else {
+                        "Tuition due dates and balances"
+                    },
+                ) {
+                    Switch(
+                        checked = notifyDues,
+                        onCheckedChange = {
+                            notifyDues = it
+                            preferences.notifyDues = it
+                            syncAllNotifications(requestPermission = it)
+                        },
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.NotificationsActive,
+                    title = "Send test reminder",
+                    subtitle = reminderStatus ?: "Preview a live Android notification now",
+                    onClick = {
+                        val title = if (isFaculty) {
+                            "Next class in 15 min · CS 201"
+                        } else {
+                            "Next class in 15 min · MATH 102"
+                        }
+                        val body = if (isFaculty) {
+                            "Data Structures starts at 10:00 AM in Room 304."
+                        } else {
+                            "Discrete Mathematics starts at 8:00 AM in Room 201."
+                        }
+                        platformActions.sendSampleReminder(
+                            title = title,
+                            body = body,
+                            onStatus = { status -> reminderStatus = status },
+                        )
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle(text = "Security")
+            Spacer(Modifier.height(10.dp))
+            val authCapability = rememberDeviceAuthCapability(platformActions)
+            var lockTestMessage by remember { mutableStateOf<String?>(null) }
+            val lockSubtitle = when (authCapability) {
+                DeviceAuthCapability.BiometricAndDeviceLock ->
+                    "Fingerprint, face, or device screen lock · hides Recents"
+
+                DeviceAuthCapability.DeviceLockOnly ->
+                    "Built-in device screen lock (PIN/pattern) · hides Recents"
+
+                DeviceAuthCapability.NotEnrolled ->
+                    "No screen lock set on this device yet — set up below"
+            }
+            SettingsGroup {
+                SettingsRow(
+                    icon = Icons.Outlined.Fingerprint,
+                    title = "Biometric & device lock",
+                    subtitle = lockSubtitle,
+                ) {
+                    Switch(
+                        checked = biometricLockEnabled,
+                        onCheckedChange = onBiometricLockChange,
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                if (authCapability == DeviceAuthCapability.NotEnrolled) {
+                    SettingsRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "Set up biometrics or screen lock",
+                        subtitle = "Open Android security settings to add a PIN or fingerprint",
+                        onClick = { platformActions.openDeviceLockSetup() },
+                    )
+                } else {
+                    SettingsRow(
+                        icon = Icons.Outlined.Fingerprint,
+                        title = "Test device unlock",
+                        subtitle = lockTestMessage ?: "Verify biometric or Google/device screen lock now",
+                        onClick = {
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = "Test KoAkademy unlock",
+                                subtitle = "Confirm with biometrics or device screen lock",
+                                onSuccess = { lockTestMessage = "Device unlock verified" },
+                                onError = { msg -> lockTestMessage = msg },
+                            )
+                        },
+                    )
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Lock,
+                    title = "Password",
+                    subtitle = "Resets come from your registrar or IT office",
+                    onClick = { dialog = ProfileDialog.Password },
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Devices,
+                    title = "Active sessions",
+                    subtitle = "Signed in on this device",
+                    onClick = { dialog = ProfileDialog.Sessions },
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            SectionTitle(text = "Support")
+            Spacer(Modifier.height(10.dp))
+            SettingsGroup {
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                    title = "Help and support",
+                    subtitle = "Registrar, IT helpdesk and enrollment",
+                    onClick = { dialog = ProfileDialog.Support },
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.PrivacyTip,
+                    title = "Privacy",
+                    subtitle = "What this build stores on your device",
+                    onClick = { dialog = ProfileDialog.Privacy },
+                )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Info,
+                    title = "About KoAkademy",
+                    subtitle = "Version 1.0 · self-hosted by your institution",
+                    onClick = { dialog = ProfileDialog.About },
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
+            Button(
+                onClick = { confirmSignOut = true },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Logout,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Sign out", style = MaterialTheme.typography.titleSmall)
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -235,350 +463,564 @@ fun ProfileScreen(
                 color = colors.onSurfaceVariant,
             )
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
             Text(
-                text = "KOAKADEMY MOBILE · 1.0 — SELF-HOSTED BY YOUR INSTITUTION",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.5.sp,
-                    letterSpacing = 1.2.sp,
-                ),
+                text = "KoAkademy Mobile · 1.0 · self-hosted by your institution",
+                style = MaterialTheme.typography.labelSmall,
                 color = colors.outline,
             )
         }
     }
 
-    ProfileMessageDialog(dialog = dialog, onClose = { dialog = null })
+    ProfileInfoSheet(
+        dialog = dialog,
+        account = account,
+        institution = institution,
+        platformActions = platformActions,
+        onClose = { dialog = null },
+    )
+
+    if (showCampusId) {
+        DigitalCampusIdSheet(
+            account = account,
+            institutionName = institution.name,
+            onDismiss = { showCampusId = false },
+        )
+    }
 
     if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            shape = MaterialTheme.shapes.large,
-            containerColor = colors.surface,
-            titleContentColor = colors.onSurface,
-            textContentColor = colors.onSurfaceVariant,
-            title = { Text("Sign out of KoAkademy?") },
-            text = { Text("You'll need your institutional account to sign back in.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmSignOut = false
-                        onSignOut()
-                    },
-                ) {
-                    Text("Sign out", color = colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmSignOut = false }) {
-                    Text("Cancel")
-                }
+        SignOutConfirmSheet(
+            onCancel = { confirmSignOut = false },
+            onConfirm = {
+                confirmSignOut = false
+                onSignOut()
             },
         )
     }
 }
 
-/** Running head for the file: back arrow, section label and the account serial. */
 @Composable
-private fun ProfileTitleBar(account: PortalAccount, onBack: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth().background(colors.background).statusBarsPadding()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(
-                text = "PROFILE",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
-                color = colors.secondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = account.id.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 0.8.sp,
-                ),
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(end = 20.dp),
-            )
-        }
-        HorizontalDivider(color = colors.outlineVariant)
-    }
-}
-
-/**
- * The identity card: monogram, status stamp and a record strip in tabular figures, closed by
- * a barcode with the typed serial beneath it so it still works when a scanner doesn't.
- */
-@Composable
-private fun IdentityRecord(account: PortalAccount) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = CutCornerShape(topEnd = 22.dp),
-        color = colors.surfaceContainerLowest,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+private fun AccountHero(
+    account: PortalAccount,
+    onOpenDigitalId: () -> Unit,
+) {
+    val onHero = MaterialTheme.colorScheme.onHero()
+    TicketHeroCard(
+        onClick = onOpenDigitalId,
+        topContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MonogramTile(name = account.name ?: "KoAkademy", size = 46.dp)
-                Spacer(Modifier.width(12.dp))
+                AppAvatar(
+                    label = account.avatarLabel(),
+                    size = 58.dp,
+                    containerColor = onHero.copy(alpha = 0.16f),
+                    contentColor = onHero,
+                )
+                Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    DocumentLabel(text = "Institutional record")
-                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = account.role.portalName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.onSurface,
+                        text = account.name ?: "Institutional account",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = onHero,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "KoAkademy · Self-hosted",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = colors.onSurfaceVariant,
+                        text = account.affiliation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onHero.copy(alpha = 0.82f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                RubberStamp(text = "Active")
             }
-
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            Spacer(Modifier.height(12.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                RecordCell("Account", account.id, Modifier.weight(1.15f))
-                RecordCell("Role", account.role.label, Modifier.weight(0.9f))
-                RecordCell("Status", "Active", Modifier.weight(0.75f))
-            }
-
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            Spacer(Modifier.height(12.dp))
-
-            BarcodeStrip()
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = "${account.id.uppercase()} · PRESENT FOR CAMPUS ENTRY",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
-                    letterSpacing = 0.6.sp,
-                ),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecordCell(label: String, value: String, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.sp,
-                letterSpacing = 1.3.sp,
-            ),
-            color = colors.outline,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = value.uppercase(),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                letterSpacing = 0.4.sp,
-            ),
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun FileHairline() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-}
-
-@Composable
-private fun SwitchEntry(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.onSecondary,
-                checkedTrackColor = colors.secondary,
-                uncheckedThumbColor = colors.outline,
-                uncheckedTrackColor = colors.surfaceContainerHighest,
-                uncheckedBorderColor = colors.outlineVariant,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun LinkEntry(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(17.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Icon(
-            imageVector = Icons.Outlined.ChevronRight,
-            contentDescription = null,
-            tint = colors.outline,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-/** Appearance as a set of flush paper tabs — no pills, matching the rest of the file. */
-@Composable
-private fun ThemeSelector(
-    selected: ThemePreference,
-    onSelect: (ThemePreference) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .border(1.dp, colors.outlineVariant),
-        horizontalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        ThemePreference.entries.forEachIndexed { index, option ->
-            val isSelected = option == selected
-            if (index > 0) {
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxSize()
-                        .background(colors.outlineVariant),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .background(if (isSelected) colors.primary else Color.Transparent)
-                    .clickable { onSelect(option) },
-                contentAlignment = Alignment.Center,
-            ) {
+        },
+        bottomContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(text = account.role.portalName, tone = StatusTone.OnHero)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = option.label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    text = account.id,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = onHero.copy(alpha = 0.9f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileMessageDialog(dialog: ProfileDialog?, onClose: () -> Unit) {
-    if (dialog == null) return
-    val colors = MaterialTheme.colorScheme
-    val (title, body) = when (dialog) {
-        ProfileDialog.Password -> "Password" to
-            "Your KoAkademy password is managed by your institution. Resets are issued by the " +
-            "registrar or IT office; the change form is in the web panel."
-
-        ProfileDialog.Sessions -> "Active sessions" to
-            "This phone is the only active session for your account. Signing out removes it " +
-            "from this device immediately."
-
-        ProfileDialog.Support -> "Help and support" to
-            "For enrollment, grades, tuition or account problems, contact your registrar or the " +
-            "IT helpdesk of your institution. Include your account ID so they can find your record."
-
-        ProfileDialog.Privacy -> "Privacy" to
-            "This preview build stores only your account ID and your app settings on this device. " +
-            "Nothing is sent to a server, and no analytics are collected."
-
-        ProfileDialog.About -> "About KoAkademy" to
-            "KoAkademy is an open-source academic management platform for enrollment, academics " +
-            "and finance. This companion app is version 1.0, running on sample data until it is " +
-            "connected to your institution's server."
-    }
-    AlertDialog(
-        onDismissRequest = onClose,
-        shape = MaterialTheme.shapes.large,
-        containerColor = colors.surface,
-        titleContentColor = colors.onSurface,
-        textContentColor = colors.onSurfaceVariant,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = {
-            TextButton(onClick = onClose) {
-                Text("Close")
+                Surface(
+                    shape = CircleShape,
+                    color = onHero.copy(alpha = 0.18f),
+                    contentColor = onHero,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Badge,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Campus ID",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
             }
         },
     )
+}
+
+@Composable
+private fun AppearanceCard(
+    themePreference: ThemePreference,
+    onThemePreferenceChange: (ThemePreference) -> Unit,
+    appTheme: AppColorTheme,
+    onAppThemeChange: (AppColorTheme) -> Unit,
+    schoolBrandName: String?,
+    schoolBrandHex: String?,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.SettingsBrightness,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Theme mode",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ThemePreference.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = option == themePreference,
+                        onClick = { onThemePreferenceChange(option) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ThemePreference.entries.size,
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = when (option) {
+                                    ThemePreference.System -> Icons.Outlined.SettingsBrightness
+                                    ThemePreference.Light -> Icons.Outlined.LightMode
+                                    ThemePreference.Dark -> Icons.Outlined.DarkMode
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = when (themePreference) {
+                    ThemePreference.System -> "Following your device setting."
+                    ThemePreference.Light -> "Always light, regardless of your device setting."
+                    ThemePreference.Dark -> "Always dark, regardless of your device setting."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(22.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = null,
+                    tint = colors.tertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Colour theme",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = appTheme.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            val themes = AppColorTheme.entries
+            themes.chunked(2).forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { option ->
+                        ThemeCard(
+                            theme = option,
+                            selected = option == appTheme,
+                            schoolBrandName = schoolBrandName,
+                            schoolBrandHex = schoolBrandHex,
+                            onSelect = { onAppThemeChange(option) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (row.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(
+    theme: AppColorTheme,
+    selected: Boolean,
+    schoolBrandName: String?,
+    schoolBrandHex: String?,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val palette = themePalette(theme, schoolBrandHex = schoolBrandHex)
+    val customBrandActive = theme == AppColorTheme.KoAkademy &&
+        !schoolBrandName.isNullOrBlank() &&
+        !schoolBrandHex.isNullOrBlank() &&
+        !schoolBrandHex.equals("#9C4128", ignoreCase = true)
+    val labelText = if (customBrandActive) schoolBrandName else theme.label
+    val descriptionText = if (customBrandActive) "Connected school brand palette" else theme.description
+    val shape = MaterialTheme.shapes.large
+
+    Surface(
+        modifier = modifier.clip(shape).clickable(onClick = onSelect),
+        shape = shape,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+        border = if (selected) BorderStroke(2.dp, colors.primary) else null,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            ) {
+                palette.take(4).forEach { color ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(color),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = labelText,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = descriptionText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) {
+                            colors.onPrimaryContainer.copy(alpha = 0.75f)
+                        } else {
+                            colors.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(
+            icon = icon,
+            size = 40.dp,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        if (trailing != null) {
+            trailing()
+        } else if (onClick != null) {
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileInfoSheet(
+    dialog: ProfileDialog?,
+    account: PortalAccount,
+    institution: InstitutionBrandConfig,
+    platformActions: PlatformActions,
+    onClose: () -> Unit,
+) {
+    if (dialog == null) return
+    val colors = MaterialTheme.colorScheme
+    val (icon, title, body) = when (dialog) {
+        ProfileDialog.Password -> Triple(
+            Icons.Outlined.Lock,
+            "Password",
+            "Your KoAkademy password is managed by your institution. Resets are issued by the registrar or IT office via the web panel.",
+        )
+
+        ProfileDialog.Sessions -> Triple(
+            Icons.Outlined.Devices,
+            "Active sessions",
+            "This phone is the only active session for ${account.id}. Signing out clears your local session immediately.",
+        )
+
+        ProfileDialog.Support -> Triple(
+            Icons.AutoMirrored.Outlined.HelpOutline,
+            "Help & support",
+            "Reach the registrar or IT helpdesk directly below. Your ID (${account.id}) is attached automatically.",
+        )
+
+        ProfileDialog.Privacy -> Triple(
+            Icons.Outlined.PrivacyTip,
+            "Privacy",
+            "Only your account ID and device preferences are stored locally. Sensitive tabs stay hidden in Recents when lock is enabled.",
+        )
+
+        ProfileDialog.About -> Triple(
+            Icons.Outlined.Info,
+            "About KoAkademy",
+            "KoAkademy Mobile · v1.0 — Material 3 Expressive companion portal built for students and faculty.",
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = SquircleShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(text = title, style = MaterialTheme.typography.headlineSmall)
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.surfaceContainer,
+            ) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            if (dialog == ProfileDialog.Support) {
+                GroupedCard {
+                    SettingsRow(
+                        icon = Icons.Outlined.MailOutline,
+                        title = "Email registrar",
+                        subtitle = institution.supportEmail,
+                        onClick = {
+                            platformActions.openEmail(
+                                email = institution.supportEmail,
+                                subject = "Registrar Inquiry (${account.id})",
+                                body = "Institution: ${institution.name}\nStudent/Faculty ID: ${account.id}\n\n",
+                            )
+                        },
+                    )
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                    SettingsRow(
+                        icon = Icons.Outlined.Phone,
+                        title = "Call registrar",
+                        subtitle = institution.supportPhone,
+                        onClick = { platformActions.openDialer(institution.supportPhone) },
+                    )
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                    SettingsRow(
+                        icon = Icons.Outlined.MailOutline,
+                        title = "Email IT helpdesk",
+                        subtitle = SUPPORT_HELPDESK_EMAIL,
+                        onClick = {
+                            platformActions.openEmail(
+                                email = SUPPORT_HELPDESK_EMAIL,
+                                subject = "IT Helpdesk Support (${account.id})",
+                                body = "Institution: ${institution.name}\nAccount ID: ${account.id}\n\n",
+                            )
+                        },
+                    )
+                }
+            }
+
+            Button(
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = CircleShape,
+            ) {
+                Text("Done")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SignOutConfirmSheet(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = SquircleShape,
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Sign out of KoAkademy?", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "You'll need your institutional ID to sign back in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = colors.onError,
+                    ),
+                ) {
+                    Text("Sign out")
+                }
+            }
+        }
+    }
 }
 
 @Preview(name = "Profile")
@@ -590,6 +1032,8 @@ private fun ProfilePreview() {
             preferences = InMemoryAppPreferences(),
             themePreference = ThemePreference.System,
             onThemePreferenceChange = {},
+            appTheme = AppColorTheme.KoAkademy,
+            onAppThemeChange = {},
             onBack = {},
             onSignOut = {},
         )

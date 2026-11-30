@@ -66,9 +66,9 @@ object PortalDirectory {
         )
     }
 
-    /** Employee IDs on KoAkademy start with F, e.g. F-2019-004. */
+    /** Employee IDs on KoAkademy start with F, e.g. F-2019-004 (not email addresses). */
     private fun looksLikeFaculty(account: String): Boolean =
-        Regex("^F[-_]?\\d", RegexOption.IGNORE_CASE).containsMatchIn(account)
+        !account.contains('@') && Regex("^F[-_]?\\d", RegexOption.IGNORE_CASE).containsMatchIn(account)
 }
 
 /**
@@ -81,7 +81,7 @@ fun readableName(account: String): String? {
     if (local.none { it.isLetter() }) return null
     return local.split('.', '_', '-')
         .filter { it.isNotBlank() }
-        .take(2)
+        .take(3)
         .joinToString(" ") { part -> part.replaceFirstChar { it.uppercaseChar() } }
 }
 

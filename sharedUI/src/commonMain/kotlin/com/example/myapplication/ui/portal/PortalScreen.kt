@@ -1,44 +1,62 @@
 package com.example.myapplication.ui.portal
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.FacultyPortalData
+import com.example.myapplication.portal.FacultySection
+import com.example.myapplication.portal.GradingItem
+import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.avatarLabel
-import com.example.myapplication.ui.components.KoakademyMark
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
@@ -48,6 +66,106 @@ import com.example.myapplication.ui.student.StudentGradesScreen
 import com.example.myapplication.ui.student.StudentHomeScreen
 import com.example.myapplication.ui.student.StudentScheduleScreen
 import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.KoMotion
+import com.example.myapplication.ui.theme.SquircleShape
+
+/**
+ * Lightweight session state hoisted above the Portal/Profile destination switch so opening
+ * settings and pressing Back returns the user to the exact tab, section, and edits in progress.
+ */
+class PortalSessionState {
+    var selectedTabIndex by mutableIntStateOf(0)
+    var selectedFacultySectionCode by mutableStateOf<String?>(null)
+    var readMessageSubjects by mutableStateOf<Set<String>>(emptySet())
+    var unreadOverrideSubjects by mutableStateOf<Set<String>>(emptySet())
+    var gradingOverrides by mutableStateOf<Map<String, Pair<GradingStatus, String?>>>(emptyMap())
+    var attendanceMarks by mutableStateOf<Map<String, String>>(emptyMap())
+    var completedDeadlines by mutableStateOf<Set<String>>(emptySet())
+    var contactedStudents by mutableStateOf<Set<String>>(emptySet())
+    var sensitiveAreaUnlocked by mutableStateOf(false)
+    var sentReplies by mutableStateOf<Map<String, List<String>>>(emptyMap())
+
+    fun addReply(subject: String, reply: String) {
+        val clean = reply.trim()
+        if (clean.isEmpty()) return
+        val existing = sentReplies[subject].orEmpty()
+        sentReplies = sentReplies + (subject to (existing + clean))
+        markRead(subject)
+    }
+
+    fun isUnread(subject: String, defaultUnread: Boolean): Boolean = when {
+        subject in unreadOverrideSubjects -> true
+        subject in readMessageSubjects -> false
+        else -> defaultUnread
+    }
+
+    fun markRead(subject: String) {
+        unreadOverrideSubjects = unreadOverrideSubjects - subject
+        readMessageSubjects = readMessageSubjects + subject
+    }
+
+    fun markUnread(subject: String) {
+        readMessageSubjects = readMessageSubjects - subject
+        unreadOverrideSubjects = unreadOverrideSubjects + subject
+    }
+
+    fun gradingKey(item: GradingItem): String = "${item.sectionCode}|${item.activity}|${item.student}"
+
+    fun updateGrade(item: GradingItem, status: GradingStatus, note: String?) {
+        gradingOverrides = gradingOverrides + (gradingKey(item) to (status to note))
+    }
+
+    private fun attendanceKey(sectionCode: String, studentId: String): String = "$sectionCode|$studentId"
+
+    fun attendanceFor(sectionCode: String, studentId: String): String =
+        attendanceMarks[attendanceKey(sectionCode, studentId)] ?: "Unmarked"
+
+    fun cycleAttendance(sectionCode: String, studentId: String) {
+        val key = attendanceKey(sectionCode, studentId)
+        val next = when (attendanceMarks[key]) {
+            null -> "Present"
+            "Present" -> "Late"
+            "Late" -> "Absent"
+            else -> "Present"
+        }
+        attendanceMarks = attendanceMarks + (key to next)
+    }
+
+    fun markAllPresent(section: FacultySection) {
+        attendanceMarks = attendanceMarks + section.roster.associate {
+            attendanceKey(section.code, it.id) to "Present"
+        }
+    }
+
+    fun toggleDeadline(label: String) {
+        completedDeadlines = if (label in completedDeadlines) {
+            completedDeadlines - label
+        } else {
+            completedDeadlines + label
+        }
+    }
+
+    fun toggleStudentContacted(studentId: String) {
+        contactedStudents = if (studentId in contactedStudents) {
+            contactedStudents - studentId
+        } else {
+            contactedStudents + studentId
+        }
+    }
+
+    fun applyTo(data: FacultyPortalData): FacultyPortalData = data.copy(
+        gradingQueue = data.gradingQueue.map { item ->
+            val override = gradingOverrides[gradingKey(item)] ?: return@map item
+            item.copy(
+                status = override.first,
+                note = override.second?.takeIf { it.isNotBlank() } ?: item.note,
+            )
+        },
+        messages = data.messages.map { msg ->
+            msg.copy(unread = isUnread(msg.subject, msg.unread))
+        },
+    )
+}
 
 fun tabsFor(role: PortalRole): List<PortalTab> = when (role) {
     PortalRole.Student -> listOf(
@@ -66,46 +184,217 @@ fun tabsFor(role: PortalRole): List<PortalTab> = when (role) {
 }
 
 /**
- * The signed-in portal. Students get academics, schedule, grades and finance; faculty get
- * their teaching load, class rosters, the grading queue and institutional messages.
- * The chrome is a newspaper running head and numbered index tabs; the avatar opens profile.
+ * The signed-in portal. The app bar carries the brand and the avatar shortcut to settings, the
+ * content fades and rises between sections, and the floating dock keeps the four destinations
+ * within thumb reach.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PortalScreen(account: PortalAccount, onOpenProfile: () -> Unit) {
+fun PortalScreen(
+    account: PortalAccount,
+    onOpenProfile: () -> Unit,
+    portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    biometricLockEnabled: Boolean = false,
+    onBiometricLockChange: (Boolean) -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
     val tabs = remember(account.role) { tabsFor(account.role) }
-    var selectedIndex by rememberSaveable(account.id) { mutableStateOf(0) }
-    val selectedTab = tabs[selectedIndex.coerceIn(0, tabs.lastIndex)]
+    val selectedTab = tabs[portalState.selectedTabIndex.coerceIn(0, tabs.lastIndex)]
+    val isSensitiveTab = selectedTab == PortalTab.StudentGrades ||
+        selectedTab == PortalTab.StudentFinance ||
+        selectedTab == PortalTab.FacultyGrading
+    var showCampusId by rememberSaveable { mutableStateOf(false) }
+    var biometricStatus by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(platformActions, biometricLockEnabled, isSensitiveTab) {
+        val secure = biometricLockEnabled && isSensitiveTab
+        platformActions.setSecureWindow(secure)
+        onDispose { platformActions.setSecureWindow(false) }
+    }
+    val facultyData = portalState.applyTo(SampleFacultyPortal)
+    val badges = if (account.role == PortalRole.Faculty) {
+        mapOf(
+            PortalTab.FacultyGrading to facultyData.pendingGrading,
+            PortalTab.FacultyInbox to facultyData.unreadMessages,
+        )
+    } else {
+        emptyMap()
+    }
 
     fun openTab(tab: PortalTab) {
         val index = tabs.indexOf(tab)
-        if (index >= 0) selectedIndex = index
+        if (index >= 0) {
+            if (tab != PortalTab.FacultyClasses) {
+                portalState.selectedFacultySectionCode = null
+            }
+            portalState.selectedTabIndex = index
+        }
+    }
+
+    fun openFacultySection(code: String) {
+        portalState.selectedFacultySectionCode = code
+        openTab(PortalTab.FacultyClasses)
+    }
+
+    PlatformBackHandler(
+        enabled = portalState.selectedTabIndex != 0 && portalState.selectedFacultySectionCode == null,
+    ) {
+        portalState.selectedTabIndex = 0
     }
 
     Scaffold(
         containerColor = colors.background,
         topBar = {
-            RunningHead(
-                issue = if (account.role == PortalRole.Student) "VOL. II · NO. 12" else "VOL. II · NO. 12",
-                account = account,
-                onOpenProfile = onOpenProfile,
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        InstitutionLogoBadge(institution = institution, size = 36.dp)
+                        Spacer(Modifier.width(10.dp))
+                        val subtitle = when (account.role) {
+                            PortalRole.Student -> if (account.id == "2024-00123" ||
+                                account.id.equals("ada.santos@school.edu", ignoreCase = true)
+                            ) {
+                                "Student · ${SampleStudentPortal.section}"
+                            } else {
+                                account.role.portalName
+                            }
+
+                            PortalRole.Faculty -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
+                                account.id.equals("m.cruz@school.edu", ignoreCase = true)
+                            ) {
+                                "Faculty · Computer Science"
+                            } else {
+                                account.role.portalName
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = institution.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showCampusId = true },
+                        modifier = Modifier.semantics { contentDescription = "Open digital campus ID" },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Badge,
+                            contentDescription = null,
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .semantics { contentDescription = "Open profile and settings" },
+                    ) {
+                        AppAvatar(label = account.avatarLabel(), size = 34.dp)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background,
+                    titleContentColor = colors.onBackground,
+                    actionIconContentColor = colors.onSurfaceVariant,
+                ),
             )
         },
         bottomBar = {
-            LedgerTabs(
+            FloatingDock(
                 tabs = tabs,
                 selected = selectedTab,
                 onSelect = ::openTab,
-                modifier = Modifier.navigationBarsPadding(),
+                badges = badges,
             )
         },
     ) { innerPadding ->
-        when (selectedTab) {
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                (
+                    fadeIn(tween(durationMillis = 260)) +
+                        slideInVertically(animationSpec = KoMotion.offset) { height -> height / 24 }
+                    ) togetherWith fadeOut(tween(durationMillis = 140))
+            },
+            label = "portalSection",
+        ) { tab ->
+            val tabLocked = biometricLockEnabled &&
+                !portalState.sensitiveAreaUnlocked &&
+                (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading)
+
+            if (tabLocked) {
+                val authCapability = rememberDeviceAuthCapability(platformActions)
+                PrivacyGateView(
+                    sectionName = tab.label,
+                    capability = authCapability,
+                    statusMessage = biometricStatus,
+                    onUnlock = {
+                        biometricStatus = null
+                        platformActions.authenticateWithPasskeyOrDeviceLock(
+                            title = "Unlock ${tab.label}",
+                            subtitle = "Confirm with biometrics or device screen lock",
+                            onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                            onError = { message -> biometricStatus = message },
+                        )
+                    },
+                    onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                    onDisableLock = { onBiometricLockChange(false) },
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
+                )
+            } else {
+                PortalSection(
+                    tab = tab,
+                    account = account,
+                    facultyData = facultyData,
+                    portalState = portalState,
+                    innerPadding = innerPadding,
+                    onOpenTab = ::openTab,
+                    onOpenFacultySection = ::openFacultySection,
+                )
+            }
+        }
+    }
+
+    if (showCampusId) {
+        DigitalCampusIdSheet(
+            account = account,
+            institutionName = institution.name,
+            institution = institution,
+            onDismiss = { showCampusId = false },
+        )
+    }
+}
+
+@Composable
+private fun PortalSection(
+    tab: PortalTab,
+    account: PortalAccount,
+    facultyData: FacultyPortalData,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+    onOpenTab: (PortalTab) -> Unit,
+    onOpenFacultySection: (String) -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        when (tab) {
             PortalTab.StudentHome -> StudentHomeScreen(
                 account = account,
                 data = SampleStudentPortal,
                 innerPadding = innerPadding,
-                onOpenTab = ::openTab,
+                onOpenTab = onOpenTab,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(
@@ -116,114 +405,49 @@ fun PortalScreen(account: PortalAccount, onOpenProfile: () -> Unit) {
             PortalTab.StudentGrades -> StudentGradesScreen(
                 data = SampleStudentPortal,
                 innerPadding = innerPadding,
+                account = account,
             )
 
             PortalTab.StudentFinance -> StudentFinanceScreen(
                 data = SampleStudentPortal,
                 innerPadding = innerPadding,
+                account = account,
             )
 
             PortalTab.FacultyHome -> FacultyHomeScreen(
                 account = account,
-                data = SampleFacultyPortal,
+                data = facultyData,
                 innerPadding = innerPadding,
-                onOpenTab = ::openTab,
+                onOpenTab = onOpenTab,
+                onOpenSection = onOpenFacultySection,
+                portalState = portalState,
+                onUpdateGrade = portalState::updateGrade,
+                onMarkRead = portalState::markRead,
             )
 
             PortalTab.FacultyClasses -> FacultyClassesScreen(
-                data = SampleFacultyPortal,
+                data = facultyData,
                 innerPadding = innerPadding,
+                openSectionCode = portalState.selectedFacultySectionCode,
+                onOpenSectionCodeChange = { portalState.selectedFacultySectionCode = it },
+                portalState = portalState,
             )
 
             PortalTab.FacultyGrading -> FacultyGradingScreen(
-                data = SampleFacultyPortal,
+                data = facultyData,
                 innerPadding = innerPadding,
+                onUpdateGrade = portalState::updateGrade,
             )
 
             PortalTab.FacultyInbox -> FacultyInboxScreen(
-                data = SampleFacultyPortal,
+                data = facultyData,
                 innerPadding = innerPadding,
+                onMarkRead = portalState::markRead,
+                onMarkUnread = portalState::markUnread,
+                sentRepliesFor = { subject -> portalState.sentReplies[subject].orEmpty() },
+                onSendReply = portalState::addReply,
             )
         }
-    }
-}
-
-/** Newspaper-style running head: mark, wordmark, issue line, then the double rule. */
-@Composable
-private fun RunningHead(
-    issue: String,
-    account: PortalAccount,
-    onOpenProfile: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.background),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(start = 22.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            KoakademyMark(size = 17.dp)
-            Spacer(Modifier.width(9.dp))
-            Text(
-                text = "KOAKADEMY",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 12.sp,
-                    letterSpacing = 2.6.sp,
-                ),
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = issue,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 7.5.sp,
-                    letterSpacing = 1.sp,
-                ),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(10.dp))
-            ProfileButton(account = account, onClick = onOpenProfile)
-        }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.outlineVariant.copy(alpha = 0.9f)),
-        )
-    }
-}
-
-@Composable
-private fun ProfileButton(
-    account: PortalAccount,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "Open profile and settings" },
-        contentAlignment = Alignment.Center,
-    ) {
-        AvatarCircle(label = account.avatarLabel(), size = 28.dp)
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .border(1.dp, colors.outlineVariant, CircleShape),
-        )
     }
 }
 

@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import android.content.Context
 import com.example.myapplication.auth.AppPreferences
+import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.ThemePreference
 
 /**
@@ -32,6 +33,14 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_THEME, value.name).apply()
         }
 
+    override var appTheme: AppTheme
+        get() = storage.getString(KEY_APP_THEME, null)
+            ?.let { stored -> AppTheme.entries.firstOrNull { it.name == stored } }
+            ?: AppTheme.KoAkademy
+        set(value) {
+            storage.edit().putString(KEY_APP_THEME, value.name).apply()
+        }
+
     override var notifyGrades: Boolean
         get() = storage.getBoolean(KEY_NOTIFY_GRADES, true)
         set(value) {
@@ -50,13 +59,77 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putBoolean(KEY_NOTIFY_DUES, value).apply()
         }
 
+    override var notifyClasses: Boolean
+        get() = storage.getBoolean(KEY_NOTIFY_CLASSES, true)
+        set(value) {
+            storage.edit().putBoolean(KEY_NOTIFY_CLASSES, value).apply()
+        }
+
+    override var biometricLockEnabled: Boolean
+        get() = storage.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        set(value) {
+            storage.edit().putBoolean(KEY_BIOMETRIC_LOCK, value).apply()
+        }
+
+    override var serverUrl: String?
+        get() = storage.getString(KEY_SERVER_URL, null)
+        set(value) {
+            storage.edit().putString(KEY_SERVER_URL, value).apply()
+        }
+
+    override var institutionName: String?
+        get() = storage.getString(KEY_INSTITUTION_NAME, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_NAME, value).apply()
+        }
+
+    override var institutionPrimaryHex: String?
+        get() = storage.getString(KEY_INSTITUTION_PRIMARY_HEX, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_PRIMARY_HEX, value).apply()
+        }
+
+    override var institutionIconUrl: String?
+        get() = storage.getString(KEY_INSTITUTION_ICON_URL, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_ICON_URL, value).apply()
+        }
+
+    override var institutionSupportEmail: String?
+        get() = storage.getString(KEY_INSTITUTION_SUPPORT_EMAIL, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_SUPPORT_EMAIL, value).apply()
+        }
+
+    override var institutionSupportPhone: String?
+        get() = storage.getString(KEY_INSTITUTION_SUPPORT_PHONE, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_SUPPORT_PHONE, value).apply()
+        }
+
+    override var institutionCapabilitiesCsv: String?
+        get() = storage.getString(KEY_INSTITUTION_CAPABILITIES, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_CAPABILITIES, value).apply()
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         const val KEY_SIGNED_IN_USER = "signed_in_user_email"
         const val KEY_THEME = "theme_preference"
+        const val KEY_APP_THEME = "app_theme"
         const val KEY_NOTIFY_GRADES = "notify_grades"
         const val KEY_NOTIFY_ANNOUNCEMENTS = "notify_announcements"
         const val KEY_NOTIFY_DUES = "notify_dues"
+        const val KEY_NOTIFY_CLASSES = "notify_classes"
+        const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
+        const val KEY_SERVER_URL = "server_url"
+        const val KEY_INSTITUTION_NAME = "institution_name"
+        const val KEY_INSTITUTION_PRIMARY_HEX = "institution_primary_hex"
+        const val KEY_INSTITUTION_ICON_URL = "institution_icon_url"
+        const val KEY_INSTITUTION_SUPPORT_EMAIL = "institution_support_email"
+        const val KEY_INSTITUTION_SUPPORT_PHONE = "institution_support_phone"
+        const val KEY_INSTITUTION_CAPABILITIES = "institution_capabilities_csv"
     }
 }

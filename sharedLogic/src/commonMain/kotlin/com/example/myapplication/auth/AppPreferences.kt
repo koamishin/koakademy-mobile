@@ -8,6 +8,19 @@ enum class ThemePreference(val label: String) {
 }
 
 /**
+ * Material 3 colour themes offered by the appearance settings. Each one is a seed palette
+ * rendered into the standard Material colour roles, in light and dark.
+ */
+enum class AppTheme(val label: String, val description: String) {
+    Material("Material", "Google's baseline Material 3 palette"),
+    KoAkademy("KoAkademy", "Warm terracotta brand palette"),
+    Ocean("Ocean", "Cool blue palette"),
+    Forest("Forest", "Calm green palette"),
+    Sunset("Sunset", "Warm amber palette"),
+    Dynamic("Dynamic", "Wallpaper Material You"),
+}
+
+/**
  * Small key/value contract the UI uses to remember where the user left off and which
  * settings they chose.
  *
@@ -25,6 +38,9 @@ interface AppPreferences {
     /** Follow the device, or force light/dark. */
     var themePreference: ThemePreference
 
+    /** Which Material colour theme the app is painted with. */
+    var appTheme: AppTheme
+
     /** Notify when new grades are posted. */
     var notifyGrades: Boolean
 
@@ -33,6 +49,33 @@ interface AppPreferences {
 
     /** Notify ahead of tuition due dates. */
     var notifyDues: Boolean
+
+    /** Notify 15 minutes ahead of scheduled classes. */
+    var notifyClasses: Boolean
+
+    /** Require biometric or device PIN unlock before viewing sensitive academic/finance tabs. */
+    var biometricLockEnabled: Boolean
+
+    /** Connected KoAkademy server URL (empty/null for built-in preview mode). */
+    var serverUrl: String?
+
+    /** Display name of the connected institution. */
+    var institutionName: String?
+
+    /** Seed primary hex color reported by the connected institution. */
+    var institutionPrimaryHex: String?
+
+    /** Resolved icon/logo URL for the connected institution. */
+    var institutionIconUrl: String?
+
+    /** Support email reported by the connected institution. */
+    var institutionSupportEmail: String?
+
+    /** Support phone reported by the connected institution. */
+    var institutionSupportPhone: String?
+
+    /** Comma-separated server capabilities advertised by the institution. */
+    var institutionCapabilitiesCsv: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -40,7 +83,17 @@ class InMemoryAppPreferences(
     override var hasCompletedOnboarding: Boolean = false,
     override var signedInAccount: String? = null,
     override var themePreference: ThemePreference = ThemePreference.System,
+    override var appTheme: AppTheme = AppTheme.KoAkademy,
     override var notifyGrades: Boolean = true,
     override var notifyAnnouncements: Boolean = true,
     override var notifyDues: Boolean = true,
+    override var notifyClasses: Boolean = true,
+    override var biometricLockEnabled: Boolean = false,
+    override var serverUrl: String? = null,
+    override var institutionName: String? = null,
+    override var institutionPrimaryHex: String? = null,
+    override var institutionIconUrl: String? = null,
+    override var institutionSupportEmail: String? = null,
+    override var institutionSupportPhone: String? = null,
+    override var institutionCapabilitiesCsv: String? = null,
 ) : AppPreferences

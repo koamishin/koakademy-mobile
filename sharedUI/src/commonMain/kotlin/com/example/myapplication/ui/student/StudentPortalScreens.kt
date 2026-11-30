@@ -1,7 +1,9 @@
 package com.example.myapplication.ui.student
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +17,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,48 +55,66 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.myapplication.portal.Announcement
 import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
-import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.greetingName
-import com.example.myapplication.ui.components.KoakademyMark
-import com.example.myapplication.ui.portal.AcademicSeal
-import com.example.myapplication.ui.portal.BarcodeStrip
-import com.example.myapplication.ui.portal.DayCell
-import com.example.myapplication.ui.portal.DayTabs
-import com.example.myapplication.ui.portal.DayTimetable
-import com.example.myapplication.ui.portal.DocumentLabel
-import com.example.myapplication.ui.portal.Metric
-import com.example.myapplication.ui.portal.PageMasthead
-import com.example.myapplication.ui.portal.PerforationLine
+import com.example.myapplication.portal.parseClockMinutes
+import com.example.myapplication.portal.sessionDurationMinutes
+import com.example.myapplication.ui.portal.DetailRow
+import com.example.myapplication.ui.portal.GroupedCard
+import com.example.myapplication.ui.portal.HeroCard
+import com.example.myapplication.ui.portal.IconBadge
+import com.example.myapplication.ui.portal.InfoNote
+import com.example.myapplication.ui.portal.ListRow
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalTab
-import com.example.myapplication.ui.portal.PreviewNote
-import com.example.myapplication.ui.portal.RatingComparison
-import com.example.myapplication.ui.portal.RatingRow
-import com.example.myapplication.ui.portal.ReceiptPanel
-import com.example.myapplication.ui.portal.ReceiptRow
-import com.example.myapplication.ui.portal.RegisterColumns
-import com.example.myapplication.ui.portal.RubberStamp
-import com.example.myapplication.ui.portal.SectionIndex
-import com.example.myapplication.ui.portal.SplitRule
-import com.example.myapplication.ui.portal.TermProgress
-import com.example.myapplication.ui.portal.TimetableEntry
+import com.example.myapplication.ui.portal.ProgressRing
+import com.example.myapplication.ui.portal.ScheduleDayRibbon
+import com.example.myapplication.ui.portal.ScreenHeader
+import com.example.myapplication.ui.portal.SectionTitle
+import com.example.myapplication.ui.portal.SemiCircleGauge
+import com.example.myapplication.ui.portal.StatTile
+import com.example.myapplication.ui.portal.StatusPill
+import com.example.myapplication.ui.portal.StatusTone
+import com.example.myapplication.ui.portal.TermPulseBar
+import com.example.myapplication.ui.portal.TicketHeroCard
+import com.example.myapplication.ui.portal.TimeBadge
+import com.example.myapplication.ui.portal.TimelineSessionItem
+import com.example.myapplication.ui.portal.TimetableBlock
+import com.example.myapplication.ui.portal.WeekLoadStrip
+import com.example.myapplication.ui.portal.WeeklyTimetableCanvas
+import com.example.myapplication.ui.portal.computeDayMinutes
+import com.example.myapplication.ui.portal.buildCourseCalendarEvent
+import com.example.myapplication.ui.portal.buildStudentScheduleIcs
+import com.example.myapplication.ui.portal.deriveInstitutionalEmail
+import com.example.myapplication.ui.portal.upcomingAssessmentFor
+import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.portal.formatDurationShort
+import com.example.myapplication.ui.portal.formatGapLabel
+import com.example.myapplication.ui.portal.formatMeetingDays
+import com.example.myapplication.ui.portal.nextActiveDay
+import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.NotchShape
+import com.example.myapplication.ui.theme.onHero
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
- * Student overview as a front page: the day's timetable ruled to scale, the term register,
- * and the notices column. The day tabs drive the timetable in place.
+ * Student home ("Kinetic Campus"): 18-week horizon ruler, perforated next-class ticket pass,
+ * asymmetric sculpted standing/balance/search deck, connected timeline with automatic breaks,
+ * and clickable notices.
  */
 @Composable
 fun StudentHomeScreen(
@@ -79,773 +124,1100 @@ fun StudentHomeScreen(
     onOpenTab: (PortalTab) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
-    val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
-    val sessions = data.sessionsFor(selectedDay)
+    val onHero = colors.onHero()
+    var openNoticeTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    val todaySessions = data.sessionsFor(data.today)
+    val todayMinutes = todaySessions.sumOf { (_, session) ->
+        sessionDurationMinutes(session.start, session.end)
+    }
+    val nextSession = todaySessions.firstOrNull()
+    val paidPercent = (data.paidFraction * 100).roundToInt()
+    val gpa = data.gpaOrNull
+    val openNotice = data.announcements.firstOrNull { it.title == openNoticeTitle }
+    val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
 
     PortalPage(innerPadding) {
-        Spacer(Modifier.height(10.dp))
-        PageMasthead(
-            folio = "Student portal · ${data.term.substringBefore(" · ")}",
-            title = account.greetingName()?.let { "Welcome back,\n$it." } ?: "Welcome back.",
-            subtitle = "${data.program} · ${data.yearLevel} · ${data.section}",
-            meta = "${data.today.short} ${data.dayDates[data.today]} OCT",
-        )
-
-        Spacer(Modifier.height(18.dp))
-        DayTabs(
-            days = ClassDay.entries.map { day ->
-                DayCell(
-                    label = day.short,
-                    date = data.dayDates[day] ?: "",
-                    selected = day == selectedDay,
-                )
-            },
-            onSelect = { index -> selectedDayName = ClassDay.entries[index].name },
-        )
-
-        Spacer(Modifier.height(26.dp))
-        SectionIndex(
-            number = "01",
-            title = if (selectedDay == data.today) "Today · ${selectedDay.long}" else selectedDay.long,
-            trailing = "Full schedule",
-            onTrailingClick = { onOpenTab(PortalTab.StudentSchedule) },
-        )
-        Spacer(Modifier.height(14.dp))
-        DayTimetable(
-            entries = sessions.mapIndexed { index, (course, session) ->
-                TimetableEntry(
-                    startMinutes = session.startMinutes,
-                    endMinutes = session.startMinutes + durationMinutes(session.start, session.end),
-                    start = session.start,
-                    end = session.end,
-                    code = course.code,
-                    title = course.title,
-                    meta = "${session.room} · ${course.instructor}",
-                    highlight = index == 0,
-                )
-            },
-            hourHeight = 62.dp,
-            compact = true,
-            emptyNote = "No classes today. A good day for review or consultations.",
-            freeLabel = "Open · no class",
-        )
-
-        Spacer(Modifier.height(26.dp))
-        HorizontalDivider(color = colors.outlineVariant)
-        Spacer(Modifier.height(6.dp))
-        SectionIndex(number = "02", title = "This term")
-        Spacer(Modifier.height(10.dp))
-        RegisterColumns(
-            items = listOf(
-                Metric("Units", data.units.toString(), "${data.courses.size} courses"),
-                Metric("Average", formatRating(data.gpa), "1.00 is highest"),
-                Metric("Balance", data.tuitionBalance.removeSuffix(".00"), data.tuitionDue),
-            ),
-            accentIndex = 2,
-        )
-        Spacer(Modifier.height(22.dp))
-        TermProgress(current = data.termWeek, total = data.termWeeks)
-
-        Spacer(Modifier.height(28.dp))
-        SectionIndex(
-            number = "03",
-            title = "Notices",
-            trailing = "Registrar",
-            onTrailingClick = { onOpenTab(PortalTab.StudentGrades) },
-        )
-        Spacer(Modifier.height(16.dp))
-        data.announcements.take(2).forEachIndexed { index, announcement ->
-            MarginalNotice(announcement = announcement, index = index + 1)
-            if (index == 0) {
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-
-        Spacer(Modifier.height(26.dp))
-        PreviewNote(
-            "Preview data — this build isn't connected to your institution's server yet.",
-        )
-    }
-}
-
-/**
- * A notice set in the margin of the register: number, source, serif headline and body,
- * marked by a terracotta rule down the left.
- */
-@Composable
-private fun MarginalNotice(announcement: Announcement, index: Int) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(2.dp)
-                .fillMaxHeight()
-                .background(colors.secondary.copy(alpha = 0.45f)),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = index.toString().padStart(2, '0'),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.8.sp,
-                    ),
-                    color = colors.secondary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = announcement.source.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = colors.secondary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = announcement.date,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(7.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = announcement.title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = announcement.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** The timetable at full size, with the day tabs switching the whole page in place. */
-@Composable
-fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) {
-    val colors = MaterialTheme.colorScheme
-    var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
-    val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
-    val sessions = data.sessionsFor(selectedDay)
-
-    PortalPage(innerPadding) {
-        Spacer(Modifier.height(10.dp))
-        PageMasthead(
-            folio = "Academics · Timetable",
-            title = "Schedule",
-            subtitle = data.term,
-            meta = "WEEK ${data.termWeek} OF ${data.termWeeks}",
-        )
-
-        Spacer(Modifier.height(18.dp))
-        DayTabs(
-            days = ClassDay.entries.map { day ->
-                DayCell(
-                    label = day.short,
-                    date = data.dayDates[day] ?: "",
-                    selected = day == selectedDay,
-                )
-            },
-            onSelect = { index -> selectedDayName = ClassDay.entries[index].name },
-        )
-
-        Spacer(Modifier.height(24.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = selectedDay.long,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (sessions.isEmpty()) {
-                    "NO CLASSES"
-                } else {
-                    "${sessions.size} SESSION${if (sessions.size == 1) "" else "S"}"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                text = "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""}",
+                style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
             )
-        }
-        Spacer(Modifier.height(14.dp))
-
-        DayTimetable(
-            entries = sessions.mapIndexed { index, (course, session) ->
-                TimetableEntry(
-                    startMinutes = session.startMinutes,
-                    endMinutes = session.startMinutes + durationMinutes(session.start, session.end),
-                    start = session.start,
-                    end = session.end,
-                    code = "${course.code} · ${course.units} units",
-                    title = course.title,
-                    meta = "${session.room} · ${course.instructor}",
-                    highlight = index == 0,
-                )
-            },
-            hourHeight = 74.dp,
-            emptyNote = "No classes scheduled. Use the day for review, consultations or " +
-                "organization work.",
-        )
-
-        Spacer(Modifier.height(30.dp))
-        SectionIndex(number = "01", title = "Term register")
-        Spacer(Modifier.height(10.dp))
-        RegisterColumns(
-            items = listOf(
-                Metric("Units", data.units.toString(), data.program),
-                Metric("Section", data.section, data.yearLevel),
-                Metric("Week", "${data.termWeek}/${data.termWeeks}", "First semester"),
-            ),
-        )
-
-        Spacer(Modifier.height(24.dp))
-        SectionIndex(number = "02", title = "Class list")
-        Spacer(Modifier.height(2.dp))
-        data.courses.forEachIndexed { index, course ->
-            CourseRow(course = course, index = index + 1)
-            HorizontalDivider(
-                color = colors.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(vertical = 12.dp),
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Hello, ${account.greetingName() ?: "student"}",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onBackground,
             )
+            Spacer(Modifier.height(10.dp))
+            TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
         }
 
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Attendance is recorded by your instructor during each session. Blocks above " +
-                "are drawn to scale, so a 90-minute class takes half again the space of a 60-minute one.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun CourseRow(course: Course, index: Int) {
-    val colors = MaterialTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = index.toString().padStart(2, '0'),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = FontFamily.Serif,
-                fontSize = 10.sp,
-            ),
-            color = colors.outline,
-            modifier = Modifier.width(22.dp).padding(top = 3.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = course.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "${course.code} · ${course.units} units · ${course.instructor}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = course.finalGrade,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.onSurface,
-            )
-            Text(
-                text = "${course.attendancePercent}%",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** The transcript: one shared rating axis, then the course record as a printed table. */
-@Composable
-fun StudentGradesScreen(data: StudentPortalData, innerPadding: PaddingValues) {
-    val colors = MaterialTheme.colorScheme
-
-    PortalPage(innerPadding) {
-        Spacer(Modifier.height(10.dp))
-        PageMasthead(
-            folio = "Academics · Record of ratings",
-            title = "Transcript",
-            subtitle = "${data.program} · ${data.yearLevel} · ${data.section}",
-            meta = "FIRST SEMESTER",
-        )
-
-        Spacer(Modifier.height(22.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                DocumentLabel("General average")
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = formatRating(data.gpa),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 64.sp,
-                            lineHeight = 66.sp,
-                        ),
-                        color = colors.onSurface,
+        data.holdNote?.let { hold ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.errorContainer,
+                contentColor = colors.onErrorContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "/ 5.00",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(text = hold, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${data.units} units · ${data.courses.size} courses · no failures",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
             }
-            AcademicSeal(
-                caption = "General average",
-                monogram = formatRating(data.gpa),
-                subCaption = "Dean's list",
-            )
         }
 
-        Spacer(Modifier.height(24.dp))
-        SectionIndex(number = "01", title = "Ratings by course", trailing = "1.00 – 5.00")
-        Spacer(Modifier.height(14.dp))
-        RatingComparison(
-            rows = data.courses.map { course ->
-                RatingRow(
-                    code = course.code,
-                    midterm = course.midtermRating.toDoubleOrNull() ?: 0.0,
-                    final = course.finalRating.toDoubleOrNull() ?: 0.0,
-                )
-            },
-            average = data.gpa,
-        )
-
-        Spacer(Modifier.height(28.dp))
-        SectionIndex(number = "02", title = "Course record")
-        Spacer(Modifier.height(12.dp))
-        GradeTableHeader()
-        data.courses.forEach { course ->
-            GradeTableRow(course = course)
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = "Ratings follow the institutional 1.00–5.00 scale, where 1.00 is the highest. " +
-                "Corrections must be filed with the registrar within five days of posting.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun GradeTableHeader() {
-    val colors = MaterialTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Text(
-            text = "COURSE",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        listOf("UNITS" to 34.dp, "MID" to 34.dp, "FINAL" to 42.dp, "ATT." to 38.dp).forEach { (label, width) ->
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(width),
-            )
-        }
-    }
-    HorizontalDivider(color = colors.outline)
-}
-
-@Composable
-private fun GradeTableRow(course: Course) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = course.code,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                color = colors.secondary,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = course.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            text = course.units.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(34.dp),
-        )
-        Text(
-            text = course.midtermRating,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(34.dp),
-        )
-        Text(
-            text = course.finalGrade,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(42.dp),
-        )
-        Text(
-            text = "${course.attendancePercent}%",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(38.dp),
-        )
-    }
-}
-
-/** Tuition as a printed receipt from the bursar, followed by the assessment ledger. */
-@Composable
-fun StudentFinanceScreen(data: StudentPortalData, innerPadding: PaddingValues) {
-    val colors = MaterialTheme.colorScheme
-    val name = "Ada Santos"
-
-    PortalPage(innerPadding) {
-        Spacer(Modifier.height(10.dp))
-        PageMasthead(
-            folio = "Finance · Office of the bursar",
-            title = "Statement",
-            subtitle = data.term,
-            meta = data.tuitionDue.uppercase(),
-        )
-
-        Spacer(Modifier.height(22.dp))
-        ReceiptPanel {
-            Column(modifier = Modifier.fillMaxWidth().padding(22.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KoakademyMark(size = 20.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+        TicketHeroCard(
+            onClick = { onOpenTab(PortalTab.StudentSchedule) },
+            topContent = {
+                if (nextSession != null) {
+                    val (course, session) = nextSession
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = "UP NEXT",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                color = onHero.copy(alpha = 0.72f),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = session.start.substringBefore(' '),
+                                style = MaterialTheme.typography.displaySmall,
+                            )
+                            Text(
+                                text = session.start.substringAfter(' ', ""),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = onHero.copy(alpha = 0.78f),
+                            )
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        VerticalDivider(
+                            color = onHero.copy(alpha = 0.22f),
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            StatusPill(text = course.code, tone = StatusTone.OnHero)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = course.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${session.room} · ${course.instructor}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = onHero.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        StatusPill(text = "Free day", tone = StatusTone.OnHero)
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "KOAKADEMY",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 11.sp,
-                                letterSpacing = 2.4.sp,
-                            ),
-                            color = colors.onSurface,
+                            text = "No classes today",
+                            style = MaterialTheme.typography.headlineSmall,
                         )
                         Text(
-                            text = "Office of the bursar",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp,
-                            ),
-                            color = colors.onSurfaceVariant,
+                            text = "A quiet day for review or consultations",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = onHero.copy(alpha = 0.82f),
                         )
                     }
-                    RubberStamp(
-                        text = "${(data.paidFraction * 100).roundToInt()}% paid",
+                }
+            },
+            bottomContent = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (todaySessions.isEmpty()) {
+                            "0 classes today"
+                        } else {
+                            "${todaySessions.size} classes today · ${todayMinutes / 60}h ${todayMinutes % 60}m"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onHero.copy(alpha = 0.84f),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Schedule",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
+            },
+        )
 
-                Spacer(Modifier.height(9.dp))
-                PerforationLine()
-                Spacer(Modifier.height(11.dp))
-
-                Text(
-                    text = "STATEMENT OF ACCOUNT",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        letterSpacing = 2.sp,
-                    ),
-                    color = colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = data.tuitionBalance,
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 38.sp,
-                        lineHeight = 42.sp,
-                        letterSpacing = (-1).sp,
-                    ),
-                    color = colors.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${data.tuitionDue.uppercase()} · PAYABLE AT THE CASHIER OR ONLINE",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.5.sp,
-                    ),
-                    color = colors.secondary,
-                )
-
-                Spacer(Modifier.height(18.dp))
-                DashedRule()
-                Spacer(Modifier.height(10.dp))
-
-                ReceiptRow(label = "Student", value = name)
-                ReceiptRow(label = "Account", value = "${data.section} · ${data.yearLevel}")
-                ReceiptRow(label = "Term", value = "1ST SEM · A.Y. 2026–27")
-                ReceiptRow(label = "Assessment", value = formatMoney(data.tuitionTotal))
-                ReceiptRow(label = "Payments", value = formatMoney(data.tuitionPaid))
-                Spacer(Modifier.height(4.dp))
-                PerforationLine()
-                Spacer(Modifier.height(6.dp))
-                ReceiptRow(
-                    label = "Balance due",
-                    value = data.tuitionBalance,
-                    emphasize = true,
-                    valueColor = colors.secondary,
-                )
-
-                Spacer(Modifier.height(18.dp))
-                ReceiptProgress(fraction = data.paidFraction)
-                Spacer(Modifier.height(6.dp))
-                Row {
-                    Text(
-                        text = "${(data.paidFraction * 100).roundToInt()}% SETTLED",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            letterSpacing = 1.sp,
-                        ),
-                        color = colors.onSurfaceVariant,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .weight(0.95f)
+                    .fillMaxHeight(),
+                shape = NotchShape,
+                color = colors.tertiaryContainer,
+                contentColor = colors.onTertiaryContainer,
+                onClick = { onOpenTab(PortalTab.StudentGrades) },
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "STANDING",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                            color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.onTertiaryContainer.copy(alpha = 0.72f),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    SemiCircleGauge(
+                        progress = gpa?.let(::ratingProgress) ?: 0f,
+                        valueText = gpa?.let(::formatRating) ?: "—",
+                        caption = data.academicStanding,
+                        color = colors.onTertiaryContainer,
+                        trackColor = colors.onTertiaryContainer.copy(alpha = 0.16f),
                     )
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "${formatMoney(data.tuitionTotal - data.tuitionPaid)} OUTSTANDING",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            letterSpacing = 1.sp,
-                        ),
-                        color = colors.onSurfaceVariant,
+                        text = "${data.units} units · ${data.courses.size} courses",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                        maxLines = 1,
                     )
                 }
+            }
 
-                Spacer(Modifier.height(20.dp))
-                BarcodeStrip()
-                Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1.05f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                    onClick = { onOpenTab(PortalTab.StudentFinance) },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProgressRing(
+                            progress = data.paidFraction,
+                            diameter = 46.dp,
+                            strokeWidth = 5.dp,
+                            accessibilityLabel = "Tuition $paidPercent percent paid",
+                        ) {
+                            Text(
+                                text = "$paidPercent%",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Balance",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Text(
+                                text = data.tuitionBalance,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = data.tuitionDue,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                    onClick = { showSearch = true },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconBadge(
+                            icon = Icons.Outlined.Search,
+                            size = 34.dp,
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Quick find",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "Courses & notices",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionTitle(
+            text = "Today's timeline",
+            action = {
+                TextButton(onClick = { onOpenTab(PortalTab.StudentSchedule) }) {
+                    Text("Full week")
+                }
+            },
+        )
+
+        if (todaySessions.isEmpty()) {
+            GroupedCard {
                 Text(
-                    text = "REF ${data.payments.firstOrNull()?.reference ?: "OR-2026-09114"} · " +
-                        "PRESENT THIS SLIP FOR CORRECTIONS",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 8.sp,
-                        letterSpacing = 0.5.sp,
-                    ),
+                    text = "No classes scheduled today.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                todaySessions.forEachIndexed { index, (course, session) ->
+                    val nextItem = todaySessions.getOrNull(index + 1)
+                    val gapMinutes = nextItem?.let {
+                        parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
+                    } ?: 0
+                    val breakLabel = if (gapMinutes >= 15) {
+                        formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
+                    } else {
+                        null
+                    }
+                    TimelineSessionItem(
+                        startTime = session.start,
+                        endTime = session.end,
+                        code = course.code,
+                        title = course.title,
+                        subtitle = "${session.room} · ${course.instructor}",
+                        isNext = index == 0,
+                        isFirst = index == 0,
+                        isLast = index == todaySessions.lastIndex,
+                        badgeText = if (index == 0) "Next" else null,
+                        breakLabel = breakLabel,
+                        onClick = { selectedCourseCode = course.code },
+                    )
+                }
+            }
         }
 
-        Spacer(Modifier.height(30.dp))
-        SectionIndex(number = "01", title = "Assessment", trailing = "1ST SEMESTER")
-        Spacer(Modifier.height(12.dp))
-        data.fees.forEach { fee ->
-            ReceiptRow(label = fee.label, value = fee.amount)
-            Spacer(Modifier.height(4.dp))
-        }
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = colors.outlineVariant)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = "TOTAL ASSESSMENT",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = formatMoney(data.tuitionTotal),
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                color = colors.onSurface,
-            )
+        SectionTitle(
+            text = "Notices",
+            action = {
+                Text(
+                    text = "${data.announcements.size} posted",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            },
+        )
+        GroupedCard {
+            data.announcements.forEachIndexed { index, announcement ->
+                if (index > 0) {
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { openNoticeTitle = announcement.title }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (index == 0) colors.primary else colors.outlineVariant),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${announcement.source} · ${announcement.date}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = announcement.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.outline,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
 
-        Spacer(Modifier.height(30.dp))
-        SectionIndex(number = "02", title = "Payments posted", trailing = "${data.payments.size} RECEIPTS")
-        Spacer(Modifier.height(14.dp))
-        data.payments.forEach { payment -> PaymentEntry(payment = payment) }
-
-        Spacer(Modifier.height(14.dp))
         Text(
-            text = "Payments post within one banking day. Bring your reference number to the " +
-                "accounting office for corrections or refunds.",
-            style = MaterialTheme.typography.bodySmall,
+            text = "Preview data · ${data.term}",
+            style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    openNotice?.let { notice ->
+        NoticeDetailSheet(
+            source = notice.source,
+            date = notice.date,
+            title = notice.title,
+            body = notice.body,
+            onDismiss = { openNoticeTitle = null },
+        )
+    }
+
+    selectedCourse?.let { course ->
+        CourseDetailSheet(
+            course = course,
+            onDismiss = { selectedCourseCode = null },
+        )
+    }
+
+    if (showSearch) {
+        StudentSearchSheet(
+            data = data,
+            onDismiss = { showSearch = false },
+            onPickCourse = { code ->
+                showSearch = false
+                selectedCourseCode = code
+            },
+            onPickNotice = { title ->
+                showSearch = false
+                openNoticeTitle = title
+            },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DashedRule() {
+private fun NoticeDetailSheet(
+    source: String,
+    date: String,
+    title: String,
+    body: String,
+    onDismiss: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
-        drawLine(
-            color = colors.outlineVariant,
-            start = Offset(0f, 0f),
-            end = Offset(size.width, 0f),
-            strokeWidth = 1.dp.toPx(),
-            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                floatArrayOf(4.dp.toPx(), 4.dp.toPx()),
-            ),
-        )
-    }
-}
-
-@Composable
-private fun ReceiptProgress(fraction: Float) {
-    val colors = MaterialTheme.colorScheme
-    Canvas(modifier = Modifier.fillMaxWidth().height(10.dp)) {
-        val centerY = size.height / 2f
-        drawLine(
-            color = colors.outlineVariant,
-            start = Offset(0f, centerY),
-            end = Offset(size.width, centerY),
-            strokeWidth = 5.dp.toPx(),
-        )
-        repeat(11) { tick ->
-            val x = size.width * (tick / 10f)
-            drawLine(
-                color = colors.surfaceContainerLowest,
-                start = Offset(x, centerY - 5.dp.toPx()),
-                end = Offset(x, centerY + 5.dp.toPx()),
-                strokeWidth = 1.5.dp.toPx(),
-            )
-        }
-        val reached = size.width * fraction.coerceIn(0f, 1f)
-        drawLine(
-            color = colors.secondary,
-            start = Offset(0f, centerY),
-            end = Offset(reached, centerY),
-            strokeWidth = 5.dp.toPx(),
-        )
-    }
-}
-
-@Composable
-private fun PaymentEntry(payment: Payment) {
-    val colors = MaterialTheme.colorScheme
-    val dateParts = payment.date.split(", ").firstOrNull()?.split(" ") ?: emptyList()
-    val month = dateParts.getOrNull(0)?.uppercase() ?: ""
-    val day = dateParts.getOrNull(1) ?: ""
-    val shape = MaterialTheme.shapes.extraSmall
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .padding(bottom = 12.dp),
+    val platformActions = rememberPlatformActions()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
-                .width(44.dp)
-                .clip(shape)
-                .background(colors.surfaceContainerHigh)
-                .padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = day,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 17.sp,
-                ),
-                color = colors.onSurface,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(text = source, tone = StatusTone.Primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = date,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Text(text = title, style = MaterialTheme.typography.headlineSmall)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.surfaceContainer,
+            ) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { platformActions.shareText(title, "$source ($date)\n\n$body") },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share")
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text("Done")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StudentSearchSheet(
+    data: StudentPortalData,
+    onDismiss: () -> Unit,
+    onPickCourse: (String) -> Unit,
+    onPickNotice: (String) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val matchingCourses = data.courses.filter { c ->
+        q.isEmpty() ||
+            c.code.lowercase().contains(q) ||
+            c.title.lowercase().contains(q) ||
+            c.instructor.lowercase().contains(q) ||
+            c.sessions.any { it.room.lowercase().contains(q) }
+    }
+    val matchingNotices = data.announcements.filter { n ->
+        q.isEmpty() ||
+            n.title.lowercase().contains(q) ||
+            n.source.lowercase().contains(q) ||
+            n.body.lowercase().contains(q)
+    }
+    val colors = MaterialTheme.colorScheme
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(text = "Quick find", style = MaterialTheme.typography.headlineSmall)
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = CircleShape,
+                placeholder = { Text("Course, room, instructor or notice") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
             )
-            Text(
-                text = month,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 7.sp,
-                    letterSpacing = 1.sp,
-                ),
-                color = colors.onSurfaceVariant,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (matchingCourses.isEmpty() && matchingNotices.isEmpty()) {
+                    InfoNote("No matching courses or notices found for \"$query\".")
+                } else {
+                    matchingCourses.take(4).forEach { course ->
+                        val firstRoom = course.sessions.firstOrNull()?.room ?: "TBA"
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceContainer,
+                            onClick = { onPickCourse(course.code) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(40.dp),
+                                    shape = SquircleShape,
+                                    color = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = course.code.takeWhile { it.isLetter() },
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${course.code} · $firstRoom",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.primary,
+                                    )
+                                    Text(
+                                        text = course.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    matchingNotices.take(3).forEach { notice ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceContainerHigh.copy(alpha = 0.7f),
+                            onClick = { onPickNotice(notice.title) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${notice.source} · ${notice.date}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = notice.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val instructorEmail = deriveInstitutionalEmail(course.instructor)
+    val assessment = upcomingAssessmentFor(course.code)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(text = course.code, tone = StatusTone.Primary)
+                Spacer(Modifier.width(8.dp))
+                StatusPill(text = "${course.units} units", tone = StatusTone.Neutral)
+                Spacer(Modifier.weight(1f))
+                StatusPill(
+                    text = "${assessment.title} · ${assessment.dueLabel}",
+                    tone = StatusTone.Warning,
+                )
+            }
+            Column {
+                Text(text = course.title, style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = course.instructor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    label = "Midterm",
+                    value = course.midtermRating,
+                    modifier = Modifier.weight(1f),
+                    valueStyle = MaterialTheme.typography.titleLarge,
+                )
+                StatTile(
+                    label = "Final",
+                    value = course.finalRating,
+                    modifier = Modifier.weight(1f),
+                    valueStyle = MaterialTheme.typography.titleLarge,
+                )
+                StatTile(
+                    label = "Attendance",
+                    value = "${course.attendancePercent}%",
+                    modifier = Modifier.weight(1f),
+                    valueStyle = MaterialTheme.typography.titleLarge,
+                )
+            }
+
+            if (course.sessions.isNotEmpty()) {
+                GroupedCard {
+                    course.sessions.forEachIndexed { idx, session ->
+                        if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = session.day.long,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${session.start} – ${session.end} · ${session.room}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        platformActions.openEmail(
+                            email = instructorEmail,
+                            subject = "${course.code} — Student Inquiry",
+                        )
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Email", maxLines = 1)
+                }
+                if (course.sessions.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            platformActions.addCalendarEvent(
+                                buildCourseCalendarEvent(
+                                    code = course.code,
+                                    title = course.title,
+                                    description = "${course.instructor} · ${course.units} units",
+                                    sessions = course.sessions,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Calendar", maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class StudentScheduleMode(val label: String) {
+    Day("Day timeline"),
+    Week("Week matrix"),
+}
+
+/** Revamped schedule workspace: Day timeline with density ribbon vs interactive Week timetable matrix. */
+@Composable
+fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) {
+    val platformActions = rememberPlatformActions()
+    var mode by rememberSaveable { mutableStateOf(StudentScheduleMode.Day) }
+    var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
+    var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
+    val sessions = data.sessionsFor(selectedDay)
+    val minutes = computeDayMinutes(sessions.map { it.second })
+    val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
+    val colors = MaterialTheme.colorScheme
+    val timetableBlocks = data.courses.flatMapIndexed { courseIndex, course ->
+        course.sessions.map { session ->
+            TimetableBlock(
+                id = course.code,
+                code = course.code,
+                title = course.title,
+                room = session.room,
+                day = session.day,
+                start = session.start,
+                end = session.end,
+                toneIndex = courseIndex,
             )
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = payment.method,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.onSurface,
+    }
+    val minutesByDay = ClassDay.entries.associateWith { day ->
+        computeDayMinutes(data.sessionsFor(day).map { it.second })
+    }
+
+    PortalPage(innerPadding) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ScreenHeader(
+                eyebrow = "Week ${data.termWeek} of ${data.termWeeks}",
+                title = "Schedule",
+                subtitle = "${data.section} · ${data.units} units · ${data.termShort}",
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = payment.reference,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = colors.onSurfaceVariant,
-            )
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = {
+                    platformActions.exportIcsCalendar(
+                        fileName = "koakademy-${data.section.lowercase()}.ics",
+                        icsContent = buildStudentScheduleIcs(data),
+                        shareTitle = "Export ${data.section} schedule (.ics)",
+                    )
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CalendarToday,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Export", maxLines = 1)
+            }
         }
-        Text(
-            text = payment.amount,
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
-            color = colors.onSurface,
+
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            StudentScheduleMode.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == mode,
+                    onClick = { mode = option },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = StudentScheduleMode.entries.size,
+                    ),
+                    label = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
+
+        AnimatedContent(targetState = mode, label = "studentScheduleMode") { currentMode ->
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when (currentMode) {
+                    StudentScheduleMode.Day -> {
+                        ScheduleDayRibbon(
+                            selectedDay = selectedDay,
+                            today = data.today,
+                            dayDates = data.dayDates,
+                            sessionCountFor = { day -> data.sessionsFor(day).size },
+                            onSelect = { selectedDayName = it.name },
+                        )
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${selectedDay.long} · ${data.dayDates[selectedDay] ?: ""} ${data.monthLabel}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.onBackground,
+                                )
+                                Text(
+                                    text = if (sessions.isEmpty()) {
+                                        "No classes scheduled"
+                                    } else {
+                                        "${sessions.size} session${if (sessions.size == 1) "" else "s"} · ${formatDurationShort(minutes)}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            if (selectedDay != data.today) {
+                                TextButton(onClick = { selectedDayName = data.today.name }) {
+                                    Text("Today", maxLines = 1)
+                                }
+                            } else {
+                                StatusPill(text = data.section, tone = StatusTone.Primary)
+                            }
+                        }
+
+                        if (sessions.isEmpty()) {
+                            val nextDay = nextActiveDay(selectedDay) { data.sessionsFor(it).isNotEmpty() }
+                            GroupedCard {
+                                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconBadge(icon = Icons.Outlined.EventAvailable)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Open study day",
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            Text(
+                                                text = "No classes on ${selectedDay.long}. Great window for labs or review.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (nextDay != null) {
+                                        Spacer(Modifier.height(10.dp))
+                                        FilledTonalButton(
+                                            onClick = { selectedDayName = nextDay.name },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text("Jump to ${nextDay.long} →", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                sessions.forEachIndexed { index, (course, session) ->
+                                    val nextItem = sessions.getOrNull(index + 1)
+                                    val gapMinutes = nextItem?.let {
+                                        parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
+                                    } ?: 0
+                                    val breakLabel = if (gapMinutes >= 15) {
+                                        formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
+                                    } else {
+                                        null
+                                    }
+                                    TimelineSessionItem(
+                                        startTime = session.start,
+                                        endTime = session.end,
+                                        code = course.code,
+                                        title = course.title,
+                                        subtitle = "${session.room} · ${course.instructor}",
+                                        isNext = selectedDay == data.today && index == 0,
+                                        isFirst = index == 0,
+                                        isLast = index == sessions.lastIndex,
+                                        badgeText = if (selectedDay == data.today && index == 0) "Next" else null,
+                                        breakLabel = breakLabel,
+                                        onClick = { selectedCourseCode = course.code },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    StudentScheduleMode.Week -> {
+                        WeeklyTimetableCanvas(
+                            blocks = timetableBlocks,
+                            today = data.today,
+                            onBlockClick = { code -> selectedCourseCode = code },
+                        )
+
+                        WeekLoadStrip(
+                            title = "WEEKLY STUDY LOAD",
+                            minutesByDay = minutesByDay,
+                            selectedDay = selectedDay,
+                            onSelectDay = { day ->
+                                selectedDayName = day.name
+                                mode = StudentScheduleMode.Day
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        SectionTitle(text = "Enrolled courses")
+        GroupedCard {
+            data.courses.forEachIndexed { index, course ->
+                if (index > 0) {
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                }
+                val room = course.sessions.firstOrNull()?.room ?: "TBA"
+                val pattern = formatMeetingDays(course.sessions)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedCourseCode = course.code }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(text = course.code, tone = StatusTone.Primary)
+                            Spacer(Modifier.width(6.dp))
+                            StatusPill(text = pattern, tone = StatusTone.Neutral)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = course.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$room · ${course.units}u · ${course.instructor}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${course.attendancePercent}%",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.primary,
+                        )
+                        Text(
+                            text = "att",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    text = "Term horizon",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+                TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
+            }
+        }
+    }
+
+    selectedCourse?.let { course ->
+        CourseDetailSheet(
+            course = course,
+            onDismiss = { selectedCourseCode = null },
         )
     }
-    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 }
 
-/** Minutes between two "8:00 AM" style times, used to scale timetable blocks. */
-private fun durationMinutes(start: String, end: String): Int {
-    fun toMinutes(value: String): Int {
-        val clock = value.substringBefore(' ')
-        val meridiem = value.substringAfter(' ', "")
-        val hours = clock.substringBefore(':').toIntOrNull() ?: 0
-        val minutes = clock.substringAfter(':', "0").toIntOrNull() ?: 0
-        val normalized = hours % 12 + if (meridiem.equals("PM", ignoreCase = true)) 12 else 0
-        return normalized * 60 + minutes
-    }
-    return (toMinutes(end) - toMinutes(start)).coerceAtLeast(30)
-}
+/** 1.00 is a perfect rating, so the meter is fullest for the highest average. */
+internal fun ratingProgress(gpa: Double): Float =
+    ((5.0 - gpa) / 4.0).toFloat().coerceIn(0f, 1f)
 
 /** 1.51, 1.50 — ratings are always shown with two decimals. */
-private fun formatRating(value: Double): String {
+internal fun formatRating(value: Double): String {
+    if (value.isNaN() || value.isInfinite()) return "—"
     val rounded = (value * 100).roundToInt()
     val whole = rounded / 100
     val cents = (rounded % 100).toString().padStart(2, '0')
     return "$whole.$cents"
 }
 
-/** ₱30,150.00 — grouped pesos without a platform formatter. */
-private fun formatMoney(value: Double): String {
-    val whole = value.toLong()
-    val cents = ((value - whole) * 100).roundToInt().toString().padStart(2, '0')
+/** ₱30,150.00 — grouped pesos rounded at centavo precision to avoid overflow or sign issues. */
+internal fun formatMoney(value: Double): String {
+    if (value.isNaN() || value.isInfinite()) return "₱0.00"
+    val negative = value < 0
+    val totalCents = (abs(value) * 100.0).roundToLong()
+    val whole = totalCents / 100
+    val cents = (totalCents % 100).toString().padStart(2, '0')
     val grouped = whole.toString()
         .reversed()
         .chunked(3)
         .joinToString(",")
         .reversed()
-    return "₱$grouped.$cents"
+    return if (negative) "-₱$grouped.$cents" else "₱$grouped.$cents"
+}
+
+@Preview(name = "Student home")
+@Composable
+private fun StudentHomePreview() {
+    AppTheme {
+        StudentHomeScreen(
+            account = PortalDirectory.resolve("2024-00123"),
+            data = SampleStudentPortal,
+            innerPadding = PaddingValues(),
+            onOpenTab = {},
+        )
+    }
 }

@@ -1,82 +1,118 @@
 package com.example.myapplication.ui.onboarding
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.myapplication.ui.components.KoakademyLockup
-import com.example.myapplication.ui.portal.DocumentLabel
-import com.example.myapplication.ui.portal.RubberStamp
+import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.portal.DetailRow
+import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.ArchShape
+import com.example.myapplication.ui.theme.KoMotion
+import com.example.myapplication.ui.theme.SquircleShape
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-
-/** The specimen document printed on each prospectus page. */
-private enum class Specimen { ClassDay, Enrollment, Statement }
 
 private data class OnboardingPage(
-    val section: String,
+    val kicker: String,
     val title: String,
     val body: String,
-    val specimen: Specimen,
+    val art: ImageVector,
+    val sampleTitle: String,
+    val rows: List<Pair<String, String>>,
+    val progress: Float,
+    val tone: OnboardingTone,
 )
 
-/**
- * First start as a short printed prospectus: one section per page, one specimen document,
- * no further annotation. The portal itself is where the detail lives.
- */
+private enum class OnboardingTone { Primary, Tertiary, Secondary }
+
 private val pages = listOf(
     OnboardingPage(
-        section = "Academics",
-        title = "Your class day, kept like a timetable.",
-        body = "Hours and rooms ruled to scale.",
-        specimen = Specimen.ClassDay,
+        kicker = "Schedule",
+        title = "Your class day,\nin one place.",
+        body = "Every session with its room, instructor and time — and what comes next.",
+        art = Icons.Outlined.CalendarMonth,
+        sampleTitle = "Monday",
+        rows = listOf(
+            "10:00 AM" to "CS 201 · Room 304",
+            "1:00 PM" to "CS 210 · Lab 2",
+        ),
+        progress = 0.6f,
+        tone = OnboardingTone.Primary,
     ),
     OnboardingPage(
-        section = "Registrar",
-        title = "Enrollment without the queue.",
-        body = "Requirements stamped as they clear.",
-        specimen = Specimen.Enrollment,
+        kicker = "Updates",
+        title = "Clear standing\nand notices.",
+        body = "Follow registrar advisories, attendance and term progress without digging through menus.",
+        art = Icons.Outlined.AssignmentTurnedIn,
+        sampleTitle = "Registrar & standing",
+        rows = listOf(
+            "Term progress" to "Week 12 of 18",
+            "Units enrolled" to "17 units",
+            "Registrar notice" to "Enrollment Nov 4",
+        ),
+        progress = 0.67f,
+        tone = OnboardingTone.Tertiary,
     ),
     OnboardingPage(
-        section = "Bursar & grades",
-        title = "Grades and tuition, in one place.",
-        body = "Posted ratings and the balance outstanding.",
-        specimen = Specimen.Statement,
+        kicker = "Records",
+        title = "Grades and tuition,\ntogether.",
+        body = "Ratings as they are posted, attendance, and the balance you still have to settle.",
+        art = Icons.Outlined.AccountBalanceWallet,
+        sampleTitle = "First semester",
+        rows = listOf(
+            "General average" to "1.51",
+            "Units enrolled" to "17",
+            "Balance due" to "₱12,450.00",
+        ),
+        progress = 0.71f,
+        tone = OnboardingTone.Secondary,
     ),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingScreen(onFinished: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -84,396 +120,253 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val isLastPage = pagerState.currentPage == pages.lastIndex
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
-    ) {
-        ProspectusHead(
-            showSkip = !isLastPage,
-            onSkip = onFinished,
-        )
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f),
-            beyondViewportPageCount = 1,
-        ) { index ->
-            val offset = (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
-            ProspectusPage(page = pages[index], offset = offset)
+    PlatformBackHandler(enabled = pagerState.currentPage > 0) {
+        scope.launch {
+            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
         }
-
-        ProgressRail(current = pagerState.currentPage, count = pages.size)
-
-        InkButton(
-            label = if (isLastPage) "Enter the portal" else "Continue",
-            onClick = {
-                if (isLastPage) {
-                    onFinished()
-                } else {
-                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                }
-            },
-        )
     }
-}
 
-/** Running head: brand lockup and the skip affordance, nothing else. */
-@Composable
-private fun ProspectusHead(showSkip: Boolean, onSkip: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            KoakademyLockup(
-                markSize = 18.dp,
-                wordmarkStyle = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    letterSpacing = 2.4.sp,
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.size(32.dp),
+                            shape = SquircleShape,
+                            color = colors.primary,
+                            contentColor = colors.onPrimary,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "K",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "KoAkademy",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                },
+                actions = {
+                    if (!isLastPage) {
+                        TextButton(onClick = onFinished) {
+                            Text("Skip")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background,
+                    titleContentColor = colors.onBackground,
                 ),
-                modifier = Modifier.weight(1f),
             )
-            if (showSkip) {
-                Text(
-                    text = "SKIP",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
-                    color = colors.secondary,
-                    modifier = Modifier
-                        .clickable(onClick = onSkip)
-                        .padding(vertical = 6.dp),
-                )
-            }
-        }
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
-    }
-}
-
-@Composable
-private fun ProspectusPage(page: OnboardingPage, offset: Float) {
-    val colors = MaterialTheme.colorScheme
-    // Centre the page on tall screens, but keep it scrollable when the viewport is short or
-    // the reader has a large font scale.
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val viewportHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = (1f - abs(offset) * 0.6f).coerceIn(0.2f, 1f)
-                }
-                .verticalScroll(rememberScrollState()),
-        ) {
+        },
+        bottomBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = viewportHeight)
-                    .padding(horizontal = 24.dp, vertical = 26.dp),
-                verticalArrangement = Arrangement.Center,
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 8.dp, bottom = 16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    pages.indices.forEach { index ->
+                        val selected = index == pagerState.currentPage
+                        val fill by animateColorAsState(
+                            targetValue = if (selected) {
+                                colors.primary
+                            } else {
+                                colors.outlineVariant
+                            },
+                            animationSpec = KoMotion.color,
+                            label = "pageBar",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .background(fill, CircleShape),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (pagerState.currentPage > 0) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            shape = CircleShape,
+                        ) {
+                            Text("Back")
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (isLastPage) {
+                                onFinished()
+                            } else {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = CircleShape,
+                    ) {
+                        Text(if (isLastPage) "Get started" else "Continue")
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            beyondViewportPageCount = 1,
+        ) { index ->
+            PageContent(page = pages[index])
+        }
+    }
+}
+
+@Composable
+private fun PageContent(page: OnboardingPage) {
+    val colors = MaterialTheme.colorScheme
+    val (container, content) = when (page.tone) {
+        OnboardingTone.Primary -> colors.primaryContainer to colors.onPrimaryContainer
+        OnboardingTone.Tertiary -> colors.tertiaryContainer to colors.onTertiaryContainer
+        OnboardingTone.Secondary -> colors.secondaryContainer to colors.onSecondaryContainer
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            .padding(top = 6.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(230.dp),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = ArchShape,
+                color = container,
+                contentColor = content,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val short = size.minDimension
+                        drawCircle(
+                            color = content.copy(alpha = 0.08f),
+                            radius = short * 0.55f,
+                            center = Offset(size.width * 0.82f, size.height * 0.7f),
+                        )
+                        drawCircle(
+                            color = content.copy(alpha = 0.10f),
+                            radius = short * 0.34f,
+                            center = Offset(size.width * 0.2f, size.height * 0.24f),
+                        )
+                    }
+                    Icon(
+                        imageVector = page.art,
+                        contentDescription = null,
+                        modifier = Modifier.size(84.dp),
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 18.dp, bottom = 16.dp),
+                shape = CircleShape,
+                color = colors.background,
+                contentColor = colors.primary,
             ) {
                 Text(
-                    text = page.section.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
-                    color = colors.secondary,
+                    text = page.kicker.uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = page.title,
+            style = MaterialTheme.typography.displaySmall,
+            color = colors.onBackground,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = page.body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurfaceVariant,
+        )
+
+        Spacer(Modifier.height(24.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Text(
-                    text = page.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = page.body,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = page.sampleTitle,
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(30.dp))
-                SpecimenSheet(specimen = page.specimen)
+                Spacer(Modifier.height(2.dp))
+                page.rows.forEachIndexed { index, (label, value) ->
+                    DetailRow(label = label, value = value)
+                    if (index < page.rows.lastIndex) {
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .background(colors.surfaceContainerHighest, CircleShape),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(page.progress)
+                            .height(6.dp)
+                            .background(colors.primary, CircleShape),
+                    )
+                }
             }
         }
     }
 }
 
-/** The specimen documents: one printed artefact per section, kept to its essentials. */
+@Preview(name = "Onboarding")
 @Composable
-private fun SpecimenSheet(specimen: Specimen) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = CutCornerShape(topEnd = 22.dp),
-        color = colors.surfaceContainerLowest,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            when (specimen) {
-                Specimen.ClassDay -> ClassDaySpecimen()
-                Specimen.Enrollment -> EnrollmentSpecimen()
-                Specimen.Statement -> StatementSpecimen()
-            }
-        }
+private fun OnboardingPreview() {
+    AppTheme {
+        OnboardingScreen(onFinished = {})
     }
-}
-
-@Composable
-private fun ClassDaySpecimen() {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DocumentLabel(text = "Class day")
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "MON 12 OCT",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.6.sp,
-            ),
-            color = colors.outline,
-        )
-    }
-    Spacer(Modifier.height(12.dp))
-    SheetHairline()
-    ClassRow(start = "07:30", code = "CS 201", room = "Data Structures · Room 204", active = true)
-    ClassRow(start = "09:15", code = "MATH 12", room = "Discrete Mathematics · Room 118", active = false)
-}
-
-@Composable
-private fun ClassRow(start: String, code: String, room: String, active: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = start,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-            ),
-            color = if (active) colors.secondary else colors.outline,
-            modifier = Modifier
-                .width(48.dp)
-                .padding(vertical = 14.dp),
-        )
-        Box(
-            Modifier
-                .width(if (active) 2.dp else 1.dp)
-                .fillMaxHeight()
-                .background(if (active) colors.secondary else colors.outlineVariant),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 14.dp),
-        ) {
-            Text(
-                text = code,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp),
-                color = colors.onSurface,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = room,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EnrollmentSpecimen() {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DocumentLabel(text = "Office of the registrar")
-        Spacer(Modifier.weight(1f))
-        RubberStamp(text = "Enrolled")
-    }
-    Spacer(Modifier.height(16.dp))
-    Text(
-        text = "First semester · A.Y. 2026–27",
-        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-        color = colors.onSurface,
-    )
-    Text(
-        text = "BSCS · 3rd year · Section A",
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-        color = colors.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(16.dp))
-    SheetHairline()
-    RequirementRow(label = "Form 137", status = "Received", cleared = true)
-    SheetHairline()
-    RequirementRow(label = "Medical clearance", status = "For review", cleared = false)
-}
-
-@Composable
-private fun RequirementRow(label: String, status: String, cleared: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-            color = colors.onSurface,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = status.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.sp,
-                letterSpacing = 1.1.sp,
-            ),
-            color = if (cleared) colors.onSurfaceVariant else colors.secondary,
-        )
-    }
-}
-
-@Composable
-private fun StatementSpecimen() {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DocumentLabel(text = "Statement of account")
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "1ST SEM",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.6.sp,
-            ),
-            color = colors.outline,
-        )
-    }
-    Spacer(Modifier.height(14.dp))
-    DocumentLabel(text = "Balance due")
-    Spacer(Modifier.height(2.dp))
-    Text(
-        text = "₱24,860.00",
-        style = MaterialTheme.typography.displaySmall.copy(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 26.sp,
-            lineHeight = 30.sp,
-            letterSpacing = (-0.8).sp,
-        ),
-        color = colors.onSurface,
-    )
-    Spacer(Modifier.height(14.dp))
-    SheetHairline()
-    SpecimenRow(label = "Assessment", value = "₱41,200.00")
-    SheetHairline()
-    SpecimenRow(label = "Payments", value = "₱16,340.00")
-    SheetHairline()
-    Spacer(Modifier.height(14.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(4.dp)
-            .background(colors.outlineVariant),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.4f)
-                .fillMaxHeight()
-                .background(colors.secondary),
-        )
-    }
-}
-
-@Composable
-private fun SpecimenRow(label: String, value: String) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-            ),
-            color = colors.onSurface,
-        )
-    }
-}
-
-/** Position, stated once: one rule per section, no labels to re-read. */
-@Composable
-private fun ProgressRail(current: Int, count: Int) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(count) { index ->
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(if (index == current) 2.dp else 1.dp)
-                    .background(if (index <= current) colors.secondary else colors.outlineVariant),
-            )
-        }
-    }
-}
-
-/** Flat ink action block; the only filled surface on the page, so it reads as the next step. */
-@Composable
-private fun InkButton(label: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 28.dp)
-            .height(54.dp)
-            .background(colors.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-                color = colors.onPrimary,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "→",
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                color = colors.onPrimary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SheetHairline() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-    )
 }

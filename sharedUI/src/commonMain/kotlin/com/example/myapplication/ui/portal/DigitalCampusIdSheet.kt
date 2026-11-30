@@ -1,0 +1,475 @@
+package com.example.myapplication.ui.portal
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BrightnessHigh
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleFacultyPortal
+import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.avatarLabel
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.ui.DeviceAuthCapability
+import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.PlatformActions
+import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.TicketCutoutShape
+import com.example.myapplication.ui.theme.heroBorder
+import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.onHero
+
+/**
+ * Digital Campus ID Pass sheet: boosts screen brightness while open for physical campus
+ * library/gate scanners and renders a live ISO-128B barcode encoding [account.id].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DigitalCampusIdSheet(
+    account: PortalAccount,
+    institutionName: String = "KoAkademy",
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview().copy(name = institutionName),
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val onHero = colors.onHero()
+    val haptics = LocalHapticFeedback.current
+    val platformActions = rememberPlatformActions()
+    var copied by remember { mutableStateOf(false) }
+
+    DisposableEffect(platformActions) {
+        platformActions.setMaxBrightness(true)
+        onDispose { platformActions.setMaxBrightness(false) }
+    }
+
+    val affiliation = if (account.role == PortalRole.Faculty) {
+        SampleFacultyPortal.department
+    } else {
+        "${SampleStudentPortal.program} · ${SampleStudentPortal.section}"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = TicketCutoutShape(cutoutFraction = 0.56f),
+                color = colors.surfaceContainer,
+                border = colors.heroBorder(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.heroGradient()),
+                    ) {
+                        HeroOrbits(
+                            modifier = Modifier.matchParentSize(),
+                            color = onHero,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!institution.iconUrl.isNullOrBlank()) {
+                                    InstitutionLogoBadge(institution = institution, size = 24.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    text = "${institutionName.uppercase()} CAMPUS ID",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                    color = onHero.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = onHero.copy(alpha = 0.16f),
+                                    contentColor = onHero,
+                                ) {
+                                    Text(
+                                        text = "Active · A.Y. 2026–2027",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    modifier = Modifier.size(56.dp),
+                                    shape = SquircleShape,
+                                    color = onHero.copy(alpha = 0.18f),
+                                    contentColor = onHero,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = account.avatarLabel(),
+                                            style = MaterialTheme.typography.titleLarge,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = account.name ?: "Institutional account",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = onHero,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${account.role.portalName} · $affiliation",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = onHero.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = account.id,
+                                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.8.sp),
+                                        color = onHero,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .height(1.dp),
+                    ) {
+                        drawLine(
+                            color = colors.outlineVariant,
+                            start = Offset.Zero,
+                            end = Offset(size.width, 0f),
+                            strokeWidth = 1.2.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Code128Barcode(
+                                    value = account.id,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp),
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = account.id,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        letterSpacing = 2.6.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = Color.Black,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BrightnessHigh,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Brightness boosted for gate & library scanners",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        platformActions.copyToClipboard("KoAkademy ID", account.id)
+                        copied = true
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (copied) "Copied ID" else "Copy ID")
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Done")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Code128Barcode(
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val modules = remember(value) { encodeCode128B(value) }
+    Canvas(
+        modifier = modifier.semantics {
+            contentDescription = "Scannable campus barcode for $value"
+        },
+    ) {
+        if (modules.isEmpty()) return@Canvas
+        val moduleWidth = size.width / modules.size
+        var idx = 0
+        while (idx < modules.size) {
+            if (modules[idx]) {
+                val startIdx = idx
+                while (idx < modules.size && modules[idx]) idx++
+                drawRect(
+                    color = Color.Black,
+                    topLeft = Offset(startIdx * moduleWidth, 0f),
+                    size = Size((idx - startIdx) * moduleWidth, size.height),
+                )
+            } else {
+                idx++
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberDeviceAuthCapability(platformActions: PlatformActions): DeviceAuthCapability {
+    var capability by remember(platformActions) { mutableStateOf(platformActions.deviceAuthCapability()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, platformActions) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                capability = platformActions.deviceAuthCapability()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return capability
+}
+
+/**
+ * Privacy Gate overlay shown over sensitive tabs (Grades, Tuition & Finance, Faculty Grading)
+ * when the optional Biometric & device lock toggle is enabled in Security settings.
+ */
+@Composable
+fun PrivacyGateView(
+    sectionName: String,
+    capability: DeviceAuthCapability,
+    statusMessage: String?,
+    onUnlock: () -> Unit,
+    onOpenDeviceSetup: () -> Unit,
+    onDisableLock: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val description = when (capability) {
+        DeviceAuthCapability.BiometricAndDeviceLock ->
+            "Verify with fingerprint, face unlock, or your device screen lock. Passkey & banking-style device credentials are supported."
+
+        DeviceAuthCapability.DeviceLockOnly ->
+            "Biometrics aren't set up on this device — KoAkademy will unlock using your built-in Android screen lock (PIN, pattern, or password)."
+
+        DeviceAuthCapability.NotEnrolled ->
+            "No fingerprint, passkey lock, or screen PIN is configured on this device yet. Set a device lock or turn this gate off below."
+    }
+    val actionLabel = when (capability) {
+        DeviceAuthCapability.BiometricAndDeviceLock -> "Unlock with biometrics or PIN"
+        DeviceAuthCapability.DeviceLockOnly -> "Unlock with device screen lock"
+        DeviceAuthCapability.NotEnrolled -> "Set up device lock / biometrics"
+    }
+
+    Box(
+        modifier = modifier.padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    modifier = Modifier.size(64.dp),
+                    shape = SquircleShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (capability == DeviceAuthCapability.BiometricAndDeviceLock) {
+                                Icons.Outlined.Fingerprint
+                            } else {
+                                Icons.Outlined.Lock
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "$sectionName is protected",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                if (!statusMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                    ) {
+                        Text(
+                            text = statusMessage,
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                Button(
+                    onClick = if (capability == DeviceAuthCapability.NotEnrolled) onOpenDeviceSetup else onUnlock,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = CircleShape,
+                ) {
+                    Icon(
+                        imageVector = if (capability == DeviceAuthCapability.BiometricAndDeviceLock) {
+                            Icons.Outlined.Fingerprint
+                        } else {
+                            Icons.Outlined.Lock
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(actionLabel, maxLines = 1)
+                }
+                if (onDisableLock != null) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = onDisableLock) {
+                        Text("Turn off privacy lock")
+                    }
+                }
+            }
+        }
+    }
+}

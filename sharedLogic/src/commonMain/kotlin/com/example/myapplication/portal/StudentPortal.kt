@@ -9,6 +9,7 @@ enum class ClassDay(val short: String, val long: String) {
     Wed("Wed", "Wednesday"),
     Thu("Thu", "Thursday"),
     Fri("Fri", "Friday"),
+    Sat("Sat", "Saturday"),
 }
 
 data class ClassSession(
@@ -18,17 +19,30 @@ data class ClassSession(
     val room: String,
 ) {
     /** Minutes since midnight, so sessions sort 8:00 AM before 10:00 AM. */
-    val startMinutes: Int get() = parseClock(start)
+    val startMinutes: Int get() = parseClockMinutes(start)
 }
 
-private fun parseClock(value: String): Int {
-    val clock = value.substringBefore(' ')
-    val meridiem = value.substringAfter(' ', "")
+/**
+ * Parses 12-hour ("8:00 AM", "1:30 PM", "12:00 PM") and 24-hour ("08:00", "14:30")
+ * clock strings into minutes since midnight.
+ */
+fun parseClockMinutes(value: String): Int {
+    val trimmed = value.trim()
+    val clock = trimmed.substringBefore(' ')
+    val meridiem = trimmed.substringAfter(' ', "").trim()
     val hours = clock.substringBefore(':').toIntOrNull() ?: 0
     val minutes = clock.substringAfter(':', "0").toIntOrNull() ?: 0
-    val normalized = hours % 12 + if (meridiem.equals("PM", ignoreCase = true)) 12 else 0
+    val normalized = when {
+        meridiem.equals("AM", ignoreCase = true) -> hours % 12
+        meridiem.equals("PM", ignoreCase = true) -> (hours % 12) + 12
+        else -> hours
+    }
     return normalized * 60 + minutes
 }
+
+/** Minutes between two clock times, clamped to at least 30 minutes for display. */
+fun sessionDurationMinutes(start: String, end: String): Int =
+    (parseClockMinutes(end) - parseClockMinutes(start)).coerceAtLeast(30)
 
 data class Course(
     val code: String,
@@ -73,21 +87,51 @@ data class StudentPortalData(
     val announcements: List<Announcement>,
     val termWeek: Int = 12,
     val termWeeks: Int = 18,
+    val monthLabel: String = "October",
+    val termShort: String = "First semester",
     val dayDates: Map<ClassDay, String> = mapOf(
         ClassDay.Mon to "26",
         ClassDay.Tue to "27",
         ClassDay.Wed to "28",
         ClassDay.Thu to "29",
         ClassDay.Fri to "30",
+        ClassDay.Sat to "31",
     ),
     val holdNote: String? = null,
 ) {
     val units: Int get() = courses.sumOf { it.units }
-    val paidFraction: Float get() = (tuitionPaid / tuitionTotal).toFloat()
-    val gpa: Double
+    val paidFraction: Float
+        get() = if (tuitionTotal <= 0.0) {
+            1f
+        } else {
+            (tuitionPaid / tuitionTotal).toFloat().coerceIn(0f, 1f)
+        }
+
+    /** Weighted average of numerically graded courses, or null when none are posted yet. */
+    val gpaOrNull: Double?
         get() {
-            val weighted = courses.sumOf { it.units * it.finalGrade.toDouble() }
-            return round(weighted / units * 100) / 100
+            var gradedUnits = 0
+            var weighted = 0.0
+            for (course in courses) {
+                val grade = course.finalGrade.trim().toDoubleOrNull() ?: continue
+                if (course.units <= 0) continue
+                gradedUnits += course.units
+                weighted += course.units * grade
+            }
+            if (gradedUnits == 0) return null
+            return round(weighted / gradedUnits * 100) / 100
+        }
+
+    val gpa: Double get() = gpaOrNull ?: 0.0
+
+    val academicStanding: String
+        get() = when (val avg = gpaOrNull) {
+            null -> "In progress"
+            else -> when {
+                avg <= 1.75 -> "Dean's list"
+                avg <= 3.00 -> "Good standing"
+                else -> "Academic watch"
+            }
         }
 
     fun sessionsFor(day: ClassDay): List<Pair<Course, ClassSession>> =
