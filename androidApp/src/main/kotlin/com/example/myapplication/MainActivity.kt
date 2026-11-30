@@ -18,7 +18,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.auth.MagicLinkTarget
 import com.example.myapplication.auth.ThemePreference
+import com.example.myapplication.auth.parseMagicLinkDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
 import com.example.myapplication.widget.KoAkademyWidget
@@ -26,6 +28,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var pendingConnectServer by mutableStateOf<String?>(null)
+    private var pendingMagicLink by mutableStateOf<MagicLinkTarget?>(null)
+
+    private fun routeDeepLink(intent: Intent?) {
+        val link = intent?.dataString ?: return
+        parseMagicLinkDeepLink(link)?.let { pendingMagicLink = it; return }
+        parseConnectDeepLink(link)?.let { pendingConnectServer = it }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -37,18 +46,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.dataString?.let(::parseConnectDeepLink)?.let { url ->
-            pendingConnectServer = url
-        }
+        routeDeepLink(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        intent?.dataString?.let(::parseConnectDeepLink)?.let { url ->
-            pendingConnectServer = url
-        }
+        routeDeepLink(intent)
 
         val brand = buildConfigWhiteLabelBrand()
         val preferences = SharedPreferencesAppPreferences(applicationContext)
@@ -77,6 +82,8 @@ class MainActivity : ComponentActivity() {
                 brand = brand,
                 pendingConnectUrl = pendingConnectServer,
                 onConsumeConnectUrl = { pendingConnectServer = null },
+                pendingMagicLink = pendingMagicLink,
+                onConsumeMagicLink = { pendingMagicLink = null },
                 onDarkThemeChange = { currentDark = it },
                 onInstitutionChanged = {
                     lifecycleScope.launch {

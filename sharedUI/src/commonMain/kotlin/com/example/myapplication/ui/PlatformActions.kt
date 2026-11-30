@@ -57,6 +57,15 @@ enum class DeviceAuthCapability {
     NotEnrolled,
 }
 
+/** Result of asking the OS credential service (passkey / Google account) for a credential. */
+sealed interface NativeCredentialResult {
+    data class Success(val payload: String) : NativeCredentialResult
+    data object Cancelled : NativeCredentialResult
+    /** No matching credential/provider on the device. */
+    data class Unavailable(val message: String) : NativeCredentialResult
+    data class Failure(val message: String) : NativeCredentialResult
+}
+
 /** Platform-native mobile actions behind a KMP expect/actual boundary. */
 interface PlatformActions {
     fun shareText(title: String, body: String)
@@ -122,6 +131,17 @@ interface PlatformActions {
         ntfyTopic: String,
         onStatus: (String) -> Unit = {},
     ) {}
+
+    /**
+     * Shows the system passkey sheet for a WebAuthn `PublicKeyCredentialRequestOptions` JSON and
+     * returns the `AuthenticationResponseJSON` the server must verify.
+     */
+    suspend fun getPasskeyAssertion(requestOptionsJson: String): NativeCredentialResult =
+        NativeCredentialResult.Unavailable("Passkeys aren't supported on this platform.")
+
+    /** Shows the system "Sign in with Google" sheet and returns a Google ID token. */
+    suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult =
+        NativeCredentialResult.Unavailable("Google sign-in isn't supported on this platform.")
 
     /** Plain HTTPS GET used by the self-update checker. Returns null on any failure. */
     suspend fun httpGetText(url: String): String? = null

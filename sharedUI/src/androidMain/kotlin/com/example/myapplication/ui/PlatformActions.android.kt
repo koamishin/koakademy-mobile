@@ -45,6 +45,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.LauncherIconVariant
@@ -769,6 +780,52 @@ private class AndroidPlatformActions(
         } else {
             onStatus("Unable to schedule background sync job.")
         }
+    }
+
+    override suspend fun getPasskeyAssertion(requestOptionsJson: String): NativeCredentialResult {
+        val act = activity ?: return NativeCredentialResult.Failure("No active window available for passkeys.")
+        return runCredentialRequest {
+            val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestOptionsJson)))
+            val credential = CredentialManager.create(act).getCredential(act, request).credential
+            if (credential is PublicKeyCredential) {
+                NativeCredentialResult.Success(credential.authenticationResponseJson)
+            } else {
+                NativeCredentialResult.Failure("Unexpected credential type returned.")
+            }
+        }
+    }
+
+    override suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult {
+        val act = activity ?: return NativeCredentialResult.Failure("No active window available for Google sign-in.")
+        return runCredentialRequest {
+            val request = GetCredentialRequest(
+                listOf(GetSignInWithGoogleOption.Builder(serverClientId).build()),
+            )
+            val credential = CredentialManager.create(act).getCredential(act, request).credential
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                NativeCredentialResult.Success(GoogleIdTokenCredential.createFrom(credential.data).idToken)
+            } else {
+                NativeCredentialResult.Failure("Unexpected credential type returned.")
+            }
+        }
+    }
+
+    private suspend fun runCredentialRequest(
+        block: suspend () -> NativeCredentialResult,
+    ): NativeCredentialResult = try {
+        block()
+    } catch (_: GetCredentialCancellationException) {
+        NativeCredentialResult.Cancelled
+    } catch (_: NoCredentialException) {
+        NativeCredentialResult.Unavailable(
+            "No saved credential was found on this device. Add one from your account settings on the web portal first.",
+        )
+    } catch (e: GetCredentialException) {
+        NativeCredentialResult.Failure(e.message?.takeIf { it.isNotBlank() } ?: "Credential request failed.")
+    } catch (e: GoogleIdTokenParsingException) {
+        NativeCredentialResult.Failure(e.message ?: "Couldn't read the Google credential.")
     }
 
     override suspend fun httpGetText(url: String): String? = withContext(Dispatchers.IO) {

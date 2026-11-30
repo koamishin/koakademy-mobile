@@ -43,6 +43,7 @@ import com.example.myapplication.ui.parseCachedFacultyPortal
 import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.serializeAccountCache
+import com.example.myapplication.auth.MagicLinkTarget
 import com.example.myapplication.ui.auth.LoginScreen
 import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
@@ -121,6 +122,8 @@ fun App(
     brand: WhiteLabelBrand = WhiteLabelBrand(),
     pendingConnectUrl: String? = null,
     onConsumeConnectUrl: () -> Unit = {},
+    pendingMagicLink: MagicLinkTarget? = null,
+    onConsumeMagicLink: () -> Unit = {},
     onDarkThemeChange: (Boolean) -> Unit = {},
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
@@ -313,6 +316,11 @@ fun App(
             session.signOut()
         }
 
+        // A magic link opened while already signed in is stale; drop it instead of replaying it later.
+        LaunchedEffect(pendingMagicLink, session.destination) {
+            if (pendingMagicLink != null && session.destination is Destination.Home) onConsumeMagicLink()
+        }
+
         AnimatedContent(
             targetState = session.destination,
             transitionSpec = {
@@ -339,6 +347,8 @@ fun App(
                     institution = institution,
                     canChangeServer = !brand.isLocked,
                     onChangeServer = { showServerConnect = true },
+                    pendingMagicLink = pendingMagicLink,
+                    onConsumeMagicLink = onConsumeMagicLink,
                     onSignIn = { accountId ->
                         preferences.authToken = null
                         preferences.cachedAccountJson = null
@@ -471,7 +481,7 @@ fun App(
 }
 
 private fun emptyLoadingStudentPortal(institutionName: String): StudentPortalData = StudentPortalData(
-    term = "Syncing campus term…",
+    term = "Syncing campus termâ€¦",
     program = institutionName,
     yearLevel = "Connected student",
     section = "Syncing",
@@ -479,15 +489,15 @@ private fun emptyLoadingStudentPortal(institutionName: String): StudentPortalDat
     courses = emptyList(),
     tuitionTotal = 0.0,
     tuitionPaid = 0.0,
-    tuitionBalance = "—",
-    tuitionDue = "Syncing…",
+    tuitionBalance = "â€”",
+    tuitionDue = "Syncingâ€¦",
     fees = emptyList(),
     payments = emptyList(),
     announcements = emptyList(),
 )
 
 private fun emptyLoadingFacultyPortal(institutionName: String): FacultyPortalData = FacultyPortalData(
-    term = "Syncing campus term…",
+    term = "Syncing campus termâ€¦",
     department = institutionName,
     today = ClassDay.Mon,
     sections = emptyList(),

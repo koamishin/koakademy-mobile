@@ -41,6 +41,29 @@
                     android:host="${brandAppLinkHost}"
                     android:pathPrefix="/mobile/connect" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="koakademy"
+                    android:host="auth"
+                    android:pathPrefix="/magic" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="https"
+                    android:host="${brandAppLinkHost}"
+                    android:pathPrefix="/mobile/magic-link" />
+            </intent-filter>
         </activity>
 
         <!-- Hue-matched launcher aliases allow Tier 1 users to dynamically swap drawer icon colors -->

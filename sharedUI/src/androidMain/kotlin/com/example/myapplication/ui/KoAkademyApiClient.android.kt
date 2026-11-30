@@ -21,7 +21,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class ApiHttpResponse(
+internal data class ApiHttpResponse(
     val code: Int,
     val body: String = "",
     val error: String? = null,
@@ -64,48 +64,7 @@ actual suspend fun loginToKoAkademy(
         jsonBody = payload,
     )
 
-    if (res.code == 202) {
-        return@withContext KoLoginResult.Failure(
-            "Two-factor verification is enabled on this account and is not yet supported in this screen.",
-        )
-    }
-
-    if (res.code !in 200..299 || res.body.isBlank()) {
-        val message = extractApiErrorMessage(res.body)
-            ?: res.error
-            ?: if (res.code > 0) "Sign-in failed (HTTP ${res.code})" else "Unable to connect to $cleanBase"
-        return@withContext KoLoginResult.Failure(message)
-    }
-
-    val root = parseKoJson(res.body) as? KoJson.Obj
-        ?: return@withContext KoLoginResult.Failure("Unexpected response from $cleanBase")
-    val data = root.obj("data") ?: root
-    val token = data.str("token")?.trim().orEmpty()
-    if (token.isEmpty()) {
-        return@withContext KoLoginResult.Failure("Server did not issue an access token.")
-    }
-
-    val userObj = data.obj("user")
-    val roleStr = userObj?.str("role")?.trim()?.lowercase().orEmpty()
-    val role = if (roleStr in FACULTY_ROLES) PortalRole.Faculty else PortalRole.Student
-    val fullName = userObj?.str("name")?.trim()?.ifEmpty { email.trim() } ?: email.trim()
-    val userEmail = userObj?.str("email")?.trim()?.ifEmpty { email.trim() } ?: email.trim()
-    val department = userObj?.str("department")?.trim().orEmpty()
-    val account = PortalAccount(
-        id = userEmail,
-        name = fullName,
-        role = role,
-        affiliation = when (role) {
-            PortalRole.Student -> department.ifEmpty { "Student · Connected campus" }
-            PortalRole.Faculty -> department.ifEmpty { "Faculty · Connected campus" }
-        },
-    )
-
-    KoLoginResult.Success(
-        token = token,
-        account = account,
-        accountJson = serializeAccountCache(account),
-    )
+    toLoginResult(res = res, cleanBase = cleanBase, fallbackEmail = email.trim())
 }
 
 actual suspend fun fetchStudentPortalFromServer(
@@ -150,7 +109,7 @@ actual suspend fun fetchStudentPortalFromServer(
             name = studentObj.str("full_name")?.trim()?.ifEmpty { fallbackAccount.name } ?: fallbackAccount.name,
             role = PortalRole.Student,
             affiliation = if (affiliationParts.isNotEmpty()) {
-                affiliationParts.joinToString(" · ")
+                affiliationParts.joinToString(" Â· ")
             } else {
                 fallbackAccount.affiliation
             },
@@ -236,7 +195,7 @@ actual suspend fun fetchFacultyPortalFromServer(
 
     val snapshotObj = KoJson.Obj(
         mapOf(
-            "term" to KoJson.Str("$termShort · A.Y. $schoolYear"),
+            "term" to KoJson.Str("$termShort Â· A.Y. $schoolYear"),
             "department" to KoJson.Str(department),
             "faculty_name" to KoJson.Str(facultyName),
             "faculty_id_number" to KoJson.Str(facultyIdNumber),
@@ -252,7 +211,7 @@ actual suspend fun fetchFacultyPortalFromServer(
         id = facultyIdNumber.ifEmpty { fallbackAccount.id },
         name = facultyName.ifEmpty { fallbackAccount.name },
         role = PortalRole.Faculty,
-        affiliation = "Faculty · $department",
+        affiliation = "Faculty Â· $department",
     )
 
     KoPortalSyncResult.Success(
@@ -326,9 +285,9 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             units = c.int("units", 3),
             instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
             sessions = sessions,
-            midtermRating = c.str("midterm_rating")?.trim()?.ifEmpty { "—" } ?: "—",
-            finalRating = c.str("final_rating")?.trim()?.ifEmpty { "—" } ?: "—",
-            finalGrade = c.str("final_grade")?.trim()?.ifEmpty { "—" } ?: "—",
+            midtermRating = c.str("midterm_rating")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
+            finalRating = c.str("final_rating")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
+            finalGrade = c.str("final_grade")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
             attendancePercent = c.int("attendance_percent", 100),
         )
     }
@@ -364,7 +323,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
         tuitionPaid = finance?.double("tuition_paid", 0.0) ?: 0.0,
-        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { "₱0.00" } ?: "₱0.00",
+        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { "â‚±0.00" } ?: "â‚±0.00",
         tuitionDue = finance?.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
         fees = fees,
         payments = payments,
@@ -394,7 +353,7 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         val scheduleSummary = if (sessions.isNotEmpty()) {
             val daysLabel = sessions.map { it.day.short }.distinct().joinToString("/")
             val first = sessions.first()
-            "$daysLabel ${first.start}–${first.end}"
+            "$daysLabel ${first.start}â€“${first.end}"
         } else {
             "Schedule TBA"
         }
@@ -428,7 +387,7 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
             RosterStudent(
                 name = st.str("full_name")?.trim()?.ifEmpty { "Enrolled Student" } ?: "Enrolled Student",
                 id = st.str("student_id")?.trim()?.ifEmpty { "STU-${idx + 1}" } ?: "STU-${idx + 1}",
-                rating = avgStr ?: "—",
+                rating = avgStr ?: "â€”",
                 attendancePercent = 100,
                 standing = standing,
             )
@@ -438,11 +397,11 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         val averageStr = if (numericCount > 0) {
             String.format(Locale.US, "%.2f", gradeSum / numericCount)
         } else {
-            "—"
+            "â€”"
         }
         val subjectCode = c.str("subject_code")?.trim()?.ifEmpty { "CLASS" } ?: "CLASS"
         val sectionName = c.str("section")?.trim().orEmpty()
-        val displayCode = if (sectionName.isNotEmpty()) "$subjectCode · $sectionName" else subjectCode
+        val displayCode = if (sectionName.isNotEmpty()) "$subjectCode Â· $sectionName" else subjectCode
         val yearVal = c.str("academic_year")?.trim().orEmpty()
         val yearLabel = when (yearVal) {
             "1" -> "1st Year"
@@ -514,13 +473,13 @@ private fun optNumericString(obj: KoJson.Obj, key: String): String? {
     return String.format(Locale.US, "%.2f", numeric)
 }
 
-private fun extractApiErrorMessage(body: String): String? {
+internal fun extractApiErrorMessage(body: String): String? {
     if (body.isBlank()) return null
     val obj = parseKoJson(body) as? KoJson.Obj ?: return null
     return obj.str("message")?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-private fun executeApiRequest(
+internal fun executeApiRequest(
     endpoint: String,
     method: String,
     bearerToken: String? = null,

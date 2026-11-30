@@ -11,6 +11,9 @@ object KoCapabilities {
     const val AUTH_SANCTUM = "auth.sanctum"
     const val AUTH_EMAIL_OTP = "auth.email_otp"
     const val AUTH_PASSKEYS = "auth.passkeys"
+    const val AUTH_PASSWORD_RESET = "auth.password_reset"
+    const val AUTH_MAGIC_LINK = "auth.magic_link"
+    const val AUTH_SOCIAL_GOOGLE = "auth.social.google"
     const val STUDENT_SCHEDULE = "student.schedule"
     const val STUDENT_GRADES = "student.grades"
     const val STUDENT_FINANCE = "student.finance"
@@ -246,7 +249,7 @@ fun parseConnectDeepLink(uri: String): String? {
     return null
 }
 
-private fun decodePercentEncoded(value: String): String {
+internal fun decodePercentEncoded(value: String): String {
     val out = StringBuilder(value.length)
     var i = 0
     while (i < value.length) {
