@@ -198,6 +198,10 @@ jobs:
           if res_overlay and not Path(res_overlay).is_absolute():
               props["brand.resOverlayDir"] = str((workspace / res_overlay).resolve())
 
+          # In-app self-update source: default to the repo that is building (the school's own repo).
+          if not props.get("brand.updateRepo", "").strip() and os.environ.get("GITHUB_REPOSITORY"):
+              props["brand.updateRepo"] = os.environ["GITHUB_REPOSITORY"]
+
           required = ["brand.applicationId", "brand.appName", "brand.lockedServerUrl"]
           missing = [k for k in required if not props.get(k, "").strip()]
           if missing:

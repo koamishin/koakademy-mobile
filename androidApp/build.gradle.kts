@@ -69,6 +69,7 @@ android {
     val brandPrimaryHex = brandProp("brand.defaultPrimaryHex", "#9C4128")
     val brandSupportEmail = brandProp("brand.supportEmail", "registrar@school.edu")
     val brandSupportPhone = brandProp("brand.supportPhone", "+63285550142")
+    val brandUpdateRepo = brandProp("brand.updateRepo", "koamishin/koakademy-mobile")
     val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
         ?: brandProp("brand.versionCode", "1").toIntOrNull()
         ?: 1
@@ -119,6 +120,7 @@ android {
         buildConfigField("String", "BRAND_PRIMARY_HEX", quoteJavaString(brandPrimaryHex))
         buildConfigField("String", "BRAND_SUPPORT_EMAIL", quoteJavaString(brandSupportEmail))
         buildConfigField("String", "BRAND_SUPPORT_PHONE", quoteJavaString(brandSupportPhone))
+        buildConfigField("String", "BRAND_UPDATE_REPO", quoteJavaString(brandUpdateRepo))
     }
     packaging {
         resources {

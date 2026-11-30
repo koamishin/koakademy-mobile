@@ -75,6 +75,13 @@ Institutions that want their **own Google Play package ID, permanent app drawer 
    - Templates created from `koamishin/koakademy-mobile-whitelabel` include a built-in sync check (`schedule` every 6 hours + `repository_dispatch` `upstream-release`) that detects new upstream releases (e.g. `v0.1`, `v1.4.0`), builds your branded APK + AAB against that release tag with **zero merge conflicts**, and publishes a matching GitHub Release automatically.
    - Or run **Actions → Release School Branded App → Run workflow** anytime with a custom `upstream_ref`.
 
+### In-app auto-update
+On launch the app checks the latest GitHub Release of its **own** update source, asks the user, downloads the APK inside the app (with progress) and opens the system installer:
+- **Tier 1 (generic app):** `koamishin/koakademy-mobile`.
+- **Tier 2 (white-label):** the school's own repository. CI sets `brand.updateRepo` to the building repo (`GITHUB_REPOSITORY`) automatically; override it with `brand.updateRepo=owner/repo` in `school-brand.properties` / `BRAND_PROPERTIES`.
+- The repo's releases must be public and include an `.apk` asset (the sync workflow already publishes one). Downloads are only accepted if the APK's package name matches the installed app, and users must allow *Install unknown apps* for the app once.
+- A newer release is detected by comparing the release tag (e.g. `v0.2`) with the installed `versionName`; users can choose *Later* or *Skip this version*.
+
 ---
 
 ## Development, Architecture & Further Docs

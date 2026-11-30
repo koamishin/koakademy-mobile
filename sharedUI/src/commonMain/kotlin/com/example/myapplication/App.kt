@@ -51,6 +51,7 @@ import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.ServerConnectSheet
 import com.example.myapplication.ui.profile.ProfileScreen
 import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.update.AppUpdateHost
 import kotlinx.coroutines.launch
 
 private sealed interface Destination {
@@ -124,6 +125,12 @@ fun App(
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
     val platformActions = rememberPlatformActions()
+    AppUpdateHost(
+        platformActions = platformActions,
+        preferences = preferences,
+        updateRepo = brand.updateRepo,
+        currentVersion = brand.appVersionName,
+    )
     var themePreference by remember { mutableStateOf(preferences.themePreference) }
     var appTheme by remember { mutableStateOf(preferences.appTheme) }
     var biometricLockEnabled by remember { mutableStateOf(preferences.biometricLockEnabled) }

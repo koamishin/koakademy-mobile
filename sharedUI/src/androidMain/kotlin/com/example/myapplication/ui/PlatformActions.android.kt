@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -768,6 +769,102 @@ private class AndroidPlatformActions(
         } else {
             onStatus("Unable to schedule background sync job.")
         }
+    }
+
+    override suspend fun httpGetText(url: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "KoAkademyMobile-Updater")
+            }
+            try {
+                if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else null
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    override suspend fun downloadUpdateApk(
+        url: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): String? = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val part = File(dir, "update.apk.part")
+        val target = File(dir, "update.apk")
+        runCatching {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "KoAkademyMobile-Updater")
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val total = conn.contentLengthLong
+                var done = 0L
+                var lastReport = 0L
+                conn.inputStream.use { input ->
+                    FileOutputStream(part).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            done += n
+                            if (done - lastReport >= 128 * 1024 || done == total) {
+                                lastReport = done
+                                onProgress(done, total)
+                            }
+                        }
+                    }
+                }
+                if (total > 0 && done != total) return@runCatching null
+                onProgress(done, if (total > 0) total else done)
+                if (!part.renameTo(target)) return@runCatching null
+                // Safety: must be an APK for THIS app (so white-label builds only accept their own package).
+                val archive = context.packageManager.getPackageArchiveInfo(target.absolutePath, 0)
+                if (archive == null || archive.packageName != context.packageName) {
+                    target.delete()
+                    return@runCatching null
+                }
+                target.absolutePath
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrElse { error ->
+            part.delete()
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            null
+        }
+    }
+
+    override fun installUpdateApk(path: String, onStatus: (String) -> Unit) {
+        val file = File(path)
+        if (!file.exists()) {
+            onStatus("The downloaded update file is missing. Please download it again.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            onStatus("Allow installs from this app in Settings, then come back and tap Install again.")
+            startSafely(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+            )
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startSafely(intent)
+        }.onFailure { onStatus("Could not open the installer: ${it.message}") }
     }
 
     override suspend fun testNtfyPoll(

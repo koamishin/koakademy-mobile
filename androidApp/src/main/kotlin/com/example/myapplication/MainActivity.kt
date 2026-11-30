@@ -95,6 +95,8 @@ internal fun buildConfigWhiteLabelBrand(): WhiteLabelBrand = WhiteLabelBrand(
     defaultPrimaryHex = BuildConfig.BRAND_PRIMARY_HEX,
     supportEmail = BuildConfig.BRAND_SUPPORT_EMAIL,
     supportPhone = BuildConfig.BRAND_SUPPORT_PHONE,
+    updateRepo = BuildConfig.BRAND_UPDATE_REPO,
+    appVersionName = BuildConfig.VERSION_NAME,
 )
 
 @Preview

@@ -155,6 +155,12 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_CACHED_FACULTY_PORTAL_JSON, value).apply()
         }
 
+    override var skippedUpdateVersion: String?
+        get() = storage.getString(KEY_SKIPPED_UPDATE_VERSION, null)
+        set(value) {
+            storage.edit().putString(KEY_SKIPPED_UPDATE_VERSION, value).apply()
+        }
+
     override var lastSyncedAt: String?
         get() = storage.getString(KEY_LAST_SYNCED_AT, null)
         set(value) {
@@ -187,5 +193,6 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_CACHED_STUDENT_PORTAL_JSON = "cached_student_portal_json"
         const val KEY_CACHED_FACULTY_PORTAL_JSON = "cached_faculty_portal_json"
         const val KEY_LAST_SYNCED_AT = "last_synced_at"
+        const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
     }
 }

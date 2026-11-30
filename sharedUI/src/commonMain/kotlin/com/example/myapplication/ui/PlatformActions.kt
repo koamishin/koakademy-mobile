@@ -122,6 +122,18 @@ interface PlatformActions {
         ntfyTopic: String,
         onStatus: (String) -> Unit = {},
     ) {}
+
+    /** Plain HTTPS GET used by the self-update checker. Returns null on any failure. */
+    suspend fun httpGetText(url: String): String? = null
+
+    /** Downloads an update APK into app storage; returns the local file path or null on failure. */
+    suspend fun downloadUpdateApk(
+        url: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): String? = null
+
+    /** Hands a downloaded APK to the system package installer. */
+    fun installUpdateApk(path: String, onStatus: (String) -> Unit = {}) {}
 }
 
 @Composable

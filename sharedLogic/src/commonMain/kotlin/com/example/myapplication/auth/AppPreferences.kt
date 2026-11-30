@@ -100,6 +100,9 @@ interface AppPreferences {
 
     /** ISO-8601 timestamp or display label of the most recent successful portal sync. */
     var lastSyncedAt: String?
+
+    /** App update versionName the user chose to skip (so the prompt does not repeat). */
+    var skippedUpdateVersion: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -128,4 +131,5 @@ class InMemoryAppPreferences(
     override var cachedStudentPortalJson: String? = null,
     override var cachedFacultyPortalJson: String? = null,
     override var lastSyncedAt: String? = null,
+    override var skippedUpdateVersion: String? = null,
 ) : AppPreferences
