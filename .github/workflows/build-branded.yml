@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       brand_file:
-        description: "Path inside the calling repository to school-brand.properties"
-        required: true
+        description: "Optional path inside the calling repository to school-brand.properties"
+        required: false
         type: string
+        default: "school-brand.properties"
       res_overlay_dir:
         description: "Optional path inside the calling repository to Android res overlay (e.g. res-overlay)"
         required: false
@@ -33,6 +34,28 @@ on:
         type: string
         default: ""
     secrets:
+      BRAND_PROPERTIES:
+        required: false
+      BRAND_APPLICATION_ID:
+        required: false
+      BRAND_APP_NAME:
+        required: false
+      BRAND_SHORT_CODE:
+        required: false
+      BRAND_LOCKED_SERVER_URL:
+        required: false
+      BRAND_PRIMARY_HEX:
+        required: false
+      BRAND_SUPPORT_EMAIL:
+        required: false
+      BRAND_SUPPORT_PHONE:
+        required: false
+      BRAND_VERSION_CODE:
+        required: false
+      BRAND_VERSION_NAME:
+        required: false
+      BRAND_APP_LINK_HOST:
+        required: false
       KEYSTORE_BASE64:
         required: false
       KEYSTORE_PASSWORD:
@@ -59,13 +82,143 @@ jobs:
           path: upstream-app
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve and validate effective brand config
+        id: resolve_brand
+        shell: bash
+        env:
+          BRAND_FILE: ${{ inputs.brand_file }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          BRAND_PROPERTIES: ${{ secrets.BRAND_PROPERTIES }}
+          BRAND_APPLICATION_ID: ${{ secrets.BRAND_APPLICATION_ID }}
+          BRAND_APP_NAME: ${{ secrets.BRAND_APP_NAME }}
+          BRAND_SHORT_CODE: ${{ secrets.BRAND_SHORT_CODE }}
+          BRAND_LOCKED_SERVER_URL: ${{ secrets.BRAND_LOCKED_SERVER_URL }}
+          BRAND_PRIMARY_HEX: ${{ secrets.BRAND_PRIMARY_HEX }}
+          BRAND_SUPPORT_EMAIL: ${{ secrets.BRAND_SUPPORT_EMAIL }}
+          BRAND_SUPPORT_PHONE: ${{ secrets.BRAND_SUPPORT_PHONE }}
+          BRAND_VERSION_CODE: ${{ secrets.BRAND_VERSION_CODE }}
+          BRAND_VERSION_NAME: ${{ secrets.BRAND_VERSION_NAME }}
+          BRAND_APP_LINK_HOST: ${{ secrets.BRAND_APP_LINK_HOST }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          workspace = Path(os.environ["GITHUB_WORKSPACE"]) / "school-config"
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          out_path = runner_temp / "effective-brand.properties"
+
+          def parse_props(text: str) -> dict[str, str]:
+              result: dict[str, str] = {}
+              for raw_line in text.splitlines():
+                  line = raw_line.strip()
+                  if not line or line.startswith("#") or line.startswith("!"):
+                      continue
+                  if "=" in line:
+                      k, v = line.split("=", 1)
+                  elif ":" in line:
+                      k, v = line.split(":", 1)
+                  else:
+                      continue
+                  key = k.strip()
+                  val = v.strip()
+                  if key:
+                      result[key] = val
+              return result
+
+          props: dict[str, str] = {}
+          sources: list[str] = []
+
+          brand_file_rel = os.environ.get("BRAND_FILE", "").strip()
+          if brand_file_rel:
+              brand_file_path = (workspace / brand_file_rel).resolve()
+              if brand_file_path.exists() and brand_file_path.is_file():
+                  props.update(parse_props(brand_file_path.read_text(encoding="utf-8")))
+                  sources.append(f"file:{brand_file_rel}")
+              else:
+                  sources.append(f"file-absent:{brand_file_rel}")
+
+          raw_bundle = os.environ.get("BRAND_PROPERTIES", "")
+          if raw_bundle.strip():
+              parsed_bundle = parse_props(raw_bundle)
+              props.update(parsed_bundle)
+              sources.append(f"secret:BRAND_PROPERTIES({len(parsed_bundle)} keys)")
+
+          secret_key_map = [
+              ("BRAND_APPLICATION_ID", "brand.applicationId"),
+              ("BRAND_APP_NAME", "brand.appName"),
+              ("BRAND_SHORT_CODE", "brand.shortCode"),
+              ("BRAND_LOCKED_SERVER_URL", "brand.lockedServerUrl"),
+              ("BRAND_PRIMARY_HEX", "brand.defaultPrimaryHex"),
+              ("BRAND_SUPPORT_EMAIL", "brand.supportEmail"),
+              ("BRAND_SUPPORT_PHONE", "brand.supportPhone"),
+              ("BRAND_VERSION_CODE", "brand.versionCode"),
+              ("BRAND_VERSION_NAME", "brand.versionName"),
+              ("BRAND_APP_LINK_HOST", "brand.appLinkHost"),
+          ]
+          overlaid_secrets: list[str] = []
+          for env_name, prop_key in secret_key_map:
+              val = os.environ.get(env_name, "").strip()
+              if val:
+                  props[prop_key] = val
+                  overlaid_secrets.append(env_name)
+          if overlaid_secrets:
+              sources.append("secrets:" + ",".join(overlaid_secrets))
+
+          input_vc = os.environ.get("INPUT_VERSION_CODE", "").strip()
+          if input_vc:
+              props["brand.versionCode"] = input_vc
+              sources.append("input:version_code")
+          input_vn = os.environ.get("INPUT_VERSION_NAME", "").strip()
+          if input_vn:
+              props["brand.versionName"] = input_vn
+              sources.append("input:version_name")
+
+          # Resolve relative brand.resOverlayDir against school-config rather than RUNNER_TEMP.
+          res_overlay = props.get("brand.resOverlayDir", "").strip()
+          if res_overlay and not Path(res_overlay).is_absolute():
+              props["brand.resOverlayDir"] = str((workspace / res_overlay).resolve())
+
+          required = ["brand.applicationId", "brand.appName", "brand.lockedServerUrl"]
+          missing = [k for k in required if not props.get(k, "").strip()]
+          if missing:
+              sys.exit(
+                  "Missing required branding keys after merging brand_file and GitHub Actions Secrets: "
+                  + ", ".join(missing)
+              )
+
+          if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$", props["brand.applicationId"]):
+              sys.exit("Invalid format for brand.applicationId (must be reverse-DNS, e.g. edu.school.koakademy).")
+
+          if not re.match(r"^https?://.+", props["brand.lockedServerUrl"]):
+              sys.exit("Invalid format for brand.lockedServerUrl (must start with http:// or https://).")
+
+          primary_hex = props.get("brand.defaultPrimaryHex", "").strip()
+          if primary_hex and not re.match(r"^#[0-9A-Fa-f]{6}$", primary_hex):
+              sys.exit("Invalid format for brand.defaultPrimaryHex (expected #RRGGBB).")
+
+          vc = props.get("brand.versionCode", "").strip()
+          if vc and (not vc.isdigit() or int(vc) < 1):
+              sys.exit("Invalid format for brand.versionCode (expected positive integer).")
+
+          lines = [f"{k}={props[k]}" for k in sorted(props.keys()) if props[k] != ""]
+          out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          print("Brand config layers applied:", "; ".join(sources) if sources else "none")
+          print("Resolved brand keys (values redacted):", ", ".join(sorted(props.keys())))
+          PY
+          echo "EFFECTIVE_BRAND_FILE=${RUNNER_TEMP}/effective-brand.properties" >> "$GITHUB_ENV"
 
       - name: Decode release keystore (if provided)
         id: keystore
@@ -84,24 +237,28 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RES_OVERLAY_DIR: ${{ inputs.res_overlay_dir }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          BUILD_FORMAT: ${{ inputs.build_format }}
         run: |
           chmod +x ./gradlew
-          ARGS=("-PbrandFile=${GITHUB_WORKSPACE}/school-config/${{ inputs.brand_file }}")
-          if [ -n "${{ inputs.res_overlay_dir }}" ]; then
-            ARGS+=("-PbrandResDir=${GITHUB_WORKSPACE}/school-config/${{ inputs.res_overlay_dir }}")
+          ARGS=("-PbrandFile=${EFFECTIVE_BRAND_FILE}")
+          if [ -n "${RES_OVERLAY_DIR}" ] && [ -d "${GITHUB_WORKSPACE}/school-config/${RES_OVERLAY_DIR}" ]; then
+            ARGS+=("-PbrandResDir=${GITHUB_WORKSPACE}/school-config/${RES_OVERLAY_DIR}")
           fi
-          if [ -n "${{ inputs.version_name }}" ]; then
-            ARGS+=("-PbrandVersionName=${{ inputs.version_name }}")
+          if [ -n "${INPUT_VERSION_NAME}" ]; then
+            ARGS+=("-PbrandVersionName=${INPUT_VERSION_NAME}")
           fi
-          if [ -n "${{ inputs.version_code }}" ]; then
-            ARGS+=("-PbrandVersionCode=${{ inputs.version_code }}")
+          if [ -n "${INPUT_VERSION_CODE}" ]; then
+            ARGS+=("-PbrandVersionCode=${INPUT_VERSION_CODE}")
           fi
 
           TASKS=()
-          if [ "${{ inputs.build_format }}" = "apk" ] || [ "${{ inputs.build_format }}" = "both" ]; then
+          if [ "${BUILD_FORMAT}" = "apk" ] || [ "${BUILD_FORMAT}" = "both" ]; then
             TASKS+=(":androidApp:assembleRelease")
           fi
-          if [ "${{ inputs.build_format }}" = "aab" ] || [ "${{ inputs.build_format }}" = "both" ]; then
+          if [ "${BUILD_FORMAT}" = "aab" ] || [ "${BUILD_FORMAT}" = "both" ]; then
             TASKS+=(":androidApp:bundleRelease")
           fi
 

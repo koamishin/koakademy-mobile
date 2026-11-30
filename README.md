@@ -60,10 +60,12 @@ Schools self-hosting KoAkademy (`C:\Users\MIS\koakademy`) **do not fork mobile c
 ### Option B — Tier 2: Custom White-Label App (Zero-Fork Overlay CI)
 Institutions that want their **own Google Play package ID, permanent app drawer label, custom icon artwork, and locked server URL** never fork `:sharedLogic` or `:sharedUI`:
 
-1. Create your school's config repo by forking or clicking **Use this template** on **[koamishin/koakademy-mobile-whitelabel](https://github.com/koamishin/koakademy-mobile-whitelabel)** (matching [`docs/white-label-template/`](./docs/white-label-template/)):
-   - `school-brand.properties` (`brand.applicationId`, `brand.appName`, `brand.shortCode`, `brand.lockedServerUrl`, `brand.defaultPrimaryHex`, optional `brand.resOverlayDir=res-overlay`)
-   - `.github/workflows/release.yml` calling [`koamishin/koakademy-mobile/.github/workflows/build-branded.yml@main`](./.github/workflows/build-branded.yml)
-2. Add your Android keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and set `MOBILE_WHITE_LABEL_PACKAGE` / `MOBILE_WHITE_LABEL_SHA256` in your KoAkademy `.env` for Passkeys.
+1. Create your school's config repo by forking or clicking **Use this template** on **[koamishin/koakademy-mobile-whitelabel](https://github.com/koamishin/koakademy-mobile-whitelabel)** (matching [`docs/white-label-template/`](./docs/white-label-template/)).
+2. Configure your institution via **GitHub Actions Secrets** (so you do not need to hardcode school metadata in a public fork; CI layers `school-brand.properties` -> `BRAND_PROPERTIES` -> individual `BRAND_*` secrets -> manual workflow inputs):
+   - Individual secrets: `BRAND_APPLICATION_ID`, `BRAND_APP_NAME`, `BRAND_SHORT_CODE`, `BRAND_LOCKED_SERVER_URL`, `BRAND_PRIMARY_HEX`, optional `BRAND_SUPPORT_EMAIL`, `BRAND_SUPPORT_PHONE`, `BRAND_VERSION_CODE`, `BRAND_VERSION_NAME`, `BRAND_APP_LINK_HOST` — **or** one multiline `BRAND_PROPERTIES` secret in `.properties` format.
+   - Android signing keystore secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+   - Set `MOBILE_WHITE_LABEL_PACKAGE` / `MOBILE_WHITE_LABEL_SHA256` in your KoAkademy `.env` for Passkeys.
+   - Optionally place custom app icons/colors in `res-overlay/` and keep defaults or overrides in `school-brand.properties`.
 3. Build locally at any time with:
    ```powershell
    ./gradlew :androidApp:assembleRelease -PbrandFile=path/to/school-brand.properties
