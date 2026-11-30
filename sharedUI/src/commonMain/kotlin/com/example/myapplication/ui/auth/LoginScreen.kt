@@ -44,6 +44,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.example.myapplication.auth.AuthMethods
+import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
+import com.example.myapplication.auth.advertisedAuthMethods
+import com.example.myapplication.ui.exchangeSocialAuthCode
+import com.example.myapplication.ui.fetchAuthMethods
+import com.example.myapplication.ui.verifyMagicLink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +103,10 @@ fun LoginScreen(
     canChangeServer: Boolean = true,
     onChangeServer: () -> Unit = {},
     onLiveSignIn: (KoLoginResult.Success) -> Unit = { onSignIn(it.account.id) },
+    pendingMagicLink: MagicLinkTarget? = null,
+    onConsumeMagicLink: () -> Unit = {},
+    pendingSocialCallback: SocialCallbackTarget? = null,
+    onConsumeSocialCallback: () -> Unit = {},
 ) {
     var account by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -104,11 +116,85 @@ fun LoginScreen(
     var authError by remember { mutableStateOf<String?>(null) }
     var isAuthenticating by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showEmailSheet by remember { mutableStateOf(false) }
+    var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
     val passwordFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val useLiveAuth = !institution.isDemo && institution.serverUrl.isNotBlank()
+    var authMethods by remember(institution.serverUrl, institution.capabilities) {
+        mutableStateOf(institution.advertisedAuthMethods())
+    }
+
+    LaunchedEffect(institution.serverUrl, useLiveAuth) {
+        if (!useLiveAuth) return@LaunchedEffect
+        fetchAuthMethods(institution.serverUrl)?.let { fetched ->
+            val advertised = institution.advertisedAuthMethods()
+            authMethods = AuthMethods(
+                passwordReset = fetched.passwordReset || advertised.passwordReset,
+                magicLink = fetched.magicLink || advertised.magicLink,
+                emailOtp = fetched.emailOtp || advertised.emailOtp,
+                passkeys = fetched.passkeys || advertised.passkeys,
+                googleClientId = fetched.googleClientId,
+                socialProviders = fetched.socialProviders,
+            )
+        }
+    }
+
+    fun handleLoginResult(result: KoLoginResult) {
+        when (result) {
+            is KoLoginResult.Success -> {
+                pendingTwoFactor = null
+                onLiveSignIn(result)
+            }
+
+            is KoLoginResult.TwoFactorRequired -> {
+                authError = null
+                pendingTwoFactor = result
+            }
+
+            is KoLoginResult.Failure -> authError = result.message
+        }
+    }
+
+    LaunchedEffect(pendingMagicLink) {
+        val target = pendingMagicLink ?: return@LaunchedEffect
+        onConsumeMagicLink()
+        val linkServer = target.serverUrl
+        when {
+            !useLiveAuth -> authError = "Connect to your campus server before opening a sign-in link."
+            linkServer != null && !linkServer.equals(institution.serverUrl.trimEnd('/'), ignoreCase = true) ->
+                authError = "That sign-in link is for $linkServer. Switch to that campus first."
+
+            else -> {
+                isAuthenticating = true
+                authError = null
+                val result = verifyMagicLink(institution.serverUrl, target.token)
+                isAuthenticating = false
+                handleLoginResult(result)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingSocialCallback) {
+        val target = pendingSocialCallback ?: return@LaunchedEffect
+        onConsumeSocialCallback()
+        val linkServer = target.serverUrl
+        when {
+            !useLiveAuth -> authError = "Connect to your campus server before finishing social sign-in."
+            linkServer != null && !linkServer.equals(institution.serverUrl.trimEnd('/'), ignoreCase = true) ->
+                authError = "That sign-in callback is for $linkServer. Switch to that campus first."
+
+            else -> {
+                isAuthenticating = true
+                authError = null
+                val result = exchangeSocialAuthCode(institution.serverUrl, target.code)
+                isAuthenticating = false
+                handleLoginResult(result)
+            }
+        }
+    }
 
     fun submit() {
         val accountProblem = validateAccount(account)
@@ -130,10 +216,7 @@ fun LoginScreen(
                         password = password,
                     )
                     isAuthenticating = false
-                    when (result) {
-                        is KoLoginResult.Success -> onLiveSignIn(result)
-                        is KoLoginResult.Failure -> authError = result.message
-                    }
+                    handleLoginResult(result)
                 }
             }
         }
@@ -268,16 +351,8 @@ fun LoginScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (institution.supports(KoCapabilities.AUTH_PASSKEYS)) {
-                                    StatusPill(text = "Passkeys", tone = StatusTone.Primary)
-                                }
-                                if (institution.supports(KoCapabilities.AUTH_EMAIL_OTP)) {
-                                    StatusPill(text = "Email OTP", tone = StatusTone.Neutral)
-                                }
-                            }
                             TextButton(onClick = { showResetDialog = true }) {
                                 Text("Forgot password?")
                             }
@@ -321,6 +396,19 @@ fun LoginScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+
+                        if (useLiveAuth) {
+                            AlternativeSignInSection(
+                                methods = authMethods,
+                                serverUrl = institution.serverUrl,
+                                accountInput = account,
+                                busy = isAuthenticating,
+                                onBusyChange = { isAuthenticating = it },
+                                onLoginResult = ::handleLoginResult,
+                                onError = { authError = it.ifBlank { null } },
+                                onOpenEmailSheet = { showEmailSheet = true },
+                            )
                         }
                     }
                 }
@@ -391,63 +479,41 @@ fun LoginScreen(
 
     if (showResetDialog) {
         val platformActions = rememberPlatformActions()
-        ModalBottomSheet(
-            onDismissRequest = { showResetDialog = false },
-            containerColor = colors.surfaceContainerLow,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon = Icons.Outlined.Lock, size = 46.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "Reset your password",
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.surfaceContainer,
-                ) {
-                    Text(
-                        text = "Resets are handled by your registrar or IT office. Bring a valid school ID, or email the IT helpdesk directly below.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = {
-                            platformActions.openEmail(
-                                email = institution.supportEmail,
-                                subject = "${institution.name} Password Reset Request",
-                            )
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Email IT", maxLines = 1)
-                    }
-                    Button(
-                        onClick = { showResetDialog = false },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Text("Got it")
-                    }
-                }
-            }
-        }
+        ForgotPasswordSheet(
+            serverUrl = if (useLiveAuth) institution.serverUrl else null,
+            initialEmail = account,
+            institutionName = institution.name,
+            supportEmail = institution.supportEmail,
+            onEmailSupport = {
+                platformActions.openEmail(
+                    email = institution.supportEmail,
+                    subject = "${institution.name} Password Reset Request",
+                )
+            },
+            onDismiss = { showResetDialog = false },
+        )
+    }
+
+    if (showEmailSheet) {
+        EmailSignInSheet(
+            methods = authMethods,
+            serverUrl = institution.serverUrl,
+            initialEmail = account,
+            onLoginResult = ::handleLoginResult,
+            onDismiss = { showEmailSheet = false },
+        )
+    }
+
+    pendingTwoFactor?.let { challenge ->
+        TwoFactorChallengeSheet(
+            challenge = challenge,
+            serverUrl = institution.serverUrl,
+            onSuccess = { success ->
+                pendingTwoFactor = null
+                onLiveSignIn(success)
+            },
+            onDismiss = { pendingTwoFactor = null },
+        )
     }
 }
 

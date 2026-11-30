@@ -43,6 +43,8 @@ import com.example.myapplication.ui.parseCachedFacultyPortal
 import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.serializeAccountCache
+import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.ui.auth.LoginScreen
 import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
@@ -121,6 +123,10 @@ fun App(
     brand: WhiteLabelBrand = WhiteLabelBrand(),
     pendingConnectUrl: String? = null,
     onConsumeConnectUrl: () -> Unit = {},
+    pendingMagicLink: MagicLinkTarget? = null,
+    onConsumeMagicLink: () -> Unit = {},
+    pendingSocialCallback: SocialCallbackTarget? = null,
+    onConsumeSocialCallback: () -> Unit = {},
     onDarkThemeChange: (Boolean) -> Unit = {},
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
@@ -313,6 +319,14 @@ fun App(
             session.signOut()
         }
 
+        // A magic link or social callback opened while already signed in is stale; drop it.
+        LaunchedEffect(pendingMagicLink, pendingSocialCallback, session.destination) {
+            if (session.destination is Destination.Home) {
+                if (pendingMagicLink != null) onConsumeMagicLink()
+                if (pendingSocialCallback != null) onConsumeSocialCallback()
+            }
+        }
+
         AnimatedContent(
             targetState = session.destination,
             transitionSpec = {
@@ -339,6 +353,10 @@ fun App(
                     institution = institution,
                     canChangeServer = !brand.isLocked,
                     onChangeServer = { showServerConnect = true },
+                    pendingMagicLink = pendingMagicLink,
+                    onConsumeMagicLink = onConsumeMagicLink,
+                    pendingSocialCallback = pendingSocialCallback,
+                    onConsumeSocialCallback = onConsumeSocialCallback,
                     onSignIn = { accountId ->
                         preferences.authToken = null
                         preferences.cachedAccountJson = null

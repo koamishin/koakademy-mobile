@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Notifications
@@ -90,6 +91,9 @@ import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.avatarLabel
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.server.KoCapabilities
+import com.example.myapplication.ui.auth.ChangePasswordSheet
+import com.example.myapplication.ui.auth.PasskeyManagementSheet
 import com.example.myapplication.ui.DeviceAuthCapability
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformActions
@@ -143,8 +147,13 @@ fun ProfileScreen(
     var reminderStatus by remember { mutableStateOf<String?>(null) }
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var showPushSheet by rememberSaveable { mutableStateOf(false) }
+    var showPasskeySheet by rememberSaveable { mutableStateOf(false) }
+    var showChangePasswordSheet by rememberSaveable { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    val liveToken = preferences.authToken?.takeIf {
+        !institution.isDemo && institution.serverUrl.isNotBlank() && it.isNotBlank()
+    }
 
     val isFaculty = account.role == PortalRole.Faculty
     fun syncAllNotifications(requestPermission: Boolean = true) {
@@ -416,12 +425,31 @@ fun ProfileScreen(
                         },
                     )
                 }
+                if (liveToken != null && institution.supports(KoCapabilities.AUTH_PASSKEYS)) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SettingsRow(
+                        icon = Icons.Outlined.Key,
+                        title = "Passkeys",
+                        subtitle = "Add or manage passkeys for passwordless sign-in",
+                        onClick = { showPasskeySheet = true },
+                    )
+                }
                 HorizontalDivider(color = colors.outlineVariant)
                 SettingsRow(
                     icon = Icons.Outlined.Lock,
                     title = "Password",
-                    subtitle = "Resets come from your registrar or IT office",
-                    onClick = { dialog = ProfileDialog.Password },
+                    subtitle = if (liveToken != null) {
+                        "Update your account password"
+                    } else {
+                        "Resets come from your registrar or IT office"
+                    },
+                    onClick = {
+                        if (liveToken != null) {
+                            showChangePasswordSheet = true
+                        } else {
+                            dialog = ProfileDialog.Password
+                        }
+                    },
                 )
                 HorizontalDivider(color = colors.outlineVariant)
                 SettingsRow(
@@ -515,6 +543,23 @@ fun ProfileScreen(
             institution = institution,
             platformActions = platformActions,
             onDismiss = { showPushSheet = false },
+        )
+    }
+
+    if (showPasskeySheet && liveToken != null) {
+        PasskeyManagementSheet(
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            institutionName = institution.name,
+            onDismiss = { showPasskeySheet = false },
+        )
+    }
+
+    if (showChangePasswordSheet && liveToken != null) {
+        ChangePasswordSheet(
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onDismiss = { showChangePasswordSheet = false },
         )
     }
 

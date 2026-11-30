@@ -11,6 +11,14 @@ sealed interface KoLoginResult {
         val accountJson: String,
     ) : KoLoginResult
 
+    /** Returned on HTTP 202 when the account has 2FA (TOTP authenticator and/or email OTP) enabled. */
+    data class TwoFactorRequired(
+        val challengeId: String,
+        val methods: List<String>,
+        val expiresAt: String? = null,
+        val message: String = "Additional authentication is required.",
+    ) : KoLoginResult
+
     data class Failure(val message: String) : KoLoginResult
 }
 

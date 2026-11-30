@@ -21,7 +21,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class ApiHttpResponse(
+internal data class ApiHttpResponse(
     val code: Int,
     val body: String = "",
     val error: String? = null,
@@ -64,48 +64,7 @@ actual suspend fun loginToKoAkademy(
         jsonBody = payload,
     )
 
-    if (res.code == 202) {
-        return@withContext KoLoginResult.Failure(
-            "Two-factor verification is enabled on this account and is not yet supported in this screen.",
-        )
-    }
-
-    if (res.code !in 200..299 || res.body.isBlank()) {
-        val message = extractApiErrorMessage(res.body)
-            ?: res.error
-            ?: if (res.code > 0) "Sign-in failed (HTTP ${res.code})" else "Unable to connect to $cleanBase"
-        return@withContext KoLoginResult.Failure(message)
-    }
-
-    val root = parseKoJson(res.body) as? KoJson.Obj
-        ?: return@withContext KoLoginResult.Failure("Unexpected response from $cleanBase")
-    val data = root.obj("data") ?: root
-    val token = data.str("token")?.trim().orEmpty()
-    if (token.isEmpty()) {
-        return@withContext KoLoginResult.Failure("Server did not issue an access token.")
-    }
-
-    val userObj = data.obj("user")
-    val roleStr = userObj?.str("role")?.trim()?.lowercase().orEmpty()
-    val role = if (roleStr in FACULTY_ROLES) PortalRole.Faculty else PortalRole.Student
-    val fullName = userObj?.str("name")?.trim()?.ifEmpty { email.trim() } ?: email.trim()
-    val userEmail = userObj?.str("email")?.trim()?.ifEmpty { email.trim() } ?: email.trim()
-    val department = userObj?.str("department")?.trim().orEmpty()
-    val account = PortalAccount(
-        id = userEmail,
-        name = fullName,
-        role = role,
-        affiliation = when (role) {
-            PortalRole.Student -> department.ifEmpty { "Student · Connected campus" }
-            PortalRole.Faculty -> department.ifEmpty { "Faculty · Connected campus" }
-        },
-    )
-
-    KoLoginResult.Success(
-        token = token,
-        account = account,
-        accountJson = serializeAccountCache(account),
-    )
+    toLoginResult(res = res, cleanBase = cleanBase, fallbackEmail = email.trim())
 }
 
 actual suspend fun fetchStudentPortalFromServer(
@@ -514,13 +473,13 @@ private fun optNumericString(obj: KoJson.Obj, key: String): String? {
     return String.format(Locale.US, "%.2f", numeric)
 }
 
-private fun extractApiErrorMessage(body: String): String? {
+internal fun extractApiErrorMessage(body: String): String? {
     if (body.isBlank()) return null
     val obj = parseKoJson(body) as? KoJson.Obj ?: return null
     return obj.str("message")?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-private fun executeApiRequest(
+internal fun executeApiRequest(
     endpoint: String,
     method: String,
     bearerToken: String? = null,
