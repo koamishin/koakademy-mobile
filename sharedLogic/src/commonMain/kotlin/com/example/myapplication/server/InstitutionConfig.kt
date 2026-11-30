@@ -23,6 +23,7 @@ object KoCapabilities {
     const val MODULE_LIBRARY = "module.library"
     const val MODULE_CLEARANCE = "module.clearance"
     const val MODULE_ENROLLMENT = "module.enrollment"
+    const val ADMIN_PORTAL = "admin.portal"
 }
 
 val DEFAULT_CAPABILITIES: Set<String> = setOf(

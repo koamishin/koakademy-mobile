@@ -87,7 +87,11 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
 
     val userObj = data.obj("user")
     val roleStr = userObj?.str("role")?.trim()?.lowercase().orEmpty()
-    val role = if (roleStr in FACULTY_ROLE_NAMES) PortalRole.Faculty else PortalRole.Student
+    val role = when {
+        roleStr in ADMIN_ROLES -> PortalRole.Admin
+        roleStr in FACULTY_ROLE_NAMES -> PortalRole.Faculty
+        else -> PortalRole.Student
+    }
     val userEmail = userObj?.str("email")?.trim()?.ifEmpty { null } ?: fallbackEmail
     val fullName = userObj?.str("name")?.trim()?.ifEmpty { null } ?: userEmail
     val department = userObj?.str("department")?.trim().orEmpty()
@@ -98,6 +102,10 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
         affiliation = when (role) {
             PortalRole.Student -> department.ifEmpty { "Student · Connected campus" }
             PortalRole.Faculty -> department.ifEmpty { "Faculty · Connected campus" }
+            PortalRole.Admin -> department.ifEmpty {
+                roleStr.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Campus Admin" } +
+                    " · Connected campus"
+            }
         },
     )
     return KoLoginResult.Success(

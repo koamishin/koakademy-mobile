@@ -1,0 +1,1677 @@
+package com.example.myapplication.ui.admin
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.FlashlightOff
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminApprovalItem
+import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminChartPoint
+import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminTicketPriority
+import com.example.myapplication.portal.AdminTicketReply
+import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.FieldIncidentReport
+import com.example.myapplication.portal.GateScanRecord
+import com.example.myapplication.portal.GateScanStatus
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.buildApprovalAuditCsv
+import com.example.myapplication.portal.buildGateScanLogCsv
+import com.example.myapplication.portal.greetingName
+import com.example.myapplication.portal.parseCampusQrScan
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.PdfDocumentSpec
+import com.example.myapplication.ui.PdfTableRow
+import com.example.myapplication.ui.portal.PortalPage
+import com.example.myapplication.ui.portal.PortalSessionState
+import com.example.myapplication.ui.portal.PortalTab
+import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.replyAdminTicket
+import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.NotchShape
+import com.example.myapplication.ui.theme.SoftStarburstShape
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.TicketCutoutShape
+import com.example.myapplication.ui.theme.TimelineCardShape
+import com.example.myapplication.ui.theme.heroBorder
+import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.onHero
+import com.example.myapplication.ui.theme.pressScale
+import com.example.myapplication.ui.updateAdminTicketStatus
+import com.example.myapplication.ui.verifyStudentOnServer
+import kotlinx.coroutines.launch
+
+/**
+ * TAB 1 — PULSE: "Is campus okay right now, and what do I want to do?"
+ * Zero forms, zero sub-tabs. One calm status hero + 2x2 big thumb action deck + clean sparkline.
+ * Deep server details, user lookup, and voice broadcast open in focused bottom sheets on tap.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminOverviewScreen(
+    account: PortalAccount,
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+    onOpenTab: (PortalTab) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val heroFg = colors.onHero()
+
+    val approvals = portalState.applyAdminApprovals(data.approvals)
+    val tickets = portalState.applyAdminTicketOverrides(data.tickets)
+    val pendingApprovals = approvals.count { it.status == AdminApprovalStatus.Pending }
+    val openTickets = tickets.count { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }
+    val inboxTotal = pendingApprovals + openTickets
+    val urgentCount = approvals.count { it.status == AdminApprovalStatus.Pending && it.urgent } +
+        tickets.count {
+            (it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress) &&
+                (it.priority == AdminTicketPriority.Urgent || it.priority == AdminTicketPriority.High)
+        }
+    val allBroadcasts = portalState.adminBroadcasts + data.recentBroadcasts
+
+    var showServerSheet by remember { mutableStateOf(false) }
+    var showUsersSheet by remember { mutableStateOf(false) }
+    var showBroadcastSheet by remember { mutableStateOf(false) }
+    var broadcastTitle by remember { mutableStateOf("") }
+    var broadcastBody by remember { mutableStateOf("") }
+    var broadcastAudience by remember { mutableStateOf("All Students & Faculty") }
+    var broadcastUrgent by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    PortalPage(innerPadding = innerPadding) {
+        // 1. Calm 3-Second Status Hero
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(36.dp))
+                .clickable { showServerSheet = true },
+            shape = RoundedCornerShape(36.dp),
+            color = Color.Transparent,
+            border = colors.heroBorder(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.heroGradient()),
+            ) {
+                HeroOrbits(modifier = Modifier.matchParentSize(), color = heroFg)
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = heroFg.copy(alpha = 0.16f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (data.serverMetrics.failedJobs > 0) Color(0xFFFBBF24) else Color(0xFF4ADE80)),
+                                )
+                                Text(
+                                    text = if (data.serverMetrics.failedJobs > 0) {
+                                        "${data.serverMetrics.failedJobs} server alerts"
+                                    } else {
+                                        "Campus is running smoothly"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = heroFg,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = "View server details",
+                            tint = heroFg.copy(alpha = 0.8f),
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Hi, ${account.greetingName() ?: "Admin"}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = heroFg.copy(alpha = 0.88f),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "${data.serverMetrics.onlineTotal}",
+                                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                                color = heroFg,
+                            )
+                            Text(
+                                text = "people online now",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = heroFg.copy(alpha = 0.86f),
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
+                    }
+
+                    // 3 clean, scannable numbers — zero jargon
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = heroFg.copy(alpha = 0.13f),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            HeroSimpleStat("${data.activeStudents}", "Students", heroFg)
+                            HeroSimpleStat("${data.collectionRatePercent}%", "Tuition", heroFg)
+                            HeroSimpleStat("$inboxTotal", "In Inbox", heroFg)
+                        }
+                    }
+                }
+            }
+        }
+
+        statusBanner?.let { note ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.primaryContainer,
+            ) {
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        // 2. "What do you want to do?" — Big 2x2 Thumb-Friendly Action Deck
+        Text(
+            text = "QUICK ACTIONS",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+            color = colors.primary,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SimpleActionTile(
+                title = "Review Inbox",
+                subtitle = if (urgentCount > 0) "$inboxTotal items · $urgentCount urgent" else "$inboxTotal waiting",
+                icon = Icons.Outlined.FactCheck,
+                highlighted = inboxTotal > 0,
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenTab(PortalTab.AdminApprovals) },
+            )
+            SimpleActionTile(
+                title = "Scan ID",
+                subtitle = "Gate QR & flashlight",
+                icon = Icons.Outlined.QrCodeScanner,
+                modifier = Modifier.weight(1f),
+                onClick = { onOpenTab(PortalTab.AdminOps) },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SimpleActionTile(
+                title = "Send Alert",
+                subtitle = "Voice or text broadcast",
+                icon = Icons.Outlined.Campaign,
+                modifier = Modifier.weight(1f),
+                onClick = { showBroadcastSheet = true },
+            )
+            SimpleActionTile(
+                title = "Find a User",
+                subtitle = "${data.serverMetrics.onlineTotal} online · Manage",
+                icon = Icons.Outlined.People,
+                modifier = Modifier.weight(1f),
+                onClick = { showUsersSheet = true },
+            )
+        }
+
+        // 3. Calm Weekly Activity Sparkline (tap for full Server & Charts sheet)
+        if (data.activitySeries.isNotEmpty()) {
+            SimpleSparklineCard(
+                series = data.activitySeries,
+                onClick = { showServerSheet = true },
+            )
+        }
+
+        // 4. Single Latest Campus Broadcast (no feed clutter)
+        allBroadcasts.firstOrNull()?.let { latest ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = TimelineCardShape,
+                color = colors.surfaceContainerLow,
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "LATEST ALERT",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                            color = colors.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = latest.sentAt,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = latest.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = latest.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 1: Full Server Stats & 7-Day Interactive Bar Chart
+    if (showServerSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showServerSheet = false },
+            containerColor = colors.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Server & Campus Activity",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminActivityBarChartCard(series = data.activitySeries)
+                AdminServerTelemetryCard(
+                    metrics = data.serverMetrics,
+                    suspendedUsers = data.suspendedUsers,
+                )
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 2: Instant People Search & User Management
+    if (showUsersSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showUsersSheet = false },
+            containerColor = colors.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "People & Accounts",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminUsersSection(
+                    users = data.managedUsers,
+                    institution = institution,
+                    authToken = authToken,
+                    portalState = portalState,
+                )
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 3: 1-Tap Voice Broadcast
+    if (showBroadcastSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBroadcastSheet = false },
+            containerColor = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Send Campus Alert", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(44.dp)) {
+                        IconButton(
+                            onClick = {
+                                platformActions.captureVoiceInput(
+                                    prompt = "Speak your campus alert",
+                                    onResult = { spoken ->
+                                        broadcastBody = if (broadcastBody.isBlank()) spoken else "$broadcastBody $spoken"
+                                        if (broadcastTitle.isBlank()) broadcastTitle = spoken.split(' ').take(5).joinToString(" ")
+                                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                                    },
+                                    onError = { msg -> statusBanner = msg },
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Mic, contentDescription = "Dictate alert", tint = colors.onPrimaryContainer)
+                        }
+                    }
+                }
+                val audiences = listOf("All Students & Faculty", "Students Only", "Faculty Only")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(audiences) { aud ->
+                        FilterChip(
+                            selected = broadcastAudience == aud,
+                            onClick = { broadcastAudience = aud },
+                            label = { Text(aud) },
+                            shape = RoundedCornerShape(if (broadcastAudience == aud) 999.dp else 14.dp),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = broadcastTitle,
+                    onValueChange = { broadcastTitle = it },
+                    label = { Text("Headline") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = broadcastBody,
+                    onValueChange = { broadcastBody = it },
+                    label = { Text("Message (or tap Mic to speak)") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Mark as urgent", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = broadcastUrgent, onCheckedChange = { broadcastUrgent = it })
+                }
+                Button(
+                    onClick = {
+                        val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
+                        val body = broadcastBody.trim()
+                        if (body.isEmpty()) return@Button
+                        portalState.addAdminBroadcast(
+                            AdminBroadcastItem(
+                                id = "BC-${910 + portalState.adminBroadcasts.size}",
+                                title = title,
+                                message = body,
+                                audience = broadcastAudience,
+                                urgent = broadcastUrgent,
+                                sentAt = "Just now",
+                            ),
+                        )
+                        platformActions.sendSampleReminder(
+                            title = "${if (broadcastUrgent) "[URGENT] " else ""}$title",
+                            body = "$broadcastAudience: $body",
+                            channelId = "ko_announcements",
+                            onStatus = { statusBanner = it },
+                        )
+                        platformActions.performHapticFeedback(HapticPattern.Success)
+                        broadcastTitle = ""
+                        broadcastBody = ""
+                        broadcastUrgent = false
+                        showBroadcastSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send Alert Now")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSimpleStat(value: String, label: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color.copy(alpha = 0.8f),
+        )
+    }
+}
+
+@Composable
+private fun SimpleActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, 0.96f)
+    Surface(
+        modifier = modifier
+            .height(126.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(28.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = RoundedCornerShape(28.dp),
+        color = if (highlighted) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = if (highlighted) colors.onPrimaryContainer else colors.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Surface(
+                shape = SquircleShape,
+                color = if (highlighted) colors.primary.copy(alpha = 0.16f) else colors.surfaceContainerHigh,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (highlighted) colors.onPrimaryContainer else colors.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (highlighted) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleSparklineCard(
+    series: List<AdminChartPoint>,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val peak = series.maxByOrNull { it.value } ?: series.first()
+    val maxVal = (series.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(28.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "THIS WEEK'S ACTIVITY",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${peak.value} peak active on ${peak.label}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = "Details →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            val lineColor = colors.primary
+            val fillTop = colors.primary.copy(alpha = 0.22f)
+            val fillBottom = colors.primary.copy(alpha = 0.0f)
+
+            Canvas(modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                if (series.size < 2) return@Canvas
+                val stepX = size.width / (series.size - 1)
+                val linePath = Path()
+                val fillPath = Path()
+                series.forEachIndexed { idx, p ->
+                    val x = idx * stepX
+                    val y = size.height - (p.value.toFloat() / maxVal.toFloat()).coerceIn(0.08f, 1f) * (size.height - 10.dp.toPx()) - 4.dp.toPx()
+                    if (idx == 0) {
+                        linePath.moveTo(x, y)
+                        fillPath.moveTo(x, size.height)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        linePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                    if (idx == series.lastIndex) {
+                        fillPath.lineTo(x, size.height)
+                        fillPath.close()
+                    }
+                }
+                drawPath(fillPath, Brush.verticalGradient(listOf(fillTop, fillBottom)))
+                drawPath(linePath, color = lineColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+    }
+}
+
+private sealed interface UnifiedInboxItem {
+    val key: String
+    val urgent: Boolean
+    val tag: String
+    val title: String
+    val who: String
+    val summary: String
+    val time: String
+
+    data class Approval(val item: AdminApprovalItem) : UnifiedInboxItem {
+        override val key: String = "A:${item.id}"
+        override val urgent: Boolean = item.urgent
+        override val tag: String = item.category.label.uppercase()
+        override val title: String = item.title
+        override val who: String = "${item.studentName} · ${item.studentId}"
+        override val summary: String = item.detail
+        override val time: String = item.submittedAt
+    }
+
+    data class Ticket(val item: AdminHelpTicket) : UnifiedInboxItem {
+        override val key: String = "T:${item.id}"
+        override val urgent: Boolean = item.priority == AdminTicketPriority.Urgent || item.priority == AdminTicketPriority.High
+        override val tag: String = "TICKET #${item.id}"
+        override val title: String = item.subject
+        override val who: String = item.reporterName
+        override val summary: String = item.message
+        override val time: String = item.createdAt
+    }
+}
+
+/**
+ * TAB 2 — UNIFIED DECISION INBOX:
+ * Zero sub-tabs, zero filter walls! Merges Approvals and Help Tickets into ONE calm,
+ * priority-sorted queue. Shows ONE featured "Up Next" focus card with 2 unmistakable buttons,
+ * plus a compact "Coming Up" list below.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminApprovalsScreen(
+    account: PortalAccount,
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    val approvals = portalState.applyAdminApprovals(data.approvals)
+    val tickets = portalState.applyAdminTicketOverrides(data.tickets)
+
+    val pendingItems: List<UnifiedInboxItem> = (
+        approvals.filter { it.status == AdminApprovalStatus.Pending }.map { UnifiedInboxItem.Approval(it) } +
+            tickets.filter { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }.map { UnifiedInboxItem.Ticket(it) }
+        ).sortedByDescending { it.urgent }
+
+    val totalItems = (approvals.size + tickets.size).coerceAtLeast(1)
+    val handledCount = (totalItems - pendingItems.size).coerceAtLeast(0)
+
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    var requireBiometric by remember { mutableStateOf(true) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    var returnTarget by remember { mutableStateOf<AdminApprovalItem?>(null) }
+    var returnNote by remember { mutableStateOf("") }
+    var replyTargetId by remember { mutableStateOf<String?>(null) }
+    var replyDraft by remember { mutableStateOf("") }
+
+    val activeItem = pendingItems.firstOrNull { it.key == focusedKey } ?: pendingItems.firstOrNull()
+    val remainingItems = pendingItems.filter { it.key != activeItem?.key }
+
+    PortalPage(innerPadding = innerPadding) {
+        // 1. Calm Progress Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (pendingItems.isEmpty()) "All caught up!" else "${pendingItems.size} to handle",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "$handledCount of $totalItems completed today",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (requireBiometric) colors.primaryContainer else colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { requireBiometric = !requireBiometric },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Fingerprint,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (requireBiometric) "Bio ON" else "Bio OFF",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        LinearProgressIndicator(
+            progress = { (handledCount.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+            trackColor = colors.surfaceContainerHighest,
+        )
+
+        feedback?.let { msg ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.primaryContainer,
+            ) {
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        // 2. Featured "UP NEXT" Focus Card (or Celebratory Empty State)
+        if (activeItem == null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(32.dp),
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = SoftStarburstShape(lobes = 10),
+                        color = colors.primary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(32.dp))
+                        }
+                    }
+                    Text("Inbox Zero!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Every approval and campus support ticket has been handled.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth().animateContentSize(),
+                shape = NotchShape,
+                color = colors.surfaceContainerLow,
+                border = if (activeItem.urgent) BorderStroke(1.5.dp, colors.error.copy(alpha = 0.4f)) else null,
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (activeItem.urgent) colors.errorContainer else colors.primaryContainer,
+                        ) {
+                            Text(
+                                text = "${if (activeItem.urgent) "URGENT · " else "UP NEXT · "}${activeItem.tag}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (activeItem.urgent) colors.onErrorContainer else colors.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                        Text(
+                            text = activeItem.time,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Text(
+                        text = activeItem.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = activeItem.who,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.primary,
+                    )
+                    if (activeItem.summary.isNotBlank()) {
+                        Text(
+                            text = activeItem.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    when (activeItem) {
+                        is UnifiedInboxItem.Approval -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        val item = activeItem.item
+                                        if (requireBiometric) {
+                                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                                title = "Approve ${item.id}",
+                                                subtitle = "${item.title} · ${item.studentName}",
+                                                onSuccess = {
+                                                    portalState.updateAdminApproval(item.id, AdminApprovalStatus.Approved, true, null)
+                                                    platformActions.performHapticFeedback(HapticPattern.Success)
+                                                    feedback = "Approved ${item.studentName}'s request."
+                                                    focusedKey = null
+                                                },
+                                                onError = { err -> feedback = err },
+                                            )
+                                        } else {
+                                            portalState.updateAdminApproval(item.id, AdminApprovalStatus.Approved, false, null)
+                                            platformActions.performHapticFeedback(HapticPattern.Success)
+                                            feedback = "Approved ${item.studentName}'s request."
+                                            focusedKey = null
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1.3f).height(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (requireBiometric) Icons.Outlined.Fingerprint else Icons.Outlined.CheckCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Approve")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        returnTarget = activeItem.item
+                                        returnNote = ""
+                                    },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Text("Return")
+                                }
+                            }
+                        }
+                        is UnifiedInboxItem.Ticket -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        replyTargetId = activeItem.item.id
+                                        replyDraft = ""
+                                    },
+                                    modifier = Modifier.weight(1.3f).height(48.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Quick Reply")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        val t = activeItem.item
+                                        portalState.setAdminTicketStatus(t.id, AdminTicketStatus.Resolved)
+                                        platformActions.performHapticFeedback(HapticPattern.Success)
+                                        focusedKey = null
+                                        if (isLive) {
+                                            scope.launch {
+                                                updateAdminTicketStatus(institution.serverUrl, authToken.orEmpty(), t.id, AdminTicketStatus.Resolved.apiValue)
+                                                    .onSuccess { feedback = "Ticket #${t.id} resolved." }
+                                                    .onFailure { feedback = "Resolved locally." }
+                                            }
+                                        } else {
+                                            feedback = "Ticket #${t.id} resolved."
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                ) {
+                                    Text("Resolve")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Compact "Coming Up" List — tap any item to pull it into focus
+        if (remainingItems.isNotEmpty()) {
+            Text(
+                text = "COMING UP (${remainingItems.size})",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                color = colors.primary,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surfaceContainerLow,
+            ) {
+                Column {
+                    remainingItems.forEachIndexed { idx, entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { focusedKey = entry.key }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (entry.urgent) colors.error else colors.primary.copy(alpha = 0.45f)),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${entry.who} · ${entry.tag}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = entry.time,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (idx < remainingItems.lastIndex) {
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = {
+                platformActions.exportCsv(
+                    fileName = "koakademy-approval-audit.csv",
+                    csvContent = buildApprovalAuditCsv(approvals),
+                    shareTitle = "${institution.name} Admin Audit Log",
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Export Today's Audit CSV")
+        }
+    }
+
+    // Bottom Sheet — Return Approval with Optional Voice Note
+    returnTarget?.let { item ->
+        ModalBottomSheet(
+            onDismissRequest = { returnTarget = null },
+            containerColor = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Return ${item.studentName}'s request", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = returnNote,
+                        onValueChange = { returnNote = it },
+                        label = { Text("Reason (or tap Mic)") },
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
+                        IconButton(
+                            onClick = {
+                                platformActions.captureVoiceInput(
+                                    prompt = "Speak return reason",
+                                    onResult = { returnNote = it },
+                                    onError = { feedback = it },
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Mic, contentDescription = "Dictate reason", tint = colors.onPrimaryContainer)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        portalState.updateAdminApproval(item.id, AdminApprovalStatus.Returned, false, returnNote.trim().ifEmpty { null })
+                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                        feedback = "Returned ${item.id}."
+                        focusedKey = null
+                        returnTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Confirm Return") }
+            }
+        }
+    }
+
+    // Bottom Sheet — Quick Voice Reply for Support Ticket
+    val replyTicket = replyTargetId?.let { id -> tickets.firstOrNull { it.id == id } }
+    if (replyTicket != null) {
+        ModalBottomSheet(
+            onDismissRequest = { replyTargetId = null },
+            containerColor = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Reply to ${replyTicket.reporterName}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(replyTicket.subject, style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                Text(replyTicket.message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (replyTicket.replies.isNotEmpty()) {
+                    HorizontalDivider()
+                    replyTicket.replies.forEach { r ->
+                        Text("${r.author}: ${r.message}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = replyDraft,
+                        onValueChange = { replyDraft = it },
+                        label = { Text("Your reply (or tap Mic)") },
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
+                        IconButton(
+                            onClick = {
+                                platformActions.captureVoiceInput(
+                                    prompt = "Speak your reply",
+                                    onResult = { spoken -> replyDraft = if (replyDraft.isBlank()) spoken else "$replyDraft $spoken" },
+                                    onError = { feedback = it },
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Mic, contentDescription = "Dictate reply", tint = colors.onPrimaryContainer)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val clean = replyDraft.trim()
+                        if (clean.isEmpty()) return@Button
+                        portalState.addAdminTicketReply(
+                            replyTicket.id,
+                            AdminTicketReply("R-${replyTicket.replies.size + 10}", account.name ?: "Admin", clean, "Just now"),
+                        )
+                        platformActions.performHapticFeedback(HapticPattern.Success)
+                        replyDraft = ""
+                        replyTargetId = null
+                        if (isLive) {
+                            scope.launch {
+                                replyAdminTicket(institution.serverUrl, authToken.orEmpty(), replyTicket.id, clean)
+                                    .onSuccess { feedback = "Reply sent to ${replyTicket.reporterName}." }
+                                    .onFailure { feedback = "Saved reply locally." }
+                            }
+                        } else {
+                            feedback = "Reply sent to ${replyTicket.reporterName}."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send Reply")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * TAB 3 — TOOLS: 4 simple mobile-only tools with zero inline form clutter:
+ * 1) Gate ID Scanner + Flashlight + Perforated Pass
+ * 2) 4 Campus Feature Switches
+ * 3) Snap Photo Inspection / Daily PDF / Share School QR
+ * 4) One-Tap Office Calls
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminOpsScreen(
+    account: PortalAccount,
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val heroFg = colors.onHero()
+    val connectLink = "koakademy://connect?server=${institution.serverUrl.ifBlank { "https://portal.school.edu" }}"
+
+    var torchEnabled by remember { mutableStateOf(false) }
+    var latestScan by remember { mutableStateOf(portalState.adminGateScans.firstOrNull()) }
+    var showManualScanSheet by remember { mutableStateOf(false) }
+    var scanIdInput by remember { mutableStateOf("") }
+    var scanEmailInput by remember { mutableStateOf("") }
+    var showIncidentSheet by remember { mutableStateOf(false) }
+    var incidentLoc by remember { mutableStateOf("") }
+    var incidentNotes by remember { mutableStateOf("") }
+    var incidentPhoto by remember { mutableStateOf<String?>(null) }
+    var statusNote by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(platformActions) {
+        onDispose { if (torchEnabled) platformActions.toggleFlashlight(false) }
+    }
+
+    fun runVerify(rawId: String, explicitEmail: String = "") {
+        val (pId, pEmail) = parseCampusQrScan(rawId)
+        val sid = pId.orEmpty().trim()
+        val email = explicitEmail.trim().ifEmpty { pEmail.orEmpty().trim() }
+        if (sid.isEmpty() && email.isEmpty()) return
+
+        scope.launch {
+            val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+            val live = if (isLive && sid.isNotEmpty() && email.isNotEmpty()) {
+                verifyStudentOnServer(institution.serverUrl, authToken.orEmpty(), sid, email)
+            } else {
+                null
+            }
+            val record = if (live != null) {
+                GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", live.studentId, live.fullName, live.email.ifEmpty { "Live" }, "Main Gate", live.status, live.note, "Just now", true)
+            } else {
+                val match = data.offlineRoster.firstOrNull {
+                    (sid.isNotEmpty() && it.studentId.equals(sid, true)) || (email.isNotEmpty() && it.email.equals(email, true))
+                }
+                if (match != null) {
+                    GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", match.studentId, match.fullName, match.program, "Main Gate", match.status, match.note, "Just now", false)
+                } else {
+                    GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", sid.ifEmpty { email }, "Unregistered ID", "Not in roster", "Main Gate", GateScanStatus.NotFound, "No matching student found", "Just now", false)
+                }
+            }
+            portalState.addGateScan(record)
+            latestScan = record
+            platformActions.performHapticFeedback(
+                when (record.status) {
+                    GateScanStatus.Verified -> HapticPattern.Success
+                    GateScanStatus.FinancialHold -> HapticPattern.Warning
+                    GateScanStatus.NotFound -> HapticPattern.Error
+                },
+            )
+        }
+    }
+
+    PortalPage(innerPadding = innerPadding) {
+        // 1. Simple Gate ID Scanner Hero
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(36.dp),
+            color = Color.Transparent,
+            border = colors.heroBorder(),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().background(colors.heroGradient())) {
+                HeroOrbits(modifier = Modifier.matchParentSize(), color = heroFg)
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("CAMPUS GATE", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = heroFg.copy(alpha = 0.85f))
+                            Text("Scan Student ID", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = heroFg)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (torchEnabled) Color(0xFFFDE68A) else heroFg.copy(alpha = 0.18f),
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                torchEnabled = platformActions.toggleFlashlight(!torchEnabled) { statusNote = it }
+                            },
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(
+                                    imageVector = if (torchEnabled) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+                                    contentDescription = "Flashlight",
+                                    tint = if (torchEnabled) Color(0xFF1C1917) else heroFg,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(if (torchEnabled) "ON" else "Light", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (torchEnabled) Color(0xFF1C1917) else heroFg)
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            platformActions.scanStudentQr(
+                                onScanned = { raw -> runVerify(raw) },
+                                onInfo = { statusNote = it },
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = heroFg, contentColor = colors.primary),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open QR Scanner", fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = heroFg.copy(alpha = 0.18f),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable { showManualScanSheet = true },
+                        ) {
+                            Row(modifier = Modifier.padding(vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Keyboard, contentDescription = null, tint = heroFg, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Type ID", style = MaterialTheme.typography.labelMedium, color = heroFg)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = heroFg.copy(alpha = 0.18f),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(999.dp)).clickable { runVerify("2024-00123", "ada.santos@school.edu") },
+                        ) {
+                            Row(modifier = Modifier.padding(vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.VerifiedUser, contentDescription = null, tint = heroFg, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Sample Scan", style = MaterialTheme.typography.labelMedium, color = heroFg)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Perforated Verification Pass (appears right after a scan!)
+        latestScan?.let { scan ->
+            val (bg, fg, icon) = when (scan.status) {
+                GateScanStatus.Verified -> Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Outlined.VerifiedUser)
+                GateScanStatus.FinancialHold -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Outlined.WarningAmber)
+                GateScanStatus.NotFound -> Triple(colors.errorContainer, colors.onErrorContainer, Icons.Outlined.ErrorOutline)
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = TicketCutoutShape(cutoutFraction = 0.66f, cornerRadius = 26.dp, notchRadius = 9.dp),
+                color = bg,
+                contentColor = fg,
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(scan.status.label.uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
+                            Text(scan.studentName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                            Text("${scan.studentId} · ${scan.program}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Surface(shape = SoftStarburstShape(10), color = fg.copy(alpha = 0.14f), modifier = Modifier.size(48.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = fg) }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
+                        drawLine(fg.copy(alpha = 0.25f), Offset.Zero, Offset(size.width, 0f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(scan.note, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        if (portalState.adminGateScans.isNotEmpty()) {
+                            Text(
+                                text = "Export CSV (${portalState.adminGateScans.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    platformActions.exportCsv("koakademy-gate-scans.csv", buildGateScanLogCsv(portalState.adminGateScans), "${institution.name} Gate Log")
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        statusNote?.let { msg ->
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.primaryContainer) {
+                Text(msg, style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer, modifier = Modifier.padding(14.dp))
+            }
+        }
+
+        // 2. Quick Campus Switches (36dp grouped surface)
+        AdminFeatureTogglesCard(
+            toggles = data.featureToggles,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+        )
+
+        // 3. Field Camera, Daily PDF & Share Onboarding Link (3 crisp 1-tap rows)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column {
+                SimpleToolRow(
+                    icon = Icons.Outlined.PhotoCamera,
+                    title = "Snap & Report Issue",
+                    subtitle = if (portalState.adminIncidents.isEmpty()) "Camera photo + voice note" else "${portalState.adminIncidents.size} logged today",
+                    onClick = { showIncidentSheet = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SimpleToolRow(
+                    icon = Icons.Outlined.PictureAsPdf,
+                    title = "Export Daily Briefing PDF",
+                    subtitle = "Share campus summary to Viber or Email",
+                    onClick = {
+                        platformActions.exportAndSharePdf(
+                            PdfDocumentSpec(
+                                fileName = "koakademy-campus-briefing.pdf",
+                                shareTitle = "${institution.name} Daily Briefing",
+                                eyebrow = "${institution.name.uppercase()} · DAILY BRIEFING",
+                                title = "Campus Operations Snapshot",
+                                subtitle = "${data.office} · ${data.term}",
+                                metaLeftLabel = "Administrator",
+                                metaLeftValue = account.name ?: account.id,
+                                metaRightLabel = "Online Now",
+                                metaRightValue = "${data.serverMetrics.onlineTotal} active",
+                                highlightLabel = "Tuition Collected",
+                                highlightValue = "${data.collectionRatePercent}%",
+                                columnLeftTitle = "Metric",
+                                columnMiddleTitle = "Detail",
+                                columnRightTitle = "Value",
+                                rows = listOf(
+                                    PdfTableRow("Active Students", "${data.activeClasses} classes", "${data.activeStudents}"),
+                                    PdfTableRow("Online Now", "Students · Faculty · Admins", "${data.serverMetrics.onlineTotal}"),
+                                    PdfTableRow("Gate Scans Today", "${portalState.adminGateScans.size} on this phone", "${data.gateCheckInsToday + portalState.adminGateScans.size}"),
+                                ),
+                                footerNote = "Generated on mobile via KoAkademy Admin.",
+                            ),
+                        )
+                        platformActions.performHapticFeedback(HapticPattern.Success)
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SimpleToolRow(
+                    icon = Icons.Outlined.Share,
+                    title = "Share School QR Connect Link",
+                    subtitle = "Help students connect to ${institution.name}",
+                    onClick = {
+                        platformActions.shareText(
+                            title = "Connect to ${institution.name}",
+                            body = "Open KoAkademy Mobile and tap this link to connect:\n$connectLink",
+                        )
+                    },
+                )
+            }
+        }
+
+        // 4. Call Key Offices
+        Text(
+            text = "CALL KEY OFFICES",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+            color = colors.primary,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column {
+                data.keyContacts.forEachIndexed { idx, contact ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(contact.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(contact.role, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (contact.phone.isNotBlank()) {
+                                Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = { platformActions.openDialer(contact.phone) }) {
+                                        Icon(Icons.Outlined.Phone, contentDescription = "Call ${contact.name}", tint = colors.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                            if (contact.email.isNotBlank()) {
+                                Surface(shape = SquircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = { platformActions.openEmail(contact.email, subject = "[${institution.shortCode} Admin]") }) {
+                                        Icon(Icons.Outlined.Email, contentDescription = "Email ${contact.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (idx < data.keyContacts.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showManualScanSheet) {
+        ModalBottomSheet(onDismissRequest = { showManualScanSheet = false }, containerColor = colors.surfaceContainerLow) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Verify Student by ID", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = scanIdInput, onValueChange = { scanIdInput = it }, label = { Text("Student ID (e.g. 2024-00123)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = scanEmailInput, onValueChange = { scanEmailInput = it }, label = { Text("Email (optional)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        runVerify(scanIdInput, scanEmailInput)
+                        showManualScanSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Verify Now")
+                }
+            }
+        }
+    }
+
+    if (showIncidentSheet) {
+        ModalBottomSheet(onDismissRequest = { showIncidentSheet = false }, containerColor = colors.surfaceContainerLow) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Report Campus Issue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = incidentLoc, onValueChange = { incidentLoc = it }, label = { Text("Where? (e.g. Science Wing 302)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = incidentNotes, onValueChange = { incidentNotes = it }, label = { Text("What happened? (or tap Mic)") }, minLines = 2, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f))
+                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = {
+                            platformActions.captureVoiceInput("Describe the issue", { spoken -> incidentNotes = if (incidentNotes.isBlank()) spoken else "$incidentNotes $spoken" }, { statusNote = it })
+                        }) { Icon(Icons.Outlined.Mic, contentDescription = "Dictate", tint = colors.onPrimaryContainer) }
+                    }
+                }
+                incidentPhoto?.let { Text("Photo attached: ${it.substringAfterLast('/').substringAfterLast('\\')}", style = MaterialTheme.typography.labelSmall, color = colors.primary) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            platformActions.capturePhotoEvidence(
+                                onCaptured = { path -> incidentPhoto = path; platformActions.performHapticFeedback(HapticPattern.Success) },
+                                onError = { statusNote = it },
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (incidentPhoto != null) "Retake" else "Snap Photo")
+                    }
+                    Button(
+                        onClick = {
+                            if (incidentNotes.isBlank()) return@Button
+                            val loc = incidentLoc.trim().ifEmpty { "Campus" }
+                            portalState.addAdminIncident(FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", incidentNotes.trim(), incidentPhoto, "Just now"))
+                            platformActions.performHapticFeedback(HapticPattern.Success)
+                            statusNote = "Logged report at $loc"
+                            incidentLoc = ""
+                            incidentNotes = ""
+                            incidentPhoto = null
+                            showIncidentSheet = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Save Report") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleToolRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = colors.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant)
+    }
+}
+
+/** Kept for backwards-compatibility if referenced directly by PortalTab.AdminScanner. */
+@Composable
+fun AdminScannerScreen(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+) {
+    AdminOpsScreen(
+        account = PortalAccount("admin", "Admin", com.example.myapplication.portal.PortalRole.Admin, data.office),
+        data = data,
+        institution = institution,
+        authToken = authToken,
+        portalState = portalState,
+        innerPadding = innerPadding,
+    )
+}

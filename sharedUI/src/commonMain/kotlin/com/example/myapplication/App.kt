@@ -21,11 +21,13 @@ import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.ThemePreference
+import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
@@ -35,10 +37,12 @@ import com.example.myapplication.server.saveInstitutionConfig
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
 import com.example.myapplication.ui.fetchStudentPortalFromServer
 import com.example.myapplication.ui.logoutFromKoAkademy
 import com.example.myapplication.ui.parseCachedAccount
+import com.example.myapplication.ui.parseCachedAdminPortal
 import com.example.myapplication.ui.parseCachedFacultyPortal
 import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
@@ -156,6 +160,9 @@ fun App(
     var liveFacultyData by remember(preferences) {
         mutableStateOf(parseCachedFacultyPortal(preferences.cachedFacultyPortalJson))
     }
+    var liveAdminData by remember(preferences) {
+        mutableStateOf(parseCachedAdminPortal(preferences.cachedAdminPortalJson))
+    }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var syncState by remember {
         mutableStateOf<PortalSyncState>(
@@ -196,11 +203,13 @@ fun App(
             preferences.cachedAccountJson = null
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
+            preferences.cachedAdminPortalJson = null
             preferences.lastSyncedAt = null
             authToken = null
             liveAccount = null
             liveStudentData = null
             liveFacultyData = null
+            liveAdminData = null
             syncState = if (selected.isDemo || selected.serverUrl.isBlank()) {
                 PortalSyncState.Demo
             } else {
@@ -297,6 +306,25 @@ fun App(
                         }
                     }
                 }
+                PortalRole.Admin -> {
+                    when (val res = fetchAdminPortalFromServer(currentServer, token, fallback)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveAdminData = res.data
+                            liveAccount = res.account
+                            preferences.cachedAdminPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        is KoPortalSyncResult.Failure -> {
+                            syncState = if (liveAdminData != null) {
+                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                            } else {
+                                PortalSyncState.Error(res.message)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -310,11 +338,13 @@ fun App(
             preferences.cachedAccountJson = null
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
+            preferences.cachedAdminPortalJson = null
             preferences.lastSyncedAt = null
             authToken = null
             liveAccount = null
             liveStudentData = null
             liveFacultyData = null
+            liveAdminData = null
             syncState = PortalSyncState.Demo
             session.signOut()
         }
@@ -404,6 +434,15 @@ fun App(
                         isLiveSession -> emptyLoadingFacultyPortal(institution.name)
                         else -> null
                     }
+                    val activeAdminOverride: AdminPortalData? = when {
+                        liveAdminData != null -> liveAdminData
+                        isLiveSession -> SampleAdminPortal.copy(
+                            office = institution.name,
+                            serverHealthLabel = "Syncing campus data…",
+                            approvals = emptyList(),
+                        )
+                        else -> null
+                    }
                     PortalScreen(
                         account = resolvedAccount,
                         portalState = portalState,
@@ -416,6 +455,8 @@ fun App(
                         },
                         studentData = activeStudentData,
                         facultyDataOverride = activeFacultyOverride,
+                        adminDataOverride = activeAdminOverride,
+                        authToken = authToken,
                         syncState = if (isLiveSession) syncState else PortalSyncState.Demo,
                         onRetrySync = { refreshNonce++ },
                         onOpenProfile = { session.openProfile(destination.account) },

@@ -66,6 +66,13 @@ sealed interface NativeCredentialResult {
     data class Failure(val message: String) : NativeCredentialResult
 }
 
+enum class HapticPattern {
+    Success,
+    Warning,
+    Error,
+    Tick,
+}
+
 /** Platform-native mobile actions behind a KMP expect/actual boundary. */
 interface PlatformActions {
     fun shareText(title: String, body: String)
@@ -164,6 +171,37 @@ interface PlatformActions {
 
     /** Hands a downloaded APK to the system package installer. */
     fun installUpdateApk(path: String, onStatus: (String) -> Unit = {}) {}
+
+    /** Plays a tactile haptic waveform (eyes-free confirmation for gate scans and approvals). */
+    fun performHapticFeedback(pattern: HapticPattern) {}
+
+    /** Toggles the device camera torch/flashlight for low-light campus gate checks and inspections. */
+    fun toggleFlashlight(enabled: Boolean, onStatus: (String) -> Unit = {}): Boolean = false
+
+    /** Launches native OS speech-to-text so admins can dictate broadcasts, notes, or field reports. */
+    fun captureVoiceInput(
+        prompt: String,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit = {},
+    ) {
+        onError("Voice dictation is unavailable on this device.")
+    }
+
+    /** Captures a timestamped facility/campus photo using the native camera and returns its local file path. */
+    fun capturePhotoEvidence(
+        onCaptured: (String) -> Unit,
+        onError: (String) -> Unit = {},
+    ) {
+        onError("Camera capture is unavailable on this device.")
+    }
+
+    /** Launches a native QR scanner (or reads a campus ID from clipboard) for student verification. */
+    fun scanStudentQr(
+        onScanned: (String) -> Unit,
+        onInfo: (String) -> Unit = {},
+    ) {
+        onInfo("Enter a Student ID or email, or paste a Digital Campus ID QR payload.")
+    }
 }
 
 @Composable

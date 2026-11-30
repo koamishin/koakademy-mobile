@@ -4,6 +4,7 @@ package com.example.myapplication.portal
 enum class PortalRole(val label: String, val portalName: String) {
     Student("Student", "Student portal"),
     Faculty("Faculty", "Faculty portal"),
+    Admin("Admin", "Admin portal"),
 }
 
 /**
@@ -48,13 +49,29 @@ object PortalDirectory {
             role = PortalRole.Faculty,
             affiliation = "Instructor · Department of Computer Science",
         ),
+        PortalAccount(
+            id = "A-2024-001",
+            name = "Elena Reyes",
+            role = PortalRole.Admin,
+            affiliation = "Campus Registrar · Office of Administration",
+        ),
+        PortalAccount(
+            id = "admin@school.edu",
+            name = "Elena Reyes",
+            role = PortalRole.Admin,
+            affiliation = "Campus Registrar · Office of Administration",
+        ),
     ).associateBy { it.id.lowercase() }
 
     fun resolve(account: String): PortalAccount {
         val trimmed = account.trim()
         demoAccounts[trimmed.lowercase()]?.let { return it }
 
-        val role = if (looksLikeFaculty(trimmed)) PortalRole.Faculty else PortalRole.Student
+        val role = when {
+            looksLikeAdmin(trimmed) -> PortalRole.Admin
+            looksLikeFaculty(trimmed) -> PortalRole.Faculty
+            else -> PortalRole.Student
+        }
         return PortalAccount(
             id = trimmed,
             name = readableName(trimmed),
@@ -62,6 +79,7 @@ object PortalDirectory {
             affiliation = when (role) {
                 PortalRole.Student -> "Enrolled student · Institution account"
                 PortalRole.Faculty -> "Faculty member · Institution account"
+                PortalRole.Admin -> "Campus administrator · Institution account"
             },
         )
     }
@@ -69,6 +87,15 @@ object PortalDirectory {
     /** Employee IDs on KoAkademy start with F, e.g. F-2019-004 (not email addresses). */
     private fun looksLikeFaculty(account: String): Boolean =
         !account.contains('@') && Regex("^F[-_]?\\d", RegexOption.IGNORE_CASE).containsMatchIn(account)
+
+    /** Admin IDs start with A- (e.g. A-2024-001) or admin/registrar email local-parts. */
+    private fun looksLikeAdmin(account: String): Boolean {
+        if (!account.contains('@')) {
+            return Regex("^A[-_]?\\d", RegexOption.IGNORE_CASE).containsMatchIn(account)
+        }
+        val local = account.substringBefore('@').lowercase()
+        return local == "admin" || local.startsWith("admin.") || local.startsWith("registrar")
+    }
 }
 
 /**
@@ -94,11 +121,13 @@ fun PortalAccount.greetingName(): String? {
         return when (role) {
             PortalRole.Student -> firstName.ifEmpty { surname }
             PortalRole.Faculty -> "Prof. $surname"
+            PortalRole.Admin -> firstName.ifEmpty { surname }
         }
     }
     return when (role) {
         PortalRole.Student -> full.substringBefore(' ')
         PortalRole.Faculty -> "Prof. ${full.substringAfterLast(' ')}"
+        PortalRole.Admin -> full.substringBefore(' ')
     }
 }
 

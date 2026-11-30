@@ -98,6 +98,9 @@ interface AppPreferences {
     /** Serialized faculty portal JSON snapshot for offline viewing. */
     var cachedFacultyPortalJson: String?
 
+    /** Serialized admin portal JSON snapshot for offline viewing. */
+    var cachedAdminPortalJson: String?
+
     /** ISO-8601 timestamp or display label of the most recent successful portal sync. */
     var lastSyncedAt: String?
 
@@ -130,6 +133,7 @@ class InMemoryAppPreferences(
     override var cachedAccountJson: String? = null,
     override var cachedStudentPortalJson: String? = null,
     override var cachedFacultyPortalJson: String? = null,
+    override var cachedAdminPortalJson: String? = null,
     override var lastSyncedAt: String? = null,
     override var skippedUpdateVersion: String? = null,
 ) : AppPreferences

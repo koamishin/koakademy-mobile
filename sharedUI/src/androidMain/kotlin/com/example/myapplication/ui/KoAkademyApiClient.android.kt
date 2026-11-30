@@ -1,17 +1,34 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminApprovalCategory
+import com.example.myapplication.portal.AdminApprovalItem
+import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminChartPoint
+import com.example.myapplication.portal.AdminFeatureToggle
+import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminRosterLookup
+import com.example.myapplication.portal.AdminServerMetrics
+import com.example.myapplication.portal.AdminTicketPriority
+import com.example.myapplication.portal.AdminTicketReply
+import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.Announcement
+import com.example.myapplication.portal.CampusKeyContact
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.FeeItem
+import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
+import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.IOException
@@ -34,10 +51,31 @@ private val FACULTY_ROLES = setOf(
     "instructor",
     "part_time_faculty",
     "faculty",
+)
+
+internal val ADMIN_ROLES = setOf(
+    "developer",
+    "admin",
+    "super_admin",
+    "president",
+    "vice_president",
     "dean",
     "associate_dean",
     "department_head",
     "program_chair",
+    "registrar",
+    "assistant_registrar",
+    "student_affairs_officer",
+    "guidance_counselor",
+    "librarian",
+    "cashier",
+    "accounting_officer",
+    "bursar_officer",
+    "hr_manager",
+    "it_support",
+    "security_guard",
+    "maintenance_staff",
+    "administrative_assistant",
 )
 
 actual suspend fun loginToKoAkademy(
@@ -220,6 +258,393 @@ actual suspend fun fetchFacultyPortalFromServer(
         rawJson = rawSnapshot,
         syncedAt = "Just now",
     )
+}
+
+actual suspend fun fetchAdminPortalFromServer(
+    serverUrl: String,
+    token: String,
+    fallbackAccount: PortalAccount,
+): KoPortalSyncResult<AdminPortalData> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/portal",
+        method = "GET",
+        bearerToken = token,
+    )
+
+    if (res.code == 401 || res.code == 403) {
+        return@withContext KoPortalSyncResult.Failure(
+            message = extractApiErrorMessage(res.body) ?: "Admin session expired. Please sign in again.",
+            isUnauthorized = res.code == 401,
+        )
+    }
+
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext KoPortalSyncResult.Failure(
+            message = res.error ?: extractApiErrorMessage(res.body) ?: "Server returned HTTP ${res.code}",
+        )
+    }
+
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext KoPortalSyncResult.Failure("Failed to decode admin portal response.")
+    val parsed = parseAdminPortalFromObj(root)
+        ?: return@withContext KoPortalSyncResult.Failure("Could not parse admin portal data.")
+
+    val data = root.obj("data") ?: root
+    val adminObj = data.obj("admin")
+    val updatedAccount = if (adminObj != null) {
+        val roleLabel = adminObj.str("role_label")?.trim().orEmpty()
+        val office = adminObj.str("office")?.trim().orEmpty()
+        val affiliation = listOf(roleLabel, office).filter { it.isNotEmpty() }.joinToString(" · ")
+        fallbackAccount.copy(
+            id = adminObj.str("email")?.trim()?.ifEmpty { fallbackAccount.id } ?: fallbackAccount.id,
+            name = adminObj.str("name")?.trim()?.ifEmpty { fallbackAccount.name } ?: fallbackAccount.name,
+            role = PortalRole.Admin,
+            affiliation = affiliation.ifEmpty { fallbackAccount.affiliation },
+        )
+    } else {
+        fallbackAccount.copy(role = PortalRole.Admin)
+    }
+
+    KoPortalSyncResult.Success(
+        data = parsed,
+        account = updatedAccount,
+        rawJson = res.body,
+        syncedAt = "Just now",
+    )
+}
+
+actual suspend fun verifyStudentOnServer(
+    serverUrl: String,
+    token: String,
+    studentId: String,
+    email: String,
+): StudentVerifyResult? = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || token.isBlank()) return@withContext null
+
+    val payload = KoJson.Obj(
+        mapOf(
+            "student_id" to KoJson.Str(studentId.trim()),
+            "email" to KoJson.Str(email.trim()),
+        ),
+    ).toJsonText()
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/students/verify",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = payload,
+    )
+
+    if (res.code == 404) {
+        return@withContext StudentVerifyResult(
+            exists = false,
+            studentId = studentId.ifBlank { "—" },
+            fullName = "Unregistered ID",
+            email = email,
+            status = GateScanStatus.NotFound,
+            note = "No matching student record found on server",
+            syncedToServer = true,
+        )
+    }
+
+    if (res.code !in 200..299 || res.body.isBlank()) return@withContext null
+    val root = parseKoJson(res.body) as? KoJson.Obj ?: return@withContext null
+    val data = root.obj("data") ?: root
+    val exists = data.bool("exists", default = true)
+    val rawStatus = data.str("status")?.trim()?.lowercase().orEmpty()
+    val scanStatus = when {
+        !exists -> GateScanStatus.NotFound
+        rawStatus.contains("hold") || rawStatus.contains("suspend") || rawStatus.contains("drop") -> GateScanStatus.FinancialHold
+        else -> GateScanStatus.Verified
+    }
+    StudentVerifyResult(
+        exists = exists,
+        studentId = data.str("student_id")?.trim()?.ifEmpty { studentId } ?: studentId,
+        fullName = data.str("full_name")?.trim()?.ifEmpty { "Verified Student" } ?: "Verified Student",
+        email = data.str("email")?.trim().orEmpty(),
+        status = scanStatus,
+        note = buildString {
+            append(data.str("student_type")?.trim()?.ifEmpty { "Student" } ?: "Student")
+            if (rawStatus.isNotEmpty()) append(" · ").append(rawStatus.replaceFirstChar { it.uppercaseChar() })
+        },
+        syncedToServer = true,
+    )
+}
+
+actual fun parseCachedAdminPortal(json: String?): AdminPortalData? {
+    val clean = json?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val root = parseKoJson(clean) as? KoJson.Obj ?: return null
+    return parseAdminPortalFromObj(root)
+}
+
+internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
+    val data = root.obj("data") ?: root
+    val stats = data.obj("stats")
+    val approvals = data.arr("approvals").filterIsInstance<KoJson.Obj>().mapIndexed { idx, item ->
+        val catStr = item.str("category")?.trim()?.lowercase().orEmpty()
+        val category = when {
+            catStr.contains("clear") -> AdminApprovalCategory.Clearance
+            catStr.contains("fin") || catStr.contains("pay") || catStr.contains("tuit") -> AdminApprovalCategory.Finance
+            catStr.contains("doc") || catStr.contains("cert") -> AdminApprovalCategory.Document
+            else -> AdminApprovalCategory.Enrollment
+        }
+        val statusStr = item.str("status")?.trim()?.lowercase().orEmpty()
+        val status = when {
+            statusStr.contains("approv") || statusStr.contains("enrol") -> AdminApprovalStatus.Approved
+            statusStr.contains("return") || statusStr.contains("reject") -> AdminApprovalStatus.Returned
+            else -> AdminApprovalStatus.Pending
+        }
+        AdminApprovalItem(
+            id = item.str("id")?.trim()?.ifEmpty { "APR-${idx + 1}" } ?: "APR-${idx + 1}",
+            studentName = item.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
+            studentId = item.str("student_id")?.trim()?.ifEmpty { "—" } ?: "—",
+            program = item.str("program")?.trim()?.ifEmpty { "Campus" } ?: "Campus",
+            category = category,
+            title = item.str("title")?.trim()?.ifEmpty { "Pending request" } ?: "Pending request",
+            detail = item.str("detail")?.trim().orEmpty(),
+            submittedAt = item.str("submitted_at")?.trim()?.ifEmpty { "Today" } ?: "Today",
+            urgent = item.bool("urgent", default = false),
+            status = status,
+        )
+    }
+    val broadcasts = data.arr("broadcasts").filterIsInstance<KoJson.Obj>().mapIndexed { idx, b ->
+        AdminBroadcastItem(
+            id = b.str("id")?.trim()?.ifEmpty { "BC-${idx + 1}" } ?: "BC-${idx + 1}",
+            title = b.str("title")?.trim()?.ifEmpty { "Campus Notice" } ?: "Campus Notice",
+            message = b.str("message")?.trim().orEmpty(),
+            audience = b.str("audience")?.trim()?.ifEmpty { "All Campus" } ?: "All Campus",
+            urgent = b.bool("urgent", default = false),
+            sentAt = b.str("sent_at")?.trim()?.ifEmpty { "Recent" } ?: "Recent",
+        )
+    }
+    val contacts = data.arr("contacts").filterIsInstance<KoJson.Obj>().map { c ->
+        CampusKeyContact(
+            name = c.str("name")?.trim()?.ifEmpty { "Campus Office" } ?: "Campus Office",
+            role = c.str("role")?.trim().orEmpty(),
+            office = c.str("office")?.trim().orEmpty(),
+            phone = c.str("phone")?.trim().orEmpty(),
+            email = c.str("email")?.trim().orEmpty(),
+        )
+    }
+    val roster = data.arr("roster").filterIsInstance<KoJson.Obj>().map { r ->
+        val st = r.str("status")?.trim()?.lowercase().orEmpty()
+        AdminRosterLookup(
+            studentId = r.str("student_id")?.trim().orEmpty(),
+            fullName = r.str("full_name")?.trim().orEmpty(),
+            email = r.str("email")?.trim().orEmpty(),
+            program = r.str("program")?.trim().orEmpty(),
+            status = if (st.contains("hold") || st.contains("suspend")) GateScanStatus.FinancialHold else GateScanStatus.Verified,
+            note = r.str("note")?.trim().orEmpty(),
+        )
+    }
+    val metricsObj = data.obj("server_metrics")
+    val serverMetrics = if (metricsObj != null) {
+        AdminServerMetrics(
+            onlineTotal = metricsObj.int("online_total", 0),
+            onlineStudents = metricsObj.int("online_students", 0),
+            onlineFaculty = metricsObj.int("online_faculty", 0),
+            onlineAdmins = metricsObj.int("online_admins", 0),
+            phpVersion = metricsObj.str("php_version")?.trim()?.ifEmpty { "8.4" } ?: "8.4",
+            laravelVersion = metricsObj.str("laravel_version")?.trim()?.ifEmpty { "12.x" } ?: "12.x",
+            environment = metricsObj.str("environment")?.trim()?.ifEmpty { "production" } ?: "production",
+            dbDriver = metricsObj.str("db_driver")?.trim()?.ifEmpty { "mysql" } ?: "mysql",
+            cacheDriver = metricsObj.str("cache_driver")?.trim()?.ifEmpty { "file" } ?: "file",
+            queueDriver = metricsObj.str("queue_driver")?.trim()?.ifEmpty { "sync" } ?: "sync",
+            pendingJobs = metricsObj.int("pending_jobs", 0),
+            failedJobs = metricsObj.int("failed_jobs", 0),
+            diskUsedPercent = metricsObj.int("disk_used_percent", 0),
+            memoryMb = metricsObj.int("memory_mb", 0),
+        )
+    } else {
+        AdminServerMetrics()
+    }
+    val activitySeries = data.arr("activity_series").filterIsInstance<KoJson.Obj>().map { p ->
+        AdminChartPoint(
+            label = p.str("label")?.trim()?.ifEmpty { "—" } ?: "—",
+            value = p.int("value", 0),
+        )
+    }
+    val managedUsers = data.arr("users").filterIsInstance<KoJson.Obj>().map { u ->
+        AdminManagedUser(
+            id = u.str("id")?.trim().orEmpty(),
+            name = u.str("name")?.trim()?.ifEmpty { "User" } ?: "User",
+            email = u.str("email")?.trim().orEmpty(),
+            role = u.str("role")?.trim().orEmpty(),
+            roleLabel = u.str("role_label")?.trim()?.ifEmpty { "User" } ?: "User",
+            isOnline = u.bool("is_online", false),
+            isSuspended = u.bool("is_suspended", false),
+            lastActiveAt = u.str("last_active_at")?.trim()?.ifEmpty { "Never" } ?: "Never",
+            activeTokens = u.int("active_tokens", 0),
+        )
+    }
+    val tickets = data.arr("tickets").filterIsInstance<KoJson.Obj>().map { t ->
+        val rawStatus = t.str("status")?.trim()?.lowercase().orEmpty()
+        val status = when {
+            rawStatus.contains("progress") -> AdminTicketStatus.InProgress
+            rawStatus.contains("resolv") -> AdminTicketStatus.Resolved
+            rawStatus.contains("clos") -> AdminTicketStatus.Closed
+            else -> AdminTicketStatus.Open
+        }
+        val rawPriority = t.str("priority")?.trim()?.lowercase().orEmpty()
+        val priority = when {
+            rawPriority.contains("urg") || rawPriority.contains("crit") -> AdminTicketPriority.Urgent
+            rawPriority.contains("high") -> AdminTicketPriority.High
+            rawPriority.contains("low") -> AdminTicketPriority.Low
+            else -> AdminTicketPriority.Normal
+        }
+        val replies = t.arr("replies").filterIsInstance<KoJson.Obj>().mapIndexed { rIdx, r ->
+            AdminTicketReply(
+                id = r.str("id")?.trim()?.ifEmpty { "R-${rIdx + 1}" } ?: "R-${rIdx + 1}",
+                author = r.str("author")?.trim()?.ifEmpty { "Support" } ?: "Support",
+                message = r.str("message")?.trim().orEmpty(),
+                createdAt = r.str("created_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+            )
+        }
+        AdminHelpTicket(
+            id = t.str("id")?.trim().orEmpty(),
+            subject = t.str("subject")?.trim()?.ifEmpty { "Support Ticket" } ?: "Support Ticket",
+            message = t.str("message")?.trim().orEmpty(),
+            type = t.str("type")?.trim()?.ifEmpty { "general" } ?: "general",
+            status = status,
+            priority = priority,
+            reporterName = t.str("reporter_name")?.trim()?.ifEmpty { "Campus User" } ?: "Campus User",
+            reporterEmail = t.str("reporter_email")?.trim().orEmpty(),
+            createdAt = t.str("created_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+            replies = replies,
+        )
+    }
+    val featureToggles = data.arr("feature_toggles").filterIsInstance<KoJson.Obj>().map { ft ->
+        AdminFeatureToggle(
+            key = ft.str("key")?.trim().orEmpty(),
+            label = ft.str("label")?.trim().orEmpty(),
+            description = ft.str("description")?.trim().orEmpty(),
+            enabled = ft.bool("enabled", false),
+        )
+    }
+
+    val activeStudentsCount = stats?.int("active_students", 0) ?: data.int("active_students", 0)
+    val activeFacultyCount = stats?.int("active_faculty", 0) ?: data.int("active_faculty", 0)
+    return AdminPortalData(
+        term = data.str("term")?.trim()?.ifEmpty { SampleAdminPortal.term } ?: SampleAdminPortal.term,
+        office = data.obj("admin")?.str("office")?.trim()?.ifEmpty { SampleAdminPortal.office } ?: SampleAdminPortal.office,
+        activeStudents = activeStudentsCount,
+        activeFaculty = activeFacultyCount,
+        activeClasses = stats?.int("active_classes", 0) ?: data.int("active_classes", 0),
+        gateCheckInsToday = stats?.int("gate_check_ins_today", 0) ?: data.int("gate_check_ins_today", 0),
+        collectionRatePercent = stats?.int("collection_rate_percent", 0) ?: data.int("collection_rate_percent", 0),
+        serverHealthLabel = data.str("server_health")?.trim()?.ifEmpty { "Connected to KoAkademy" } ?: "Connected to KoAkademy",
+        approvals = approvals,
+        recentBroadcasts = broadcasts,
+        keyContacts = if (contacts.isNotEmpty()) contacts else SampleAdminPortal.keyContacts,
+        offlineRoster = roster,
+        totalUsers = stats?.int("total_users", activeStudentsCount + activeFacultyCount) ?: (activeStudentsCount + activeFacultyCount),
+        suspendedUsers = stats?.int("suspended_users", 0) ?: 0,
+        serverMetrics = serverMetrics,
+        activitySeries = activitySeries,
+        managedUsers = managedUsers,
+        tickets = tickets,
+        featureToggles = featureToggles,
+    )
+}
+
+actual suspend fun toggleAdminUserSuspension(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/$userId/toggle-suspend",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val obj = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    Result.success(obj?.bool("is_suspended", false) ?: false)
+}
+
+actual suspend fun revokeAdminUserSessions(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/$userId/revoke-sessions",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Active sessions revoked."
+    Result.success(msg)
+}
+
+actual suspend fun replyAdminTicket(
+    serverUrl: String,
+    token: String,
+    ticketId: String,
+    message: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("message" to KoJson.Str(message.trim()))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/tickets/$ticketId/reply",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    Result.success("Reply sent")
+}
+
+actual suspend fun updateAdminTicketStatus(
+    serverUrl: String,
+    token: String,
+    ticketId: String,
+    statusApiValue: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("status" to KoJson.Str(statusApiValue))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/tickets/$ticketId/status",
+        method = "PATCH",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    Result.success("Status updated")
+}
+
+actual suspend fun updateAdminFeatureToggle(
+    serverUrl: String,
+    token: String,
+    key: String,
+    enabled: Boolean,
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("key" to KoJson.Str(key), "enabled" to KoJson.Bool(enabled))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/feature-toggles",
+        method = "PATCH",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    Result.success(enabled)
 }
 
 actual suspend fun logoutFromKoAkademy(serverUrl: String, token: String) {

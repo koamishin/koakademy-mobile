@@ -36,6 +36,7 @@ import com.example.myapplication.SharedPreferencesAppPreferences
 import com.example.myapplication.buildConfigWhiteLabelBrand
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.server.loadInstitutionConfig
@@ -192,6 +193,53 @@ private fun WidgetCard(
                     )
                     Text(
                         text = "${SampleFacultyPortal.unreadMessages} unread",
+                        style = TextStyle(
+                            color = colors.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                    )
+                }
+            }
+
+            PortalRole.Admin -> {
+                WidgetHeaderRow(
+                    title = "$headerPrefix · ADMIN COMMAND",
+                    logoBitmap = logoBitmap,
+                    institutionName = institutionName,
+                    primaryColor = colors.primary,
+                )
+                Spacer(GlanceModifier.height(4.dp))
+                Text(
+                    text = "${SampleAdminPortal.pendingApprovalsCount} approvals pending",
+                    style = TextStyle(
+                        color = colors.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${SampleAdminPortal.activeStudents} students · ${SampleAdminPortal.gateCheckInsToday} gate scans today",
+                    style = TextStyle(
+                        color = colors.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.height(10.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    Text(
+                        text = "${SampleAdminPortal.urgentApprovalsCount} urgent",
+                        style = TextStyle(
+                            color = colors.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                    Text(
+                        text = "Tap to scan ID",
                         style = TextStyle(
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,

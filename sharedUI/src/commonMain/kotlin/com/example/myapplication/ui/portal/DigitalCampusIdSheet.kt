@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.avatarLabel
@@ -95,10 +96,10 @@ fun DigitalCampusIdSheet(
         onDispose { platformActions.setMaxBrightness(false) }
     }
 
-    val affiliation = if (account.role == PortalRole.Faculty) {
-        SampleFacultyPortal.department
-    } else {
-        "${SampleStudentPortal.program} · ${SampleStudentPortal.section}"
+    val affiliation = when (account.role) {
+        PortalRole.Faculty -> SampleFacultyPortal.department
+        PortalRole.Admin -> SampleAdminPortal.office
+        PortalRole.Student -> "${SampleStudentPortal.program} · ${SampleStudentPortal.section}"
     }
 
     ModalBottomSheet(

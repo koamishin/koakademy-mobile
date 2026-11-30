@@ -1,0 +1,1336 @@
+package com.example.myapplication.ui.admin
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.ToggleOn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminChartPoint
+import com.example.myapplication.portal.AdminFeatureToggle
+import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminServerMetrics
+import com.example.myapplication.portal.AdminTicketPriority
+import com.example.myapplication.portal.AdminTicketReply
+import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.greetingName
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.portal.PortalSessionState
+import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.replyAdminTicket
+import com.example.myapplication.ui.revokeAdminUserSessions
+import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.KoMotion
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.TimelineCardShape
+import com.example.myapplication.ui.theme.heroBorder
+import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.onHero
+import com.example.myapplication.ui.theme.pressScale
+import com.example.myapplication.ui.toggleAdminUserSuspension
+import com.example.myapplication.ui.updateAdminFeatureToggle
+import com.example.myapplication.ui.updateAdminTicketStatus
+import kotlinx.coroutines.launch
+
+/**
+ * Material 3 Expressive Hero Moment for Admin Overview:
+ * Saturated `heroGradient` + `HeroOrbits`, editorial `displayMedium` Online Now count,
+ * live emerald beacon, and proportional role breakdown ribbon.
+ */
+@Composable
+fun AdminCampusPulseHero(
+    account: PortalAccount,
+    office: String,
+    term: String,
+    serverHealthLabel: String,
+    metrics: AdminServerMetrics,
+    totalUsers: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fg = colors.onHero()
+    val emeraldBeacon = Color(0xFF4ADE80)
+    val sumOnline = (metrics.onlineStudents + metrics.onlineFaculty + metrics.onlineAdmins).coerceAtLeast(1)
+    val studentFrac = metrics.onlineStudents.toFloat() / sumOnline
+    val facultyFrac = metrics.onlineFaculty.toFloat() / sumOnline
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(36.dp),
+        color = Color.Transparent,
+        border = colors.heroBorder(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.heroGradient()),
+        ) {
+            HeroOrbits(
+                modifier = Modifier.matchParentSize(),
+                color = fg,
+            )
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "CAMPUS PULSE · ${account.greetingName()?.uppercase() ?: "ADMIN"}",
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                        color = fg.copy(alpha = 0.88f),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = fg.copy(alpha = 0.16f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (metrics.failedJobs > 0) Color(0xFFFBBF24) else emeraldBeacon),
+                            )
+                            Text(
+                                text = metrics.environment.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                // Editorial Big-Number Moment
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${metrics.onlineTotal}",
+                            style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                            color = fg,
+                        )
+                        Text(
+                            text = "online now · $totalUsers accounts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = fg.copy(alpha = 0.86f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = fg.copy(alpha = 0.14f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text(
+                                text = if (metrics.failedJobs > 0) "${metrics.failedJobs} failed" else "Healthy",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = fg,
+                            )
+                            Text(
+                                text = "PHP ${metrics.phpVersion}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fg.copy(alpha = 0.82f),
+                            )
+                        }
+                    }
+                }
+
+                // Role breakdown stacked bar directly in hero
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                ) {
+                    drawRect(color = fg.copy(alpha = 0.18f), size = size)
+                    val sW = size.width * studentFrac
+                    val fW = size.width * facultyFrac
+                    if (sW > 0f) {
+                        drawRect(color = emeraldBeacon, topLeft = Offset.Zero, size = Size(sW, size.height))
+                    }
+                    if (fW > 0f) {
+                        drawRect(color = fg.copy(alpha = 0.85f), topLeft = Offset(sW, 0f), size = Size(fW, size.height))
+                    }
+                    val aW = (size.width - sW - fW).coerceAtLeast(0f)
+                    if (aW > 0f) {
+                        drawRect(color = Color(0xFFFDE68A), topLeft = Offset(sW + fW, 0f), size = Size(aW, size.height))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    HeroRoleStat("Students", metrics.onlineStudents, emeraldBeacon, fg)
+                    HeroRoleStat("Faculty", metrics.onlineFaculty, fg.copy(alpha = 0.85f), fg)
+                    HeroRoleStat("Admins", metrics.onlineAdmins, Color(0xFFFDE68A), fg)
+                }
+
+                Text(
+                    text = office,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg.copy(alpha = 0.74f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroRoleStat(label: String, count: Int, dotColor: Color, textColor: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        Text(
+            text = "$label $count",
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = textColor.copy(alpha = 0.92f),
+        )
+    }
+}
+
+/** Animated circular progress ring used for Tuition Collection % and Server Disk %. */
+@Composable
+fun AdminRadialGauge(
+    percent: Int,
+    size: Dp = 64.dp,
+    strokeWidth: Dp = 7.dp,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val animatedSweep by animateFloatAsState(
+        targetValue = (percent.coerceIn(0, 100) / 100f) * 360f,
+        animationSpec = KoMotion.gentle,
+        label = "radialGauge",
+    )
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(size)) {
+            val strokePx = strokeWidth.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = accentColor,
+                startAngle = -90f,
+                sweepAngle = animatedSweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            text = "$percent%",
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = labelColor,
+        )
+    }
+}
+
+/**
+ * Interactive Material 3 Expressive 7-Day Activity Bar Chart:
+ * Tap any day column to inspect exact active count and delta vs. weekly average.
+ */
+@Composable
+fun AdminActivityBarChartCard(
+    series: List<AdminChartPoint>,
+    title: String = "7-Day Active Campus Users",
+) {
+    if (series.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val maxVal = (series.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1)
+    val avgVal = (series.sumOf { it.value } / series.size).coerceAtLeast(1)
+    val defaultPeak = series.indices.maxByOrNull { series[it].value } ?: 0
+    var selectedIdx by remember(series) { mutableIntStateOf(defaultPeak) }
+    val selected = series[selectedIdx.coerceIn(0, series.lastIndex)]
+    val deltaPct = (((selected.value - avgVal) * 100) / avgVal)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column {
+                    Text(
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                        color = colors.primary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${selected.value}",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "on ${selected.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (deltaPct >= 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                ) {
+                    Text(
+                        text = "${if (deltaPct >= 0) "+" else ""}$deltaPct% vs avg",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (deltaPct >= 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            // Interactive bar columns with dashed average line
+            val avgFraction = (avgVal.toFloat() / maxVal.toFloat()).coerceIn(0.1f, 0.95f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(146.dp),
+            ) {
+                val avgLineColor = colors.outlineVariant
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val yAvg = size.height * (1f - avgFraction * 0.82f) - 22.dp.toPx()
+                    if (yAvg > 4f && yAvg < size.height - 24.dp.toPx()) {
+                        drawLine(
+                            color = avgLineColor.copy(alpha = 0.65f),
+                            start = Offset(0f, yAvg),
+                            end = Offset(size.width, yAvg),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.matchParentSize(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    series.forEachIndexed { idx, point ->
+                        val isSelected = idx == selectedIdx
+                        val frac = (point.value.toFloat() / maxVal.toFloat()).coerceIn(0.08f, 1f)
+                        val animatedHeight by animateFloatAsState(
+                            targetValue = frac,
+                            animationSpec = KoMotion.spatial,
+                            label = "barHeight$idx",
+                        )
+                        val barColor by animateColorAsState(
+                            targetValue = if (isSelected) colors.primary else colors.primary.copy(alpha = 0.24f),
+                            animationSpec = KoMotion.color,
+                            label = "barColor$idx",
+                        )
+                        val interaction = remember { MutableInteractionSource() }
+                        val scale = pressScale(interaction, 0.94f)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    selectedIdx = idx
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(114.dp),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(if (isSelected) 0.82f else 0.68f)
+                                        .height((108f * animatedHeight).dp)
+                                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
+                                        .background(barColor),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = point.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "Tap any day bar to inspect · Dashed line marks 7-day average ($avgVal)",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Compact Server Infrastructure & Queue Telemetry Card (`28.dp` expressive surface). */
+@Composable
+fun AdminServerTelemetryCard(
+    metrics: AdminServerMetrics,
+    suspendedUsers: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = SquircleShape,
+                        color = colors.surfaceContainerHigh,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Dns, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "SERVER TELEMETRY",
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                            color = colors.primary,
+                        )
+                        Text(
+                            text = "PHP ${metrics.phpVersion} · Laravel ${metrics.laravelVersion}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (suspendedUsers > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.errorContainer,
+                    ) {
+                        Text(
+                            text = "$suspendedUsers suspended",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TelemetryPill(
+                    label = "Queue",
+                    value = "${metrics.pendingJobs} queued · ${metrics.failedJobs} failed",
+                    alert = metrics.failedJobs > 0,
+                    modifier = Modifier.weight(1f),
+                )
+                TelemetryPill(
+                    label = "Drivers",
+                    value = "${metrics.dbDriver} · ${metrics.cacheDriver}",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Storage & Memory",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Disk ${metrics.diskUsedPercent}% · ${metrics.memoryMb} MB RAM",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { (metrics.diskUsedPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
+                    color = if (metrics.diskUsedPercent >= 85) colors.error else colors.primary,
+                    trackColor = colors.surfaceContainerHighest,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    alert: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = if (alert) colors.errorContainer.copy(alpha = 0.7f) else colors.surfaceContainerHigh,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (alert) colors.onErrorContainer else colors.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = if (alert) colors.onErrorContainer else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Material 3 Expressive segmented capsule with animated selection pill. */
+@Composable
+fun AdminSegmentedCapsule(
+    options: List<Pair<String, Int>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(999.dp),
+        color = colors.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { (key, badgeCount) ->
+                val isSelected = key == selectedKey
+                val bg by animateColorAsState(
+                    targetValue = if (isSelected) colors.primary else Color.Transparent,
+                    animationSpec = KoMotion.color,
+                    label = "segBg$key",
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = KoMotion.color,
+                    label = "segFg$key",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(bg)
+                        .clickable { onSelect(key) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (badgeCount > 0) "$key · $badgeCount" else key,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Searchable User Management with Squircle monogram avatars & live online ring. */
+@Composable
+fun AdminUsersSection(
+    users: List<AdminManagedUser>,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+
+    var searchQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf("All") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    val effectiveUsers = portalState.applyAdminUserOverrides(users)
+    val filters = listOf("All", "Online", "Suspended", "Faculty", "Admin")
+
+    val filtered = effectiveUsers.filter { u ->
+        val matchesQuery = searchQuery.isBlank() ||
+            u.name.contains(searchQuery, ignoreCase = true) ||
+            u.email.contains(searchQuery, ignoreCase = true) ||
+            u.roleLabel.contains(searchQuery, ignoreCase = true)
+        val matchesFilter = when (filterMode) {
+            "Online" -> u.isOnline
+            "Suspended" -> u.isSuspended
+            "Faculty" -> u.role.contains("prof") || u.role.contains("instructor") || u.role.contains("faculty")
+            "Admin" -> u.role.contains("admin") || u.role.contains("registrar") || u.role.contains("it_") || u.role.contains("dean")
+            else -> true
+        }
+        matchesQuery && matchesFilter
+    }
+
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        placeholder = { Text("Search name, email, or role…") },
+        singleLine = true,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(filters) { mode ->
+            FilterChip(
+                selected = filterMode == mode,
+                onClick = { filterMode = mode },
+                label = { Text(mode) },
+                shape = RoundedCornerShape(if (filterMode == mode) 999.dp else 14.dp),
+            )
+        }
+    }
+
+    feedback?.let { msg ->
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.primaryContainer,
+        ) {
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Text(
+                text = "No matching accounts in \"$filterMode\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(18.dp),
+            )
+        }
+        return
+    }
+
+    filtered.forEach { user ->
+        val initials = user.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Squircle avatar with live emerald online ring
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        Surface(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .then(
+                                    if (user.isOnline) {
+                                        Modifier.border(2.dp, Color(0xFF1B8A5A), SquircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            shape = SquircleShape,
+                            color = if (user.isSuspended) colors.errorContainer else colors.primaryContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (user.isSuspended) colors.onErrorContainer else colors.onPrimaryContainer,
+                                )
+                            }
+                        }
+                        if (user.isOnline || user.isSuspended) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainerLow)
+                                    .padding(2.dp)
+                                    .clip(CircleShape)
+                                    .background(if (user.isSuspended) colors.error else Color(0xFF1B8A5A)),
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = user.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${if (user.isOnline) "Online now" else "Active ${user.lastActiveAt}"} · ${user.activeTokens} token${if (user.activeTokens == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (user.isOnline) Color(0xFF1B8A5A) else colors.onSurfaceVariant,
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (user.isSuspended) colors.errorContainer else colors.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = if (user.isSuspended) "Suspended" else user.roleLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (user.isSuspended) colors.onErrorContainer else colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val actionTitle = if (user.isSuspended) "Reactivate ${user.name}" else "Suspend ${user.name}"
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = actionTitle,
+                                subtitle = "Confirm admin security action with biometrics",
+                                onSuccess = {
+                                    val nextSuspended = !user.isSuspended
+                                    portalState.setUserSuspended(user.id, nextSuspended)
+                                    platformActions.performHapticFeedback(HapticPattern.Warning)
+                                    if (isLive) {
+                                        scope.launch {
+                                            toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), user.id)
+                                                .onSuccess { feedback = if (it) "${user.name} suspended." else "${user.name} reactivated." }
+                                                .onFailure { feedback = "Updated locally (server: ${it.message})" }
+                                        }
+                                    } else {
+                                        feedback = if (nextSuspended) "${user.name} suspended." else "${user.name} reactivated."
+                                    }
+                                },
+                                onError = { err -> feedback = err },
+                            )
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (user.isSuspended) colors.primary else colors.error,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = if (user.isSuspended) Icons.Outlined.CheckCircle else Icons.Outlined.Block,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (user.isSuspended) "Reactivate" else "Suspend")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            portalState.markUserTokensRevoked(user.id)
+                            platformActions.performHapticFeedback(HapticPattern.Tick)
+                            if (isLive) {
+                                scope.launch {
+                                    revokeAdminUserSessions(institution.serverUrl, authToken.orEmpty(), user.id)
+                                        .onSuccess { msg -> feedback = msg }
+                                        .onFailure { err -> feedback = "Revoke failed: ${err.message}" }
+                                }
+                            } else {
+                                feedback = "Signed out ${user.name}'s active sessions."
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sign Out")
+                    }
+                    if (user.email.isNotBlank()) {
+                        Surface(
+                            shape = SquircleShape,
+                            color = colors.surfaceContainerHigh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            IconButton(onClick = { platformActions.openEmail(user.email, subject = "[${institution.shortCode} Admin] Account Notice") }) {
+                                Icon(Icons.Outlined.Email, contentDescription = "Email ${user.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Help Desk Ticket Triage with TimelineCardShape + Bottom Sheet Conversation Thread. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminTicketsSection(
+    account: PortalAccount,
+    tickets: List<AdminHelpTicket>,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+
+    var filterStatus by remember { mutableStateOf("Open") }
+    var activeSheetTicketId by remember { mutableStateOf<String?>(null) }
+    var replyDraft by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    val effectiveTickets = portalState.applyAdminTicketOverrides(tickets)
+    val filters = listOf("Open", "Urgent", "Resolved", "All")
+    val filtered = effectiveTickets.filter { t ->
+        when (filterStatus) {
+            "Open" -> t.status == AdminTicketStatus.Open || t.status == AdminTicketStatus.InProgress
+            "Urgent" -> (t.priority == AdminTicketPriority.Urgent || t.priority == AdminTicketPriority.High) &&
+                t.status != AdminTicketStatus.Resolved && t.status != AdminTicketStatus.Closed
+            "Resolved" -> t.status == AdminTicketStatus.Resolved || t.status == AdminTicketStatus.Closed
+            else -> true
+        }
+    }
+
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(filters) { mode ->
+            FilterChip(
+                selected = filterStatus == mode,
+                onClick = { filterStatus = mode },
+                label = { Text(mode) },
+                shape = RoundedCornerShape(if (filterStatus == mode) 999.dp else 14.dp),
+            )
+        }
+    }
+
+    feedback?.let { msg ->
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.primaryContainer,
+        ) {
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Text(
+                text = "All clear — no tickets in \"$filterStatus\".",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(18.dp),
+            )
+        }
+        return
+    }
+
+    filtered.forEach { ticket ->
+        val isUrgent = ticket.priority == AdminTicketPriority.Urgent || ticket.priority == AdminTicketPriority.High
+        val isResolved = ticket.status == AdminTicketStatus.Resolved || ticket.status == AdminTicketStatus.Closed
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = TimelineCardShape,
+            color = colors.surfaceContainerLow,
+            border = if (isUrgent && !isResolved) BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)) else null,
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isUrgent) colors.errorContainer else colors.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ConfirmationNumber,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = if (isUrgent) colors.onErrorContainer else colors.primary,
+                            )
+                            Text(
+                                text = "#${ticket.id} · ${ticket.priority.label.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isUrgent) colors.onErrorContainer else colors.onSurface,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${ticket.status.label} · ${ticket.createdAt}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                Text(
+                    text = ticket.subject,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "${ticket.reporterName} · ${ticket.reporterEmail}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Text(
+                    text = ticket.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            activeSheetTicketId = ticket.id
+                            replyDraft = ""
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Thread (${ticket.replies.size})")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val nextStatus = if (isResolved) AdminTicketStatus.Open else AdminTicketStatus.Resolved
+                            portalState.setAdminTicketStatus(ticket.id, nextStatus)
+                            platformActions.performHapticFeedback(HapticPattern.Success)
+                            if (isLive) {
+                                scope.launch {
+                                    updateAdminTicketStatus(institution.serverUrl, authToken.orEmpty(), ticket.id, nextStatus.apiValue)
+                                        .onSuccess { feedback = "Ticket #${ticket.id} marked ${nextStatus.label}." }
+                                        .onFailure { err -> feedback = "Updated locally (server: ${err.message})" }
+                                }
+                            } else {
+                                feedback = "Ticket #${ticket.id} marked ${nextStatus.label}."
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (isResolved) "Reopen" else "Resolve")
+                    }
+                }
+            }
+        }
+    }
+
+    val sheetTicket = activeSheetTicketId?.let { id -> effectiveTickets.firstOrNull { it.id == id } }
+    if (sheetTicket != null) {
+        ModalBottomSheet(
+            onDismissRequest = { activeSheetTicketId = null },
+            containerColor = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "TICKET #${sheetTicket.id} · ${sheetTicket.priority.label.uppercase()}",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                    color = colors.primary,
+                )
+                Text(
+                    text = sheetTicket.subject,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "${sheetTicket.reporterName}: ${sheetTicket.message}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                if (sheetTicket.replies.isNotEmpty()) {
+                    HorizontalDivider()
+                    sheetTicket.replies.forEach { reply ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "${reply.author} · ${reply.createdAt}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.primary,
+                                )
+                                Text(text = reply.message, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = replyDraft,
+                        onValueChange = { replyDraft = it },
+                        label = { Text("Reply or tap Mic to dictate") },
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        shape = SquircleShape,
+                        color = colors.primaryContainer,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        IconButton(
+                            onClick = {
+                                platformActions.captureVoiceInput(
+                                    prompt = "Dictate reply for ticket #${sheetTicket.id}",
+                                    onResult = { spoken -> replyDraft = if (replyDraft.isBlank()) spoken else "$replyDraft $spoken" },
+                                    onError = { err -> feedback = err },
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Outlined.Mic, contentDescription = "Dictate reply", tint = colors.onPrimaryContainer)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val clean = replyDraft.trim()
+                        if (clean.isEmpty()) return@Button
+                        portalState.addAdminTicketReply(
+                            ticketId = sheetTicket.id,
+                            reply = AdminTicketReply(
+                                id = "R-${sheetTicket.replies.size + 10}",
+                                author = account.name ?: "Admin",
+                                message = clean,
+                                createdAt = "Just now",
+                            ),
+                        )
+                        if (sheetTicket.status == AdminTicketStatus.Open) {
+                            portalState.setAdminTicketStatus(sheetTicket.id, AdminTicketStatus.InProgress)
+                        }
+                        platformActions.performHapticFeedback(HapticPattern.Success)
+                        replyDraft = ""
+                        if (isLive) {
+                            scope.launch {
+                                replyAdminTicket(institution.serverUrl, authToken.orEmpty(), sheetTicket.id, clean)
+                                    .onSuccess { feedback = "Reply posted to ticket #${sheetTicket.id}." }
+                                    .onFailure { err -> feedback = "Saved locally (server: ${err.message})" }
+                            }
+                        } else {
+                            feedback = "Reply posted to ticket #${sheetTicket.id}."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send Reply")
+                }
+            }
+        }
+    }
+}
+
+/** Grouped 36dp Expressive Settings Surface for Biometric-Guarded Campus Feature Toggles. */
+@Composable
+fun AdminFeatureTogglesCard(
+    toggles: List<AdminFeatureToggle>,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+) {
+    if (toggles.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    var statusNote by remember { mutableStateOf<String?>(null) }
+    val effectiveToggles = portalState.applyFeatureToggleOverrides(toggles)
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(36.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = SquircleShape,
+                        color = colors.primaryContainer,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.ToggleOn, contentDescription = null, tint = colors.onPrimaryContainer)
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Campus Feature Toggles",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Biometric-guarded module kill-switches",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+            }
+
+            effectiveToggles.forEachIndexed { idx, toggle ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = toggle.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = toggle.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = toggle.enabled,
+                        onCheckedChange = { next ->
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = "${if (next) "Enable" else "Disable"} ${toggle.label}",
+                                subtitle = "Confirm live campus module change",
+                                onSuccess = {
+                                    portalState.setFeatureToggle(toggle.key, next)
+                                    platformActions.performHapticFeedback(HapticPattern.Success)
+                                    if (isLive) {
+                                        scope.launch {
+                                            updateAdminFeatureToggle(institution.serverUrl, authToken.orEmpty(), toggle.key, next)
+                                                .onSuccess { statusNote = "${toggle.label} ${if (next) "enabled" else "disabled"} on server." }
+                                                .onFailure { err -> statusNote = "Updated locally (server: ${err.message})" }
+                                        }
+                                    } else {
+                                        statusNote = "${toggle.label} ${if (next) "enabled" else "disabled"}."
+                                    }
+                                },
+                                onError = { err -> statusNote = err },
+                            )
+                        },
+                    )
+                }
+                if (idx < effectiveToggles.lastIndex) {
+                    HorizontalDivider()
+                }
+            }
+
+            statusNote?.let { msg ->
+                Text(text = msg, style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            }
+        }
+    }
+}

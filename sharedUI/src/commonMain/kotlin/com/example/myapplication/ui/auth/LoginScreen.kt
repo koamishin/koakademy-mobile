@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Lock
@@ -427,7 +428,7 @@ fun LoginScreen(
                         color = colors.surfaceContainerLow,
                     ) {
                         Text(
-                            text = "Authenticating against ${institution.subtitle}. Use the KoAkademy student or faculty email and password provisioned by your registrar.",
+                            text = "Authenticating against ${institution.subtitle}. Use the KoAkademy student, faculty, or admin email and password provisioned by your registrar.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp),
@@ -440,7 +441,7 @@ fun LoginScreen(
                         color = colors.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PreviewAccountCard(
                             role = "Student",
                             account = "2024-00123",
@@ -465,10 +466,22 @@ fun LoginScreen(
                                 passwordError = null
                             },
                         )
+                        PreviewAccountCard(
+                            role = "Admin",
+                            account = "A-2024-001",
+                            icon = Icons.Outlined.AdminPanelSettings,
+                            modifier = Modifier.weight(1f),
+                            onPick = {
+                                account = "A-2024-001"
+                                password = previewPassword
+                                accountError = null
+                                passwordError = null
+                            },
+                        )
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Preview password for both accounts: $previewPassword",
+                        text = "Preview password for all accounts: $previewPassword",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )

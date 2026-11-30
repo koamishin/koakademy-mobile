@@ -1,6 +1,8 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.FacultyPortalData
+import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.StudentPortalData
 
@@ -65,6 +67,70 @@ expect suspend fun fetchFacultyPortalFromServer(
     fallbackAccount: PortalAccount,
 ): KoPortalSyncResult<FacultyPortalData>
 
+/** Result of a live student verification call against `POST /api/students/verify`. */
+data class StudentVerifyResult(
+    val exists: Boolean,
+    val studentId: String,
+    val fullName: String,
+    val email: String,
+    val status: GateScanStatus,
+    val note: String,
+    val syncedToServer: Boolean,
+)
+
+/** Fetches live admin overview, pending approvals, and campus pulse from `$serverUrl/api/v1/admin/portal`. */
+expect suspend fun fetchAdminPortalFromServer(
+    serverUrl: String,
+    token: String,
+    fallbackAccount: PortalAccount,
+): KoPortalSyncResult<AdminPortalData>
+
+/** Verifies a scanned or typed student ID/email against `$serverUrl/api/students/verify`. */
+expect suspend fun verifyStudentOnServer(
+    serverUrl: String,
+    token: String,
+    studentId: String,
+    email: String,
+): StudentVerifyResult?
+
+/** Toggles user suspension via `POST /api/v1/admin/users/{userId}/toggle-suspend`. */
+expect suspend fun toggleAdminUserSuspension(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<Boolean>
+
+/** Revokes all active Sanctum tokens & sessions via `POST /api/v1/admin/users/{userId}/revoke-sessions`. */
+expect suspend fun revokeAdminUserSessions(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String>
+
+/** Posts a reply to a help ticket via `POST /api/v1/admin/tickets/{ticketId}/reply`. */
+expect suspend fun replyAdminTicket(
+    serverUrl: String,
+    token: String,
+    ticketId: String,
+    message: String,
+): Result<String>
+
+/** Updates help ticket status via `PATCH /api/v1/admin/tickets/{ticketId}/status`. */
+expect suspend fun updateAdminTicketStatus(
+    serverUrl: String,
+    token: String,
+    ticketId: String,
+    statusApiValue: String,
+): Result<String>
+
+/** Updates an institutional feature toggle via `PATCH /api/v1/admin/feature-toggles`. */
+expect suspend fun updateAdminFeatureToggle(
+    serverUrl: String,
+    token: String,
+    key: String,
+    enabled: Boolean,
+): Result<Boolean>
+
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)
 
@@ -75,3 +141,5 @@ expect fun parseCachedAccount(json: String?): PortalAccount?
 expect fun parseCachedStudentPortal(json: String?): StudentPortalData?
 
 expect fun parseCachedFacultyPortal(json: String?): FacultyPortalData?
+
+expect fun parseCachedAdminPortal(json: String?): AdminPortalData?

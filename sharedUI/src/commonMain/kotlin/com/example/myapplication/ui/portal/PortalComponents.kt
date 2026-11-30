@@ -41,19 +41,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -122,6 +130,10 @@ enum class PortalTab(
     FacultyClasses("Classes", Icons.Outlined.Groups, Icons.Filled.Groups),
     FacultyGrading("Grading", Icons.Outlined.AssignmentTurnedIn, Icons.Filled.AssignmentTurnedIn),
     FacultyInbox("Inbox", Icons.Outlined.MailOutline, Icons.Filled.MailOutline),
+    AdminOverview("Pulse", Icons.Outlined.Dashboard, Icons.Filled.Dashboard),
+    AdminScanner("Scan ID", Icons.Outlined.QrCodeScanner, Icons.Filled.QrCodeScanner),
+    AdminApprovals("Inbox", Icons.Outlined.FactCheck, Icons.Filled.FactCheck),
+    AdminOps("Tools", Icons.Outlined.Build, Icons.Filled.Build),
 }
 
 /**

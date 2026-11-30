@@ -29,12 +29,18 @@ import android.graphics.drawable.Icon
 import android.graphics.pdf.PdfDocument
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.PersistableBundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,6 +105,9 @@ private class AndroidPlatformActions(
     private val context: Context,
     private val onRequestNotificationPermission: ((Boolean) -> Unit) -> Unit,
     private val onRequestDeviceCredentialConfirm: (Intent, () -> Unit, (String) -> Unit) -> Unit,
+    private val onLaunchVoiceInput: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
+    private val onLaunchPhotoCapture: (Uri, String, (String) -> Unit, (String) -> Unit) -> Unit,
+    private val onLaunchQrScanner: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
 ) : PlatformActions {
 
     private val activity: Activity? get() = context.findActivity()
@@ -964,6 +973,102 @@ private class AndroidPlatformActions(
         }.onFailure { onStatus("Could not open the installer: ${it.message}") }
     }
 
+    override fun performHapticFeedback(pattern: HapticPattern) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            val effect = when (pattern) {
+                HapticPattern.Success -> VibrationEffect.createWaveform(longArrayOf(0, 35, 65, 55), intArrayOf(0, 180, 0, 230), -1)
+                HapticPattern.Warning -> VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 90), intArrayOf(0, 210, 0, 210), -1)
+                HapticPattern.Error -> VibrationEffect.createWaveform(longArrayOf(0, 140, 60, 140, 60, 180), intArrayOf(0, 255, 0, 255, 0, 255), -1)
+                HapticPattern.Tick -> VibrationEffect.createOneShot(20, 120)
+            }
+            vibrator.vibrate(effect)
+        }
+    }
+
+    override fun toggleFlashlight(enabled: Boolean, onStatus: (String) -> Unit): Boolean {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        if (manager == null) {
+            onStatus("Camera flash hardware is unavailable on this device.")
+            return false
+        }
+        return runCatching {
+            val cameraId = manager.cameraIdList.firstOrNull { id ->
+                val chars = manager.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val isBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                hasFlash && isBack
+            } ?: manager.cameraIdList.firstOrNull { id ->
+                manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            if (cameraId == null) {
+                onStatus("No flashlight LED detected on this device.")
+                return@runCatching false
+            }
+            manager.setTorchMode(cameraId, enabled)
+            onStatus(if (enabled) "Campus flashlight ON" else "Campus flashlight OFF")
+            enabled
+        }.getOrElse { err ->
+            onStatus("Flashlight unavailable: ${err.message ?: "hardware busy"}")
+            false
+        }
+    }
+
+    override fun captureVoiceInput(
+        prompt: String,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        onLaunchVoiceInput(intent, onResult, onError)
+    }
+
+    override fun capturePhotoEvidence(
+        onCaptured: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        runCatching {
+            val dir = File(context.cacheDir, "evidence").apply { mkdirs() }
+            val photoFile = File(dir, "incident_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            onLaunchPhotoCapture(uri, photoFile.absolutePath, onCaptured, onError)
+        }.onFailure { err ->
+            onError("Could not prepare camera file: ${err.message ?: "storage error"}")
+        }
+    }
+
+    override fun scanStudentQr(
+        onScanned: (String) -> Unit,
+        onInfo: (String) -> Unit,
+    ) {
+        val scanIntent = Intent("com.google.zxing.client.android.SCAN").apply {
+            putExtra("SCAN_MODE", "QR_CODE_MODE")
+            putExtra("PROMPT_MESSAGE", "Align student Digital Campus ID QR inside the frame")
+        }
+        if (scanIntent.resolveActivity(context.packageManager) != null) {
+            onLaunchQrScanner(scanIntent, onScanned, onInfo)
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+        if (clipText.isNotEmpty() && (clipText.contains("koakademy", ignoreCase = true) || clipText.contains("|") || Regex("\\d{4}-\\d{3,}").containsMatchIn(clipText))) {
+            onScanned(clipText)
+            onInfo("Read Digital Campus ID from clipboard")
+        } else {
+            onInfo("Install a QR scanner app or copy a student's Digital Campus ID QR, then tap Scan again — or type their ID below.")
+        }
+    }
+
     override suspend fun testNtfyPoll(
         ntfyServerUrl: String,
         ntfyTopic: String,
@@ -1198,6 +1303,9 @@ actual fun rememberPlatformActions(): PlatformActions {
     val context = LocalContext.current
     var pendingPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingCredentialCallbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
+    var pendingVoiceCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
+    var pendingPhotoCallbacks by remember { mutableStateOf<Triple<String, (String) -> Unit, (String) -> Unit>?>(null) }
+    var pendingQrCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -1220,7 +1328,51 @@ actual fun rememberPlatformActions(): PlatformActions {
         }
     }
 
-    return remember(context, permissionLauncher, credentialLauncher) {
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callbacks = pendingVoiceCallbacks
+        pendingVoiceCallbacks = null
+        if (callbacks != null) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrEmpty()) {
+                callbacks.first.invoke(spoken)
+            } else {
+                callbacks.second.invoke("Voice dictation cancelled.")
+            }
+        }
+    }
+
+    val photoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val pending = pendingPhotoCallbacks
+        pendingPhotoCallbacks = null
+        if (pending != null) {
+            if (success) {
+                pending.second.invoke(pending.first)
+            } else {
+                pending.third.invoke("Photo capture cancelled.")
+            }
+        }
+    }
+
+    val qrScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callbacks = pendingQrCallbacks
+        pendingQrCallbacks = null
+        if (callbacks != null) {
+            val scanned = result.data?.getStringExtra("SCAN_RESULT")?.trim()
+            if (result.resultCode == Activity.RESULT_OK && !scanned.isNullOrEmpty()) {
+                callbacks.first.invoke(scanned)
+            } else {
+                callbacks.second.invoke("QR scan cancelled.")
+            }
+        }
+    }
+
+    return remember(context, permissionLauncher, credentialLauncher, voiceLauncher, photoLauncher, qrScanLauncher) {
         AndroidPlatformActions(
             context = context,
             onRequestNotificationPermission = { callback ->
@@ -1237,6 +1389,30 @@ actual fun rememberPlatformActions(): PlatformActions {
                     .onFailure {
                         pendingCredentialCallbacks = null
                         onError("Unable to open device lock screen.")
+                    }
+            },
+            onLaunchVoiceInput = { intent, onResult, onError ->
+                pendingVoiceCallbacks = onResult to onError
+                runCatching { voiceLauncher.launch(intent) }
+                    .onFailure {
+                        pendingVoiceCallbacks = null
+                        onError("No speech recognition engine found on this device.")
+                    }
+            },
+            onLaunchPhotoCapture = { uri, path, onCaptured, onError ->
+                pendingPhotoCallbacks = Triple(path, onCaptured, onError)
+                runCatching { photoLauncher.launch(uri) }
+                    .onFailure {
+                        pendingPhotoCallbacks = null
+                        onError("No camera app available to capture evidence.")
+                    }
+            },
+            onLaunchQrScanner = { intent, onScanned, onInfo ->
+                pendingQrCallbacks = onScanned to onInfo
+                runCatching { qrScanLauncher.launch(intent) }
+                    .onFailure {
+                        pendingQrCallbacks = null
+                        onInfo("Unable to open QR scanner app.")
                     }
             },
         )

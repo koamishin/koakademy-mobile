@@ -48,13 +48,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.portal.AdminApprovalItem
+import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminFeatureToggle
+import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminTicketReply
+import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
+import com.example.myapplication.portal.FieldIncidentReport
+import com.example.myapplication.portal.GateScanRecord
 import com.example.myapplication.portal.GradingItem
 import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
@@ -66,6 +78,10 @@ import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.admin.AdminApprovalsScreen
+import com.example.myapplication.ui.admin.AdminOpsScreen
+import com.example.myapplication.ui.admin.AdminOverviewScreen
+import com.example.myapplication.ui.admin.AdminScannerScreen
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
@@ -93,6 +109,88 @@ class PortalSessionState {
     var contactedStudents by mutableStateOf<Set<String>>(emptySet())
     var sensitiveAreaUnlocked by mutableStateOf(false)
     var sentReplies by mutableStateOf<Map<String, List<String>>>(emptyMap())
+    var adminApprovalDecisions by mutableStateOf<Map<String, Triple<AdminApprovalStatus, Boolean, String?>>>(emptyMap())
+    var adminGateScans by mutableStateOf<List<GateScanRecord>>(emptyList())
+    var adminBroadcasts by mutableStateOf<List<AdminBroadcastItem>>(emptyList())
+    var adminIncidents by mutableStateOf<List<FieldIncidentReport>>(emptyList())
+    var adminUserSuspensionOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    var adminRevokedTokenUsers by mutableStateOf<Set<String>>(emptySet())
+    var adminTicketStatusOverrides by mutableStateOf<Map<String, AdminTicketStatus>>(emptyMap())
+    var adminTicketAddedReplies by mutableStateOf<Map<String, List<AdminTicketReply>>>(emptyMap())
+    var adminFeatureToggleOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
+
+    fun setUserSuspended(userId: String, suspended: Boolean) {
+        adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
+        if (suspended) adminRevokedTokenUsers = adminRevokedTokenUsers + userId
+    }
+
+    fun markUserTokensRevoked(userId: String) {
+        adminRevokedTokenUsers = adminRevokedTokenUsers + userId
+    }
+
+    fun applyAdminUserOverrides(users: List<AdminManagedUser>): List<AdminManagedUser> = users.map { u ->
+        val suspended = adminUserSuspensionOverrides[u.id] ?: u.isSuspended
+        val tokens = if (u.id in adminRevokedTokenUsers) 0 else u.activeTokens
+        u.copy(
+            isSuspended = suspended,
+            isOnline = if (suspended || u.id in adminRevokedTokenUsers) false else u.isOnline,
+            activeTokens = tokens,
+        )
+    }
+
+    fun setAdminTicketStatus(ticketId: String, status: AdminTicketStatus) {
+        adminTicketStatusOverrides = adminTicketStatusOverrides + (ticketId to status)
+    }
+
+    fun addAdminTicketReply(ticketId: String, reply: AdminTicketReply) {
+        val current = adminTicketAddedReplies[ticketId].orEmpty()
+        adminTicketAddedReplies = adminTicketAddedReplies + (ticketId to (current + reply))
+    }
+
+    fun applyAdminTicketOverrides(tickets: List<AdminHelpTicket>): List<AdminHelpTicket> = tickets.map { t ->
+        val status = adminTicketStatusOverrides[t.id] ?: t.status
+        val extraReplies = adminTicketAddedReplies[t.id].orEmpty()
+        t.copy(status = status, replies = t.replies + extraReplies)
+    }
+
+    fun setFeatureToggle(key: String, enabled: Boolean) {
+        adminFeatureToggleOverrides = adminFeatureToggleOverrides + (key to enabled)
+    }
+
+    fun applyFeatureToggleOverrides(toggles: List<AdminFeatureToggle>): List<AdminFeatureToggle> = toggles.map { t ->
+        val override = adminFeatureToggleOverrides[t.key] ?: return@map t
+        t.copy(enabled = override)
+    }
+
+    fun updateAdminApproval(
+        id: String,
+        status: AdminApprovalStatus,
+        signedByBiometric: Boolean,
+        note: String?,
+    ) {
+        adminApprovalDecisions = adminApprovalDecisions + (id to Triple(status, signedByBiometric, note))
+    }
+
+    fun applyAdminApprovals(items: List<AdminApprovalItem>): List<AdminApprovalItem> = items.map { item ->
+        val decision = adminApprovalDecisions[item.id] ?: return@map item
+        item.copy(
+            status = decision.first,
+            signedByBiometric = decision.second,
+            decisionNote = decision.third ?: item.decisionNote,
+        )
+    }
+
+    fun addGateScan(record: GateScanRecord) {
+        adminGateScans = listOf(record) + adminGateScans
+    }
+
+    fun addAdminBroadcast(item: AdminBroadcastItem) {
+        adminBroadcasts = listOf(item) + adminBroadcasts
+    }
+
+    fun addAdminIncident(report: FieldIncidentReport) {
+        adminIncidents = listOf(report) + adminIncidents
+    }
 
     fun addReply(subject: String, reply: String) {
         val clean = reply.trim()
@@ -193,6 +291,12 @@ fun tabsFor(
         if (institution.supports(KoCapabilities.FACULTY_GRADING)) add(PortalTab.FacultyGrading)
         add(PortalTab.FacultyInbox)
     }
+
+    PortalRole.Admin -> listOf(
+        PortalTab.AdminOverview,
+        PortalTab.AdminApprovals,
+        PortalTab.AdminOps,
+    )
 }
 
 /**
@@ -211,6 +315,8 @@ fun PortalScreen(
     onBiometricLockChange: (Boolean) -> Unit = {},
     studentData: StudentPortalData = SampleStudentPortal,
     facultyDataOverride: FacultyPortalData? = null,
+    adminDataOverride: AdminPortalData? = null,
+    authToken: String? = null,
     syncState: PortalSyncState = PortalSyncState.Demo,
     onRetrySync: () -> Unit = {},
 ) {
@@ -220,7 +326,8 @@ fun PortalScreen(
     val selectedTab = tabs[portalState.selectedTabIndex.coerceIn(0, tabs.lastIndex)]
     val isSensitiveTab = selectedTab == PortalTab.StudentGrades ||
         selectedTab == PortalTab.StudentFinance ||
-        selectedTab == PortalTab.FacultyGrading
+        selectedTab == PortalTab.FacultyGrading ||
+        selectedTab == PortalTab.AdminApprovals
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
 
@@ -230,13 +337,20 @@ fun PortalScreen(
         onDispose { platformActions.setSecureWindow(false) }
     }
     val facultyData = portalState.applyTo(facultyDataOverride ?: SampleFacultyPortal)
-    val badges = if (account.role == PortalRole.Faculty) {
-        mapOf(
+    val adminData = adminDataOverride ?: SampleAdminPortal
+    val pendingAdminApprovals = portalState.applyAdminApprovals(adminData.approvals)
+        .count { it.status == AdminApprovalStatus.Pending }
+    val openAdminTickets = portalState.applyAdminTicketOverrides(adminData.tickets)
+        .count { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }
+    val badges = when (account.role) {
+        PortalRole.Faculty -> mapOf(
             PortalTab.FacultyGrading to facultyData.pendingGrading,
             PortalTab.FacultyInbox to facultyData.unreadMessages,
         )
-    } else {
-        emptyMap()
+        PortalRole.Admin -> mapOf(
+            PortalTab.AdminApprovals to (pendingAdminApprovals + openAdminTickets),
+        )
+        PortalRole.Student -> emptyMap()
     }
 
     fun openTab(tab: PortalTab) {
@@ -272,6 +386,7 @@ fun PortalScreen(
                             !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
                                 PortalRole.Student -> "${studentData.program} · ${studentData.section}"
                                 PortalRole.Faculty -> "Faculty · ${facultyData.department}"
+                                PortalRole.Admin -> "Admin · ${adminData.office}"
                             }
 
                             account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
@@ -281,6 +396,8 @@ fun PortalScreen(
                             } else {
                                 account.role.portalName
                             }
+
+                            account.role == PortalRole.Admin -> "Admin · ${adminData.office}"
 
                             else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
                                 account.id.equals("m.cruz@school.edu", ignoreCase = true)
@@ -387,7 +504,7 @@ fun PortalScreen(
             ) { tab ->
                 val tabLocked = biometricLockEnabled &&
                     !portalState.sensitiveAreaUnlocked &&
-                    (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading)
+                    (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading || tab == PortalTab.AdminApprovals)
 
                 if (tabLocked) {
                     val authCapability = rememberDeviceAuthCapability(platformActions)
@@ -414,6 +531,8 @@ fun PortalScreen(
                         account = account,
                         studentData = studentData,
                         facultyData = facultyData,
+                        adminData = adminData,
+                        authToken = authToken,
                         institution = institution,
                         portalState = portalState,
                         innerPadding = contentPadding,
@@ -508,6 +627,8 @@ private fun PortalSection(
     account: PortalAccount,
     studentData: StudentPortalData,
     facultyData: FacultyPortalData,
+    adminData: AdminPortalData,
+    authToken: String?,
     institution: InstitutionBrandConfig,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
@@ -574,6 +695,42 @@ private fun PortalSection(
                 onMarkUnread = portalState::markUnread,
                 sentRepliesFor = { subject -> portalState.sentReplies[subject].orEmpty() },
                 onSendReply = portalState::addReply,
+            )
+
+            PortalTab.AdminOverview -> AdminOverviewScreen(
+                account = account,
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                innerPadding = innerPadding,
+                onOpenTab = onOpenTab,
+            )
+
+            PortalTab.AdminScanner -> AdminScannerScreen(
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                innerPadding = innerPadding,
+            )
+
+            PortalTab.AdminApprovals -> AdminApprovalsScreen(
+                account = account,
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                innerPadding = innerPadding,
+            )
+
+            PortalTab.AdminOps -> AdminOpsScreen(
+                account = account,
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                innerPadding = innerPadding,
             )
         }
     }

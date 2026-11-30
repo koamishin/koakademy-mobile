@@ -1,0 +1,583 @@
+package com.example.myapplication.portal
+
+/** Category of an administrative approval item handled from mobile. */
+enum class AdminApprovalCategory(val label: String) {
+    Enrollment("Enrollment"),
+    Clearance("Clearance"),
+    Finance("Finance"),
+    Document("Document"),
+}
+
+/** Resolution state of an approval item. */
+enum class AdminApprovalStatus(val label: String) {
+    Pending("Pending"),
+    Approved("Approved"),
+    Returned("Returned"),
+}
+
+/** Campus gate / event student ID verification outcome. */
+enum class GateScanStatus(val label: String) {
+    Verified("Verified"),
+    FinancialHold("Hold"),
+    NotFound("Not found"),
+}
+
+/** An actionable approval item (enrollment, clearance, financial override, registrar document). */
+data class AdminApprovalItem(
+    val id: String,
+    val studentName: String,
+    val studentId: String,
+    val program: String,
+    val category: AdminApprovalCategory,
+    val title: String,
+    val detail: String,
+    val submittedAt: String,
+    val urgent: Boolean = false,
+    val status: AdminApprovalStatus = AdminApprovalStatus.Pending,
+    val signedByBiometric: Boolean = false,
+    val decisionNote: String? = null,
+)
+
+/** A recorded campus gate, library, or event QR verification scan. */
+data class GateScanRecord(
+    val id: String,
+    val studentId: String,
+    val studentName: String,
+    val program: String,
+    val gateLabel: String,
+    val status: GateScanStatus,
+    val note: String,
+    val timestamp: String,
+    val syncedToServer: Boolean = false,
+)
+
+/** An urgent or routine broadcast posted by campus administration. */
+data class AdminBroadcastItem(
+    val id: String,
+    val title: String,
+    val message: String,
+    val audience: String,
+    val urgent: Boolean,
+    val sentAt: String,
+)
+
+/** A mobile-first field inspection or campus incident report with optional camera evidence. */
+data class FieldIncidentReport(
+    val id: String,
+    val location: String,
+    val category: String,
+    val notes: String,
+    val photoPath: String? = null,
+    val timestamp: String,
+)
+
+/** Key campus office contact for one-tap dial/email from Campus Ops. */
+data class CampusKeyContact(
+    val name: String,
+    val role: String,
+    val office: String,
+    val phone: String,
+    val email: String,
+)
+
+/** Known student lookup record for instant offline gate verification when server is unreachable. */
+data class AdminRosterLookup(
+    val studentId: String,
+    val fullName: String,
+    val email: String,
+    val program: String,
+    val status: GateScanStatus,
+    val note: String,
+)
+
+/** Live server infrastructure & online presence metrics from KoAkademy. */
+data class AdminServerMetrics(
+    val onlineTotal: Int = 0,
+    val onlineStudents: Int = 0,
+    val onlineFaculty: Int = 0,
+    val onlineAdmins: Int = 0,
+    val phpVersion: String = "8.4",
+    val laravelVersion: String = "12.x",
+    val environment: String = "production",
+    val dbDriver: String = "mysql",
+    val cacheDriver: String = "redis",
+    val queueDriver: String = "database",
+    val pendingJobs: Int = 0,
+    val failedJobs: Int = 0,
+    val diskUsedPercent: Int = 42,
+    val memoryMb: Int = 64,
+)
+
+/** Single labeled point for native mobile dashboard bar/trend charts. */
+data class AdminChartPoint(
+    val label: String,
+    val value: Int,
+)
+
+/** A user account manageable from the Admin mobile app. */
+data class AdminManagedUser(
+    val id: String,
+    val name: String,
+    val email: String,
+    val role: String,
+    val roleLabel: String,
+    val isOnline: Boolean,
+    val isSuspended: Boolean,
+    val lastActiveAt: String,
+    val activeTokens: Int = 0,
+)
+
+enum class AdminTicketStatus(val label: String, val apiValue: String) {
+    Open("Open", "open"),
+    InProgress("In Progress", "in_progress"),
+    Resolved("Resolved", "resolved"),
+    Closed("Closed", "closed"),
+}
+
+enum class AdminTicketPriority(val label: String) {
+    Low("Low"),
+    Normal("Normal"),
+    High("High"),
+    Urgent("Urgent"),
+}
+
+data class AdminTicketReply(
+    val id: String,
+    val author: String,
+    val message: String,
+    val createdAt: String,
+)
+
+data class AdminHelpTicket(
+    val id: String,
+    val subject: String,
+    val message: String,
+    val type: String,
+    val status: AdminTicketStatus,
+    val priority: AdminTicketPriority,
+    val reporterName: String,
+    val reporterEmail: String,
+    val createdAt: String,
+    val replies: List<AdminTicketReply> = emptyList(),
+)
+
+/** Emergency campus feature toggle / kill-switch controllable from mobile. */
+data class AdminFeatureToggle(
+    val key: String,
+    val label: String,
+    val description: String,
+    val enabled: Boolean,
+)
+
+/** Snapshot of the Admin mobile command center. */
+data class AdminPortalData(
+    val term: String,
+    val office: String,
+    val activeStudents: Int,
+    val activeFaculty: Int,
+    val activeClasses: Int,
+    val gateCheckInsToday: Int,
+    val collectionRatePercent: Int,
+    val serverHealthLabel: String,
+    val approvals: List<AdminApprovalItem>,
+    val recentBroadcasts: List<AdminBroadcastItem>,
+    val keyContacts: List<CampusKeyContact>,
+    val offlineRoster: List<AdminRosterLookup> = emptyList(),
+    val totalUsers: Int = activeStudents + activeFaculty + 24,
+    val suspendedUsers: Int = 0,
+    val serverMetrics: AdminServerMetrics = AdminServerMetrics(),
+    val activitySeries: List<AdminChartPoint> = emptyList(),
+    val managedUsers: List<AdminManagedUser> = emptyList(),
+    val tickets: List<AdminHelpTicket> = emptyList(),
+    val featureToggles: List<AdminFeatureToggle> = emptyList(),
+) {
+    val pendingApprovalsCount: Int
+        get() = approvals.count { it.status == AdminApprovalStatus.Pending }
+
+    val urgentApprovalsCount: Int
+        get() = approvals.count { it.status == AdminApprovalStatus.Pending && it.urgent }
+
+    val openTicketsCount: Int
+        get() = tickets.count { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }
+
+    val urgentTicketsCount: Int
+        get() = tickets.count {
+            (it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress) &&
+                (it.priority == AdminTicketPriority.Urgent || it.priority == AdminTicketPriority.High)
+        }
+}
+
+/**
+ * Extracts a student ID or email from a raw Digital Campus ID QR string, deep link,
+ * or typed input. Supports `koakademy://id?student=...`, `ID:2024-00123`, JSON-like strings,
+ * or plain student IDs / emails.
+ */
+fun parseCampusQrScan(raw: String): Pair<String?, String?> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null to null
+
+    // Query parameters e.g. koakademy://verify?student_id=2024-00123&email=ada@school.edu
+    if (trimmed.contains("?")) {
+        val query = trimmed.substringAfter("?")
+        val params = query.split("&").mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) null else part.substring(0, idx).lowercase() to part.substring(idx + 1)
+        }.toMap()
+        val id = params["student_id"] ?: params["student"] ?: params["id"]
+        val email = params["email"]
+        if (!id.isNullOrBlank() || !email.isNullOrBlank()) {
+            return id?.trim() to email?.trim()
+        }
+    }
+
+    // Pipe-delimited campus ID format e.g. KOAKADEMY|2024-00123|Ada Santos|ada@school.edu
+    if (trimmed.contains("|")) {
+        val tokens = trimmed.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+        val email = tokens.firstOrNull { it.contains("@") }
+        val id = tokens.firstOrNull { Regex("^\\d{4}[-_]?\\d{3,}$").matches(it) }
+            ?: tokens.getOrNull(1)?.takeIf { !it.contains("@") }
+        if (id != null || email != null) return id to email
+    }
+
+    if (trimmed.contains("@") && !trimmed.contains(" ")) {
+        return null to trimmed
+    }
+
+    val cleanedId = trimmed.removePrefix("ID:").removePrefix("id:").trim()
+    return cleanedId to null
+}
+
+/** Exports gate scan logs as a clean RFC-4180 CSV string for registrar/security archival. */
+fun buildGateScanLogCsv(scans: List<GateScanRecord>): String = buildString {
+    appendLine("Timestamp,Gate,Student ID,Student Name,Program,Status,Note,Synced")
+    scans.forEach { scan ->
+        fun esc(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+        appendLine(
+            listOf(
+                esc(scan.timestamp),
+                esc(scan.gateLabel),
+                esc(scan.studentId),
+                esc(scan.studentName),
+                esc(scan.program),
+                esc(scan.status.label),
+                esc(scan.note),
+                if (scan.syncedToServer) "Yes" else "Offline",
+            ).joinToString(","),
+        )
+    }
+}
+
+/** Exports biometric-signed approval audit decisions as CSV. */
+fun buildApprovalAuditCsv(approvals: List<AdminApprovalItem>): String = buildString {
+    appendLine("ID,Category,Student ID,Student Name,Request,Status,Biometric Signed,Note")
+    approvals.forEach { item ->
+        fun esc(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+        appendLine(
+            listOf(
+                esc(item.id),
+                esc(item.category.label),
+                esc(item.studentId),
+                esc(item.studentName),
+                esc(item.title),
+                esc(item.status.label),
+                if (item.signedByBiometric) "Yes" else "No",
+                esc(item.decisionNote.orEmpty()),
+            ).joinToString(","),
+        )
+    }
+}
+
+val SampleAdminPortal = AdminPortalData(
+    term = "2nd Semester · AY 2026–2027",
+    office = "Office of the Registrar & Campus Operations",
+    activeStudents = 2480,
+    activeFaculty = 134,
+    activeClasses = 312,
+    gateCheckInsToday = 1642,
+    collectionRatePercent = 87,
+    serverHealthLabel = "All campus services healthy",
+    approvals = listOf(
+        AdminApprovalItem(
+            id = "APR-1042",
+            studentName = "Ada Santos",
+            studentId = "2024-00123",
+            program = "BSCS 2A",
+            category = AdminApprovalCategory.Enrollment,
+            title = "Late subject add · CS 204 Lab",
+            detail = "Department chair endorsed; 21/24 units within load cap.",
+            submittedAt = "12m ago",
+            urgent = true,
+        ),
+        AdminApprovalItem(
+            id = "APR-1041",
+            studentName = "Marco Villanueva",
+            studentId = "2023-00819",
+            program = "BSIT 3B",
+            category = AdminApprovalCategory.Clearance,
+            title = "Final exam clearance override",
+            detail = "Promissory note verified by Bursar; remaining ₱4,500 due Friday.",
+            submittedAt = "38m ago",
+            urgent = true,
+        ),
+        AdminApprovalItem(
+            id = "APR-1039",
+            studentName = "Clarisse Mendoza",
+            studentId = "2022-00412",
+            program = "BSA 4A",
+            category = AdminApprovalCategory.Finance,
+            title = "Academic scholarship tuition waiver",
+            detail = "Dean's Lister 50% tuition grant · GWA 1.28 verified.",
+            submittedAt = "1h ago",
+            urgent = false,
+        ),
+        AdminApprovalItem(
+            id = "APR-1036",
+            studentName = "Rafael Lim",
+            studentId = "2025-01102",
+            program = "BSCS 1C",
+            category = AdminApprovalCategory.Document,
+            title = "Certificate of Good Moral Character",
+            detail = "Requested for DOST scholarship renewal · no disciplinary record.",
+            submittedAt = "3h ago",
+            urgent = false,
+        ),
+        AdminApprovalItem(
+            id = "APR-1034",
+            studentName = "Bianca Torres",
+            studentId = "2024-00588",
+            program = "BSN 2A",
+            category = AdminApprovalCategory.Clearance,
+            title = "Clinical rotation library clearance",
+            detail = "All 4 borrowed reference texts returned at Main Library.",
+            submittedAt = "5h ago",
+            urgent = false,
+        ),
+    ),
+    recentBroadcasts = listOf(
+        AdminBroadcastItem(
+            id = "BC-901",
+            title = "Midterm permit validation open",
+            message = "Students may present their Digital Campus ID QR at Main Gate and exam rooms starting 7:00 AM.",
+            audience = "All Students & Faculty",
+            urgent = false,
+            sentAt = "Today · 7:15 AM",
+        ),
+        AdminBroadcastItem(
+            id = "BC-900",
+            title = "Science Wing Room 302 relocated",
+            message = "AC maintenance in progress; 10:00 AM–2:00 PM classes moved to Engineering Hall 204.",
+            audience = "College of Computing & Engineering",
+            urgent = true,
+            sentAt = "Yesterday · 4:40 PM",
+        ),
+    ),
+    keyContacts = listOf(
+        CampusKeyContact(
+            name = "Chief Mateo Navarro",
+            role = "Head of Campus Security",
+            office = "Main Gate Command Post",
+            phone = "+63285550199",
+            email = "security@school.edu",
+        ),
+        CampusKeyContact(
+            name = "Engr. Paolo Bautista",
+            role = "IT Infrastructure & Network Lead",
+            office = "MIS Data Center · Rm 104",
+            phone = "+63285550188",
+            email = "itsupport@school.edu",
+        ),
+        CampusKeyContact(
+            name = "Atty. Sofia Delgado",
+            role = "Dean of Student Affairs",
+            office = "Student Center · 2F",
+            phone = "+63285550177",
+            email = "osa@school.edu",
+        ),
+        CampusKeyContact(
+            name = "Ms. Lorna Perez",
+            role = "Chief Bursar & Cashier",
+            office = "Finance Wing · Window 1",
+            phone = "+63285550166",
+            email = "bursar@school.edu",
+        ),
+    ),
+    offlineRoster = listOf(
+        AdminRosterLookup(
+            studentId = "2024-00123",
+            fullName = "Ada Santos",
+            email = "ada.santos@school.edu",
+            program = "BS Computer Science · 2nd Year · CS-2A",
+            status = GateScanStatus.Verified,
+            note = "Enrolled · Cleared for campus & exams",
+        ),
+        AdminRosterLookup(
+            studentId = "2023-00819",
+            fullName = "Marco Villanueva",
+            email = "m.villanueva@school.edu",
+            program = "BS Information Technology · 3rd Year · IT-3B",
+            status = GateScanStatus.FinancialHold,
+            note = "Pending Bursar clearance · ₱4,500 balance",
+        ),
+        AdminRosterLookup(
+            studentId = "2022-00412",
+            fullName = "Clarisse Mendoza",
+            email = "c.mendoza@school.edu",
+            program = "BS Accountancy · 4th Year · BSA-4A",
+            status = GateScanStatus.Verified,
+            note = "Enrolled · Dean's Lister · Cleared",
+        ),
+    ),
+    totalUsers = 2638,
+    suspendedUsers = 2,
+    serverMetrics = AdminServerMetrics(
+        onlineTotal = 184,
+        onlineStudents = 152,
+        onlineFaculty = 26,
+        onlineAdmins = 6,
+        phpVersion = "8.4.5",
+        laravelVersion = "12.4",
+        environment = "production",
+        dbDriver = "mysql",
+        cacheDriver = "redis",
+        queueDriver = "redis",
+        pendingJobs = 3,
+        failedJobs = 0,
+        diskUsedPercent = 48,
+        memoryMb = 92,
+    ),
+    activitySeries = listOf(
+        AdminChartPoint("Wed", 612),
+        AdminChartPoint("Thu", 745),
+        AdminChartPoint("Fri", 698),
+        AdminChartPoint("Sat", 284),
+        AdminChartPoint("Sun", 196),
+        AdminChartPoint("Mon", 884),
+        AdminChartPoint("Tue", 942),
+    ),
+    managedUsers = listOf(
+        AdminManagedUser(
+            id = "101",
+            name = "Ada Santos",
+            email = "ada.santos@school.edu",
+            role = "student",
+            roleLabel = "Student",
+            isOnline = true,
+            isSuspended = false,
+            lastActiveAt = "Active now",
+            activeTokens = 2,
+        ),
+        AdminManagedUser(
+            id = "102",
+            name = "Marisol Cruz",
+            email = "m.cruz@school.edu",
+            role = "instructor",
+            roleLabel = "Instructor",
+            isOnline = true,
+            isSuspended = false,
+            lastActiveAt = "2m ago",
+            activeTokens = 1,
+        ),
+        AdminManagedUser(
+            id = "103",
+            name = "Marco Villanueva",
+            email = "m.villanueva@school.edu",
+            role = "student",
+            roleLabel = "Student",
+            isOnline = false,
+            isSuspended = false,
+            lastActiveAt = "1h ago",
+            activeTokens = 1,
+        ),
+        AdminManagedUser(
+            id = "104",
+            name = "Engr. Paolo Bautista",
+            email = "itsupport@school.edu",
+            role = "it_support",
+            roleLabel = "IT Support",
+            isOnline = true,
+            isSuspended = false,
+            lastActiveAt = "Active now",
+            activeTokens = 3,
+        ),
+        AdminManagedUser(
+            id = "105",
+            name = "Daniel Gomez",
+            email = "d.gomez@school.edu",
+            role = "student",
+            roleLabel = "Student",
+            isOnline = false,
+            isSuspended = true,
+            lastActiveAt = "3d ago",
+            activeTokens = 0,
+        ),
+    ),
+    tickets = listOf(
+        AdminHelpTicket(
+            id = "408",
+            subject = "Unable to view midterm grade sheet in CS 204",
+            message = "I submitted my midterm exam last Friday, but the mobile portal still shows Pending.",
+            type = "academic",
+            status = AdminTicketStatus.Open,
+            priority = AdminTicketPriority.High,
+            reporterName = "Ada Santos",
+            reporterEmail = "ada.santos@school.edu",
+            createdAt = "18m ago",
+        ),
+        AdminHelpTicket(
+            id = "407",
+            subject = "OR #2026-8834 payment not reflected on balance",
+            message = "Paid ₱4,500 at Window 2 this morning; my clearance is still on hold for tomorrow's exam.",
+            type = "finance",
+            status = AdminTicketStatus.Open,
+            priority = AdminTicketPriority.Urgent,
+            reporterName = "Marco Villanueva",
+            reporterEmail = "m.villanueva@school.edu",
+            createdAt = "42m ago",
+        ),
+        AdminHelpTicket(
+            id = "405",
+            subject = "Request passkey reset after phone replacement",
+            message = "Switched to a new Android phone and need my previous session tokens revoked.",
+            type = "account",
+            status = AdminTicketStatus.InProgress,
+            priority = AdminTicketPriority.Normal,
+            reporterName = "Marisol Cruz",
+            reporterEmail = "m.cruz@school.edu",
+            createdAt = "2h ago",
+            replies = listOf(
+                AdminTicketReply(
+                    id = "R-1",
+                    author = "Elena Reyes",
+                    message = "Revoking your old mobile tokens now — please try signing in again.",
+                    createdAt = "1h ago",
+                ),
+            ),
+        ),
+    ),
+    featureToggles = listOf(
+        AdminFeatureToggle(
+            key = "online_enrollment_enabled",
+            label = "Online Enrollment",
+            description = "Allow students to submit online enrollment requests.",
+            enabled = true,
+        ),
+        AdminFeatureToggle(
+            key = "enable_clearance_check",
+            label = "Clearance Gate Check",
+            description = "Require office clearances before exam/enrollment release.",
+            enabled = true,
+        ),
+        AdminFeatureToggle(
+            key = "enable_qr_codes",
+            label = "Campus QR Verification",
+            description = "Enable Digital Campus ID & mobile connect QR codes.",
+            enabled = true,
+        ),
+        AdminFeatureToggle(
+            key = "library_module_enabled",
+            label = "Library Module",
+            description = "Expose library catalog and borrowing checks.",
+            enabled = false,
+        ),
+    ),
+)

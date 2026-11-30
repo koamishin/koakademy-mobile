@@ -1,0 +1,101 @@
+package com.example.myapplication.ui
+
+import com.example.myapplication.portal.AdminTicketPriority
+import com.example.myapplication.portal.AdminTicketStatus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class AdminPortalParserTest {
+
+    @Test
+    fun parsesServerMetricsOnlinePresenceUsersTicketsAndToggles() {
+        val json = """
+            {
+              "data": {
+                "term": "2nd Sem · 2026-2027",
+                "server_health": "All campus services healthy",
+                "stats": {
+                  "active_students": 1200,
+                  "active_faculty": 80,
+                  "active_classes": 140,
+                  "collection_rate_percent": 91,
+                  "total_users": 1300,
+                  "suspended_users": 3
+                },
+                "server_metrics": {
+                  "online_total": 95,
+                  "online_students": 80,
+                  "online_faculty": 11,
+                  "online_admins": 4,
+                  "php_version": "8.4.5",
+                  "laravel_version": "12.4",
+                  "environment": "production",
+                  "db_driver": "mysql",
+                  "cache_driver": "redis",
+                  "queue_driver": "redis",
+                  "pending_jobs": 2,
+                  "failed_jobs": 1,
+                  "disk_used_percent": 62,
+                  "memory_mb": 128
+                },
+                "activity_series": [
+                  {"label": "Mon", "value": 410},
+                  {"label": "Tue", "value": 520}
+                ],
+                "users": [
+                  {
+                    "id": "42",
+                    "name": "Ada Santos",
+                    "email": "ada@school.edu",
+                    "role": "student",
+                    "role_label": "Student",
+                    "is_online": true,
+                    "is_suspended": false,
+                    "last_active_at": "Active now",
+                    "active_tokens": 2
+                  }
+                ],
+                "tickets": [
+                  {
+                    "id": "99",
+                    "subject": "Cannot view balance",
+                    "message": "Portal shows 0",
+                    "type": "finance",
+                    "status": "in_progress",
+                    "priority": "urgent",
+                    "reporter_name": "Ada Santos",
+                    "reporter_email": "ada@school.edu",
+                    "created_at": "5m ago",
+                    "replies": [
+                      {"id": "1", "author": "Admin", "message": "Checking now", "created_at": "2m ago"}
+                    ]
+                  }
+                ],
+                "feature_toggles": [
+                  {"key": "online_enrollment_enabled", "label": "Online Enrollment", "description": "Allow online enrollment", "enabled": true}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedAdminPortal(json))
+        assertEquals(95, parsed.serverMetrics.onlineTotal)
+        assertEquals(80, parsed.serverMetrics.onlineStudents)
+        assertEquals(11, parsed.serverMetrics.onlineFaculty)
+        assertEquals(4, parsed.serverMetrics.onlineAdmins)
+        assertEquals(1, parsed.serverMetrics.failedJobs)
+        assertEquals(62, parsed.serverMetrics.diskUsedPercent)
+        assertEquals(2, parsed.activitySeries.size)
+        assertEquals(520, parsed.activitySeries[1].value)
+        assertEquals(1, parsed.managedUsers.size)
+        assertTrue(parsed.managedUsers.first().isOnline)
+        assertEquals(1, parsed.tickets.size)
+        assertEquals(AdminTicketStatus.InProgress, parsed.tickets.first().status)
+        assertEquals(AdminTicketPriority.Urgent, parsed.tickets.first().priority)
+        assertEquals(1, parsed.tickets.first().replies.size)
+        assertEquals(1, parsed.featureToggles.size)
+        assertTrue(parsed.featureToggles.first().enabled)
+    }
+}
