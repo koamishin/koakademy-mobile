@@ -71,7 +71,9 @@ Institutions that want their **own Google Play package ID, permanent app drawer 
    ./gradlew :androidApp:assembleRelease -PbrandFile=path/to/school-brand.properties
    ./gradlew :androidApp:bundleRelease -PbrandFile=path/to/school-brand.properties
    ```
-4. When upstream KoAkademy Mobile releases a new version tag (e.g. `v1.4.0`), bump `upstream_ref` in your workflow YAML and re-run **with zero merge conflicts**.
+4. Automatic & manual upstream updates:
+   - Templates created from `koamishin/koakademy-mobile-whitelabel` include a built-in sync check (`schedule` every 6 hours + `repository_dispatch` `upstream-release`) that detects new upstream releases (e.g. `v0.1`, `v1.4.0`), builds your branded APK + AAB against that release tag with **zero merge conflicts**, and publishes a matching GitHub Release automatically.
+   - Or run **Actions → Release School Branded App → Run workflow** anytime with a custom `upstream_ref`.
 
 ---
 
