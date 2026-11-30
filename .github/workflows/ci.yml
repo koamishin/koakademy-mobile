@@ -28,3 +28,26 @@ jobs:
 
       - name: Verify Tier 2 white-label overlay build
         run: ./gradlew :androidApp:assembleDebug -PbrandFile=docs/white-label-template/school-brand.properties --no-daemon
+
+      - name: Verify server-logo launcher icon generator
+        run: |
+          python3 -m pip install --quiet pillow
+          mkdir -p "$RUNNER_TEMP/fake/api/v1/public"
+          python3 -c "from PIL import Image; Image.new('RGB',(300,200),(200,30,30)).save('$RUNNER_TEMP/fake/logo.png')"
+          echo '{"institution":{"logo_url":"/logo.png"}}' > "$RUNNER_TEMP/fake/api/v1/public/mobile-config"
+          (cd "$RUNNER_TEMP/fake" && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 2
+          python3 scripts/ci/fetch_server_icon.py --server-url http://127.0.0.1:8765 --out-dir "$RUNNER_TEMP/icons"
+          test -f "$RUNNER_TEMP/icons/drawable-nodpi/ic_brand_foreground.png"
+          test -f "$RUNNER_TEMP/icons/mipmap-xxxhdpi/ic_launcher.png"
+          test -f "$RUNNER_TEMP/icons/mipmap-anydpi-v26/ic_launcher.xml"
+
+      - name: Verify throwaway signing and icon overlay produce an installable APK
+        run: |
+          export RUNNER_TEMP="${RUNNER_TEMP}"
+          GITHUB_ENV="$RUNNER_TEMP/envfile"; : > "$GITHUB_ENV"; export GITHUB_ENV
+          bash scripts/ci/ensure_keystore.sh
+          set -a; source "$GITHUB_ENV"; set +a
+          ./gradlew :androidApp:assembleRelease -PbrandResDir="$RUNNER_TEMP/icons" --no-daemon
+          APKSIGNER="$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)"
+          "$APKSIGNER" verify --verbose androidApp/build/outputs/apk/release/*.apk
