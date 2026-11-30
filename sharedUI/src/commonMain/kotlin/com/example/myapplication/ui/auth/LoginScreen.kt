@@ -47,7 +47,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.example.myapplication.auth.AuthMethods
 import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.auth.advertisedAuthMethods
+import com.example.myapplication.ui.exchangeSocialAuthCode
 import com.example.myapplication.ui.fetchAuthMethods
 import com.example.myapplication.ui.verifyMagicLink
 import androidx.compose.runtime.getValue
@@ -103,6 +105,8 @@ fun LoginScreen(
     onLiveSignIn: (KoLoginResult.Success) -> Unit = { onSignIn(it.account.id) },
     pendingMagicLink: MagicLinkTarget? = null,
     onConsumeMagicLink: () -> Unit = {},
+    pendingSocialCallback: SocialCallbackTarget? = null,
+    onConsumeSocialCallback: () -> Unit = {},
 ) {
     var account by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -113,6 +117,7 @@ fun LoginScreen(
     var isAuthenticating by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showEmailSheet by remember { mutableStateOf(false) }
+    var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
     val passwordFocus = remember { FocusRequester() }
@@ -132,13 +137,23 @@ fun LoginScreen(
                 emailOtp = fetched.emailOtp || advertised.emailOtp,
                 passkeys = fetched.passkeys || advertised.passkeys,
                 googleClientId = fetched.googleClientId,
+                socialProviders = fetched.socialProviders,
             )
         }
     }
 
     fun handleLoginResult(result: KoLoginResult) {
         when (result) {
-            is KoLoginResult.Success -> onLiveSignIn(result)
+            is KoLoginResult.Success -> {
+                pendingTwoFactor = null
+                onLiveSignIn(result)
+            }
+
+            is KoLoginResult.TwoFactorRequired -> {
+                authError = null
+                pendingTwoFactor = result
+            }
+
             is KoLoginResult.Failure -> authError = result.message
         }
     }
@@ -156,6 +171,25 @@ fun LoginScreen(
                 isAuthenticating = true
                 authError = null
                 val result = verifyMagicLink(institution.serverUrl, target.token)
+                isAuthenticating = false
+                handleLoginResult(result)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingSocialCallback) {
+        val target = pendingSocialCallback ?: return@LaunchedEffect
+        onConsumeSocialCallback()
+        val linkServer = target.serverUrl
+        when {
+            !useLiveAuth -> authError = "Connect to your campus server before finishing social sign-in."
+            linkServer != null && !linkServer.equals(institution.serverUrl.trimEnd('/'), ignoreCase = true) ->
+                authError = "That sign-in callback is for $linkServer. Switch to that campus first."
+
+            else -> {
+                isAuthenticating = true
+                authError = null
+                val result = exchangeSocialAuthCode(institution.serverUrl, target.code)
                 isAuthenticating = false
                 handleLoginResult(result)
             }
@@ -182,10 +216,7 @@ fun LoginScreen(
                         password = password,
                     )
                     isAuthenticating = false
-                    when (result) {
-                        is KoLoginResult.Success -> onLiveSignIn(result)
-                        is KoLoginResult.Failure -> authError = result.message
-                    }
+                    handleLoginResult(result)
                 }
             }
         }
@@ -355,7 +386,7 @@ fun LoginScreen(
                                     color = colors.onPrimary,
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text("Signing inâ€¦", style = MaterialTheme.typography.titleSmall)
+                                Text("Signing in…", style = MaterialTheme.typography.titleSmall)
                             } else {
                                 Text("Sign in", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.width(8.dp))
@@ -470,6 +501,18 @@ fun LoginScreen(
             initialEmail = account,
             onLoginResult = ::handleLoginResult,
             onDismiss = { showEmailSheet = false },
+        )
+    }
+
+    pendingTwoFactor?.let { challenge ->
+        TwoFactorChallengeSheet(
+            challenge = challenge,
+            serverUrl = institution.serverUrl,
+            onSuccess = { success ->
+                pendingTwoFactor = null
+                onLiveSignIn(success)
+            },
+            onDismiss = { pendingTwoFactor = null },
         )
     }
 }

@@ -19,8 +19,10 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.auth.ThemePreference
 import com.example.myapplication.auth.parseMagicLinkDeepLink
+import com.example.myapplication.auth.parseSocialCallbackDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
 import com.example.myapplication.widget.KoAkademyWidget
@@ -29,10 +31,12 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var pendingConnectServer by mutableStateOf<String?>(null)
     private var pendingMagicLink by mutableStateOf<MagicLinkTarget?>(null)
+    private var pendingSocialCallback by mutableStateOf<SocialCallbackTarget?>(null)
 
     private fun routeDeepLink(intent: Intent?) {
         val link = intent?.dataString ?: return
         parseMagicLinkDeepLink(link)?.let { pendingMagicLink = it; return }
+        parseSocialCallbackDeepLink(link)?.let { pendingSocialCallback = it; return }
         parseConnectDeepLink(link)?.let { pendingConnectServer = it }
     }
 
@@ -84,6 +88,8 @@ class MainActivity : ComponentActivity() {
                 onConsumeConnectUrl = { pendingConnectServer = null },
                 pendingMagicLink = pendingMagicLink,
                 onConsumeMagicLink = { pendingMagicLink = null },
+                pendingSocialCallback = pendingSocialCallback,
+                onConsumeSocialCallback = { pendingSocialCallback = null },
                 onDarkThemeChange = { currentDark = it },
                 onInstitutionChanged = {
                     lifecycleScope.launch {

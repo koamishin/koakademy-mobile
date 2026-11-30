@@ -139,9 +139,19 @@ interface PlatformActions {
     suspend fun getPasskeyAssertion(requestOptionsJson: String): NativeCredentialResult =
         NativeCredentialResult.Unavailable("Passkeys aren't supported on this platform.")
 
+    /**
+     * Shows the system passkey creation sheet for a WebAuthn `PublicKeyCredentialCreationOptions`
+     * JSON and returns the `RegistrationResponseJSON` to persist on the server.
+     */
+    suspend fun createPasskey(creationOptionsJson: String): NativeCredentialResult =
+        NativeCredentialResult.Unavailable("Passkey creation isn't supported on this platform.")
+
     /** Shows the system "Sign in with Google" sheet and returns a Google ID token. */
     suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult =
         NativeCredentialResult.Unavailable("Google sign-in isn't supported on this platform.")
+
+    /** Opens an OAuth sign-in URL in the platform's native browser / Custom Tab. */
+    fun openExternalAuthUrl(url: String) {}
 
     /** Plain HTTPS GET used by the self-update checker. Returns null on any failure. */
     suspend fun httpGetText(url: String): String? = null

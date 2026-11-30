@@ -45,11 +45,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.CreateCredentialNoCreateOptionException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
@@ -793,6 +798,41 @@ private class AndroidPlatformActions(
                 NativeCredentialResult.Failure("Unexpected credential type returned.")
             }
         }
+    }
+
+    override suspend fun createPasskey(creationOptionsJson: String): NativeCredentialResult {
+        val act = activity ?: return NativeCredentialResult.Failure("No active window available for passkeys.")
+        return try {
+            val request = CreatePublicKeyCredentialRequest(requestJson = creationOptionsJson)
+            val response = CredentialManager.create(act).createCredential(act, request)
+            if (response is CreatePublicKeyCredentialResponse) {
+                NativeCredentialResult.Success(response.registrationResponseJson)
+            } else {
+                NativeCredentialResult.Failure("Unexpected passkey registration response.")
+            }
+        } catch (_: CreateCredentialCancellationException) {
+            NativeCredentialResult.Cancelled
+        } catch (_: CreateCredentialNoCreateOptionException) {
+            NativeCredentialResult.Unavailable(
+                "No passkey provider is enabled on this device. Enable Google Password Manager or another passkey provider in Android settings.",
+            )
+        } catch (e: CreateCredentialException) {
+            NativeCredentialResult.Failure(
+                e.message?.takeIf { it.isNotBlank() } ?: "Couldn't create passkey on this device.",
+            )
+        }
+    }
+
+    override fun openExternalAuthUrl(url: String) {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        val extras = android.os.Bundle().apply {
+            putBinder("android.support.customtabs.extra.SESSION", null)
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            putExtras(extras)
+            putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+        }
+        startSafely(intent)
     }
 
     override suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult {

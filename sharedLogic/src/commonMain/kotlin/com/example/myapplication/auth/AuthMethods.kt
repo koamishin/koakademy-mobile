@@ -6,6 +6,16 @@ import com.example.myapplication.server.decodePercentEncoded
 import com.example.myapplication.server.normalizeServerUrl
 
 /**
+ * A social OAuth provider advertised by the school's KoAkademy server
+ * (mirrors `SocialiteProviderService::enabledProviders()` in the web portal).
+ */
+data class SocialProvider(
+    val key: String,
+    val label: String,
+    val redirectUrl: String? = null,
+)
+
+/**
  * Sign-in methods a KoAkademy server offers besides username + password. Resolved from the
  * server's `GET /api/v1/auth/methods` manifest, falling back to the capability list advertised by
  * `/api/v1/public/mobile-config`.
@@ -15,39 +25,75 @@ data class AuthMethods(
     val magicLink: Boolean = false,
     val emailOtp: Boolean = false,
     val passkeys: Boolean = false,
-    /** OAuth *web* client id the server uses to validate Google ID tokens; null disables Google. */
+    /** OAuth *web* client id the server uses to validate Google ID tokens; null disables native Google. */
     val googleClientId: String? = null,
+    /** Enabled Socialite providers (google, github, facebook, twitter, linkedin). */
+    val socialProviders: List<SocialProvider> = emptyList(),
 ) {
     val google: Boolean get() = !googleClientId.isNullOrBlank()
     val hasPasswordlessEmail: Boolean get() = magicLink || emailOtp
-    val hasAlternatives: Boolean get() = passkeys || hasPasswordlessEmail || google
+
+    /** Social providers that launch via native browser/Custom Tabs (non-Google, or Google without client_id). */
+    val webSocialProviders: List<SocialProvider>
+        get() = socialProviders.filter { provider ->
+            !(provider.key.equals("google", ignoreCase = true) && google)
+        }
+
+    val hasAlternatives: Boolean
+        get() = passkeys || hasPasswordlessEmail || google || webSocialProviders.isNotEmpty()
 }
 
 /** Best-effort methods derived purely from advertised capabilities (no network). */
 fun InstitutionBrandConfig.advertisedAuthMethods(): AuthMethods = AuthMethods(
-    passwordReset = supports(KoCapabilities.AUTH_PASSWORD_RESET),
+    passwordReset = supports(KoCapabilities.AUTH_PASSWORD_RESET) || !isDemo,
     magicLink = supports(KoCapabilities.AUTH_MAGIC_LINK),
     emailOtp = supports(KoCapabilities.AUTH_EMAIL_OTP),
     passkeys = supports(KoCapabilities.AUTH_PASSKEYS),
     googleClientId = null,
+    socialProviders = emptyList(),
 )
 
 /** A magic-link sign-in token extracted from an opened link. */
 data class MagicLinkTarget(val token: String, val serverUrl: String?)
 
+/** A one-time social sign-in exchange code extracted from an OAuth callback deep link. */
+data class SocialCallbackTarget(val code: String, val serverUrl: String?)
+
 private const val CUSTOM_MAGIC_PREFIX = "koakademy://auth/magic"
 private const val HTTPS_MAGIC_PATH = "/mobile/magic-link"
+private const val CUSTOM_SOCIAL_PREFIX = "koakademy://auth/social"
+private const val HTTPS_SOCIAL_PATH = "/mobile/social-callback"
 
 /**
  * Parses `koakademy://auth/magic?token=…[&server=…]` or the verified App Link
  * `https://portal.school.edu/mobile/magic-link?token=…`.
  */
 fun parseMagicLinkDeepLink(uri: String): MagicLinkTarget? {
+    val (params, inferredServer) = parseAuthLink(uri, CUSTOM_MAGIC_PREFIX, HTTPS_MAGIC_PATH) ?: return null
+    val token = params["token"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return MagicLinkTarget(token = token, serverUrl = inferredServer)
+}
+
+/**
+ * Parses `koakademy://auth/social?code=…[&server=…]` or the verified App Link
+ * `https://portal.school.edu/mobile/social-callback?code=…`.
+ */
+fun parseSocialCallbackDeepLink(uri: String): SocialCallbackTarget? {
+    val (params, inferredServer) = parseAuthLink(uri, CUSTOM_SOCIAL_PREFIX, HTTPS_SOCIAL_PATH) ?: return null
+    val code = (params["code"] ?: params["token"])?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return SocialCallbackTarget(code = code, serverUrl = inferredServer)
+}
+
+private fun parseAuthLink(
+    uri: String,
+    customPrefix: String,
+    httpsPath: String,
+): Pair<Map<String, String>, String?>? {
     val trimmed = uri.trim().substringBefore('#')
     val lower = trimmed.lowercase()
-    val isCustom = lower.startsWith(CUSTOM_MAGIC_PREFIX)
+    val isCustom = lower.startsWith(customPrefix)
     val isHttps = (lower.startsWith("https://") || lower.startsWith("http://")) &&
-        HTTPS_MAGIC_PATH in lower
+        httpsPath in lower
     if (!isCustom && !isHttps) return null
 
     val params = trimmed.substringAfter('?', "")
@@ -57,18 +103,17 @@ fun parseMagicLinkDeepLink(uri: String): MagicLinkTarget? {
             if (idx <= 0) null else pair.substring(0, idx) to decodePercentEncoded(pair.substring(idx + 1))
         }
         .toMap()
-    val token = params["token"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
 
     val server = params["server"]?.let(::normalizeServerUrl)
-        ?: if (isHttps) normalizeServerUrl(trimmed.substringBefore(HTTPS_MAGIC_PATH, "")) else null
-    return MagicLinkTarget(token = token, serverUrl = server)
+        ?: if (isHttps) normalizeServerUrl(trimmed.substringBefore(httpsPath, "")) else null
+    return params to server
 }
 
 private val EmailShape = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
 
 fun isValidEmail(value: String): Boolean = EmailShape.matches(value.trim())
 
-/** Password policy shared by the reset form (mirrors the web portal's 8 character minimum). */
+/** Password policy shared by the reset & change-password forms (mirrors the web portal's 8-char minimum). */
 fun validateNewPassword(password: String, confirmation: String): String? = when {
     password.length < 8 -> "Use at least 8 characters"
     password != confirmation -> "Passwords don't match"

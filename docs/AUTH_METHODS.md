@@ -1,50 +1,82 @@
-# Mobile sign-in methods (server contract)
+# Mobile sign-in methods (KoAkademy server contract)
 
-The app mirrors the web portal's sign-in options natively. Every method ends in the same Sanctum
-bearer-token response as `POST /api/v1/auth/login`:
+KoAkademy Mobile mirrors the KoAkademy web portal's authentication methods using native Android
+platform APIs (**Credential Manager** for Passkeys & Sign in with Google, **App Links / deep links**
+for Magic Links & Social OAuth callbacks, and **Material 3 Expressive** sheets for 2FA, password
+reset, and passkey management).
+
+Every sign-in method terminates in the same Sanctum response as `POST /api/v1/auth/login`:
 
 ```json
 { "data": { "token": "…", "user": { "name": "…", "email": "…", "role": "student", "department": "…" } } }
 ```
 
-Errors use `{ "message": "…" }`. A `404/405/501` on an optional endpoint makes the app hide or
-gracefully degrade that method (e.g. password reset falls back to "contact your registrar").
+If 2FA is enabled on the account, any login endpoint may return HTTP `202`:
 
-| Feature | App behaviour | Endpoint(s) |
-|---|---|---|
-| Discovery | Shown once per login screen visit | `GET /api/v1/auth/methods` |
-| Forgot password | Email → emailed code → new password, all in-app | `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password` |
-| Magic link | Tap the emailed link; opens the app via deep link | `POST /api/v1/auth/email/request`, `POST /api/v1/auth/magic-link/verify` |
-| Email one-time code | Same email also carries a 6-digit code | `POST /api/v1/auth/email/verify` |
-| Passkeys | System Credential Manager sheet | `POST /api/v1/auth/passkeys/options`, `POST /api/v1/auth/passkeys/verify` |
-| Google sign-in | System "Sign in with Google" sheet (Credential Manager) | `POST /api/v1/auth/social/google` |
-
-## Payloads
-
-`GET /api/v1/auth/methods`
 ```json
-{ "data": { "password_reset": true, "magic_link": true, "email_otp": true, "passkeys": true,
-            "social": { "google": { "client_id": "<web OAuth client id>.apps.googleusercontent.com" } } } }
+{
+  "message": "Additional authentication is required.",
+  "data": { "challenge_id": "<64-char>", "methods": ["authenticator", "recovery_code", "email"], "expires_at": "…" }
+}
 ```
-Capabilities `auth.password_reset`, `auth.magic_link`, `auth.email_otp`, `auth.passkeys` in
-`/api/v1/public/mobile-config` are also honoured. Google needs `social.google.client_id`.
 
-- `forgot-password` `{ "email" }` → 200 (always, to avoid account enumeration).
-- `reset-password` `{ "email", "token", "password", "password_confirmation" }` → 200; `token` is the code the user typed.
-- `email/request` `{ "email", "device_name" }` → 200. The email should contain a link
-  `https://<host>/mobile/magic-link?token=<token>` (or `koakademy://auth/magic?token=<token>&server=<url>`)
-  and optionally a 6-digit code.
-- `magic-link/verify` `{ "token", "device_name" }`; `email/verify` `{ "email", "code", "device_name" }` → token response.
-- `passkeys/options` `{ "email"? }` (omit `email` for usernameless/discoverable credentials) →
-  `{ "data": { "challenge_id": "…", "options": <WebAuthn PublicKeyCredentialRequestOptions JSON> } }`
-  (`rpId` must be the portal domain).
-- `passkeys/verify` `{ "challenge_id", "credential": <AuthenticationResponseJSON>, "device_name" }` → token response.
-- `social/google` `{ "id_token", "device_name" }` → verify the ID token (`aud` = the client id above) and match the user by verified email.
+Errors use `{ "message": "…" }`. A `404/405/501` on an optional endpoint makes the app hide or
+gracefully degrade that method.
+
+## 1. Already live in KoAkademy (`AuthTokenController`)
+
+These endpoints already ship in `routes/api.php` on the KoAkademy Laravel portal and work out of the box:
+
+| Feature | Endpoint | Payload |
+|---|---|---|
+| Email + password sign-in | `POST /api/v1/auth/login` | `{ "email", "password", "device_name" }` |
+| 2FA email OTP send | `POST /api/v1/auth/challenge/email` | `{ "challenge_id" }` |
+| 2FA verify (TOTP / email / recovery) | `POST /api/v1/auth/challenge/verify` | `{ "challenge_id", "code" \| "recovery_code", "device_name" }` |
+| Forgot password | `POST /api/v1/auth/forgot-password` | `{ "email" }` |
+| Reset password | `POST /api/v1/auth/reset-password` | `{ "email", "token", "password", "password_confirmation" }` |
+| Change password (signed in) | `PUT /api/v1/auth/password` | `{ "current_password", "password", "password_confirmation" }` |
+
+## 2. Optional mobile bridge endpoints (mirroring existing web controllers)
+
+KoAkademy's web portal already implements Passkeys (`PasskeyAuthController` / `PasskeyController`
+via `Laravel\Passkeys`), Magic Links (`MagicLinkAuthController` / `MagicLinkTokenService`), and
+Social Sign-in (`SocialAuthController` / `SocialiteProviderService`). To expose them as stateless
+Sanctum JSON endpoints for the mobile app, add these routes under `/api/v1/auth`:
+
+| Feature | Endpoint(s) | Notes |
+|---|---|---|
+| Discovery | `GET /api/v1/auth/methods` | Returns enabled flags + `social.google.client_id` + `social.providers[]` |
+| Passkey sign-in | `POST /api/v1/auth/passkeys/options`, `POST /api/v1/auth/passkeys/verify` | Cache `PublicKeyCredentialRequestOptions` by `challenge_id` (instead of web session) and delegate to `GenerateVerificationOptions` / `VerifyPasskey` |
+| Passkey management *(auth:sanctum)* | `GET /api/v1/auth/passkeys`, `POST /api/v1/auth/passkeys/register/options`, `POST /api/v1/auth/passkeys/register`, `DELETE /api/v1/auth/passkeys/{id}` | Mirrors `PasskeyController` using `GenerateRegistrationOptions`, `StorePasskey`, `DeletePasskey` |
+| Magic link / email OTP | `POST /api/v1/auth/email/request`, `POST /api/v1/auth/magic-link/verify`, `POST /api/v1/auth/email/verify` | Reuses `MagicLinkTokenService`; link targets `https://<host>/mobile/magic-link?token=…` or `koakademy://auth/magic?token=…&server=…` |
+| Native Google sign-in | `POST /api/v1/auth/social/google` | Verifies `{ "id_token" }` against `social.google.client_id`, matches verified email, returns Sanctum token |
+| Other Socialite providers | `GET /api/v1/auth/social/{provider}/redirect`, `POST /api/v1/auth/social/exchange` | Redirects back to `koakademy://auth/social?code=…&server=…` (or `https://<host>/mobile/social-callback?code=…`) |
+
+### `GET /api/v1/auth/methods` response shape
+
+```json
+{
+  "data": {
+    "password_reset": true,
+    "magic_link": true,
+    "email_otp": true,
+    "passkeys": true,
+    "social": {
+      "google": { "client_id": "<web OAuth client id>.apps.googleusercontent.com" },
+      "providers": [
+        { "key": "google", "label": "Google" },
+        { "key": "github", "label": "GitHub" }
+      ]
+    }
+  }
+}
+```
 
 ## Platform setup
 
-- **Passkeys** require the domain's `/.well-known/assetlinks.json` to list the app with
+- **Passkeys** require `/.well-known/assetlinks.json` on the portal domain to list the app with
   `delegate_permission/common.get_login_creds` (see `laravel-companion/AssetLinksController.php`).
-  Passkeys are *created* on the web portal; the app signs in with them.
-- **Magic-link App Links** reuse the same verified host (`brandAppLinkHost`) under `/mobile/magic-link`.
-- **Google** needs an Android OAuth client (package + SHA-256) and a *web* client id in the server's `methods` response.
+- **Magic-link & Social App Links** reuse the same verified host (`brandAppLinkHost`) under
+  `/mobile/magic-link` and `/mobile/social-callback`.
+- **Google Sign-in** needs an Android OAuth client (package + SHA-256) and a *Web* OAuth client id
+  returned in `social.google.client_id`.

@@ -44,6 +44,7 @@ import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.serializeAccountCache
 import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.ui.auth.LoginScreen
 import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
@@ -124,6 +125,8 @@ fun App(
     onConsumeConnectUrl: () -> Unit = {},
     pendingMagicLink: MagicLinkTarget? = null,
     onConsumeMagicLink: () -> Unit = {},
+    pendingSocialCallback: SocialCallbackTarget? = null,
+    onConsumeSocialCallback: () -> Unit = {},
     onDarkThemeChange: (Boolean) -> Unit = {},
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
@@ -316,9 +319,12 @@ fun App(
             session.signOut()
         }
 
-        // A magic link opened while already signed in is stale; drop it instead of replaying it later.
-        LaunchedEffect(pendingMagicLink, session.destination) {
-            if (pendingMagicLink != null && session.destination is Destination.Home) onConsumeMagicLink()
+        // A magic link or social callback opened while already signed in is stale; drop it.
+        LaunchedEffect(pendingMagicLink, pendingSocialCallback, session.destination) {
+            if (session.destination is Destination.Home) {
+                if (pendingMagicLink != null) onConsumeMagicLink()
+                if (pendingSocialCallback != null) onConsumeSocialCallback()
+            }
         }
 
         AnimatedContent(
@@ -349,6 +355,8 @@ fun App(
                     onChangeServer = { showServerConnect = true },
                     pendingMagicLink = pendingMagicLink,
                     onConsumeMagicLink = onConsumeMagicLink,
+                    pendingSocialCallback = pendingSocialCallback,
+                    onConsumeSocialCallback = onConsumeSocialCallback,
                     onSignIn = { accountId ->
                         preferences.authToken = null
                         preferences.cachedAccountJson = null
@@ -481,7 +489,7 @@ fun App(
 }
 
 private fun emptyLoadingStudentPortal(institutionName: String): StudentPortalData = StudentPortalData(
-    term = "Syncing campus termâ€¦",
+    term = "Syncing campus term…",
     program = institutionName,
     yearLevel = "Connected student",
     section = "Syncing",
@@ -489,15 +497,15 @@ private fun emptyLoadingStudentPortal(institutionName: String): StudentPortalDat
     courses = emptyList(),
     tuitionTotal = 0.0,
     tuitionPaid = 0.0,
-    tuitionBalance = "â€”",
-    tuitionDue = "Syncingâ€¦",
+    tuitionBalance = "—",
+    tuitionDue = "Syncing…",
     fees = emptyList(),
     payments = emptyList(),
     announcements = emptyList(),
 )
 
 private fun emptyLoadingFacultyPortal(institutionName: String): FacultyPortalData = FacultyPortalData(
-    term = "Syncing campus termâ€¦",
+    term = "Syncing campus term…",
     department = institutionName,
     today = ClassDay.Mon,
     sections = emptyList(),

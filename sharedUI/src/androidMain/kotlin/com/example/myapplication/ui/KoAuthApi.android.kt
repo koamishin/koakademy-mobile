@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.auth.AuthMethods
+import com.example.myapplication.auth.SocialProvider
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
 import kotlinx.coroutines.Dispatchers
@@ -34,20 +35,43 @@ private fun failureFrom(res: ApiHttpResponse, cleanBase: String, fallback: Strin
     return KoApiResult.Failure(message, unsupported = isUnsupported(res.code))
 }
 
-private fun post(base: String, path: String, fields: Map<String, KoJson>): ApiHttpResponse =
-    executeApiRequest(
-        endpoint = "$base$path",
-        method = "POST",
-        jsonBody = KoJson.Obj(fields).toJsonText(),
-    )
+private fun requestJson(
+    base: String,
+    path: String,
+    method: String = "POST",
+    bearerToken: String? = null,
+    fields: Map<String, KoJson>? = null,
+): ApiHttpResponse = executeApiRequest(
+    endpoint = "$base$path",
+    method = method,
+    bearerToken = bearerToken,
+    jsonBody = fields?.let { KoJson.Obj(it).toJsonText() },
+)
 
-/** Shared handling of every endpoint that ends in a Sanctum token (password, magic link, passkey…). */
+/** Shared handling of every endpoint that ends in a Sanctum token (or 202 two-factor challenge). */
 internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmail: String): KoLoginResult {
     if (res.code == 202) {
+        val root = parseKoJson(res.body) as? KoJson.Obj
+        val data = root?.obj("data") ?: root
+        val challengeId = data?.str("challenge_id")?.trim().orEmpty()
+        if (challengeId.isNotEmpty()) {
+            val methods = data?.arr("methods")
+                ?.mapNotNull { (it as? KoJson.Str)?.value?.trim()?.lowercase()?.takeIf { m -> m.isNotEmpty() } }
+                .orEmpty()
+                .ifEmpty { listOf("authenticator") }
+            return KoLoginResult.TwoFactorRequired(
+                challengeId = challengeId,
+                methods = methods,
+                expiresAt = data?.str("expires_at"),
+                message = root?.str("message")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "Additional authentication is required.",
+            )
+        }
         return KoLoginResult.Failure(
-            "Two-factor verification is enabled on this account and is not yet supported in this screen.",
+            extractApiErrorMessage(res.body) ?: "Additional authentication is required.",
         )
     }
+
     if (res.code !in 200..299 || res.body.isBlank()) {
         val message = extractApiErrorMessage(res.body)
             ?: res.error
@@ -92,21 +116,76 @@ actual suspend fun fetchAuthMethods(serverUrl: String): AuthMethods? = withConte
     val data = root.obj("data") ?: root
     val social = data.obj("social")
     val google = social?.obj("google")
+    val providers = social?.arr("providers")
+        ?.filterIsInstance<KoJson.Obj>()
+        ?.mapNotNull { obj ->
+            val key = obj.str("key")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val label = obj.str("label")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: key.replaceFirstChar { it.uppercase() }
+            val redirect = obj.str("redirect_url")?.trim()?.takeIf { it.isNotEmpty() }
+            SocialProvider(key = key, label = label, redirectUrl = redirect)
+        }
+        .orEmpty()
+
     AuthMethods(
-        passwordReset = data.bool("password_reset", false),
+        passwordReset = data.bool("password_reset", true),
         magicLink = data.bool("magic_link", false),
         emailOtp = data.bool("email_otp", false),
         passkeys = data.bool("passkeys", false),
         googleClientId = google?.str("client_id")?.trim()?.takeIf { it.isNotEmpty() }
             ?: social?.str("google_client_id")?.trim()?.takeIf { it.isNotEmpty() },
+        socialProviders = providers,
     )
+}
+
+actual suspend fun sendTwoFactorEmailCode(
+    serverUrl: String,
+    challengeId: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/challenge/email",
+        fields = mapOf("challenge_id" to KoJson.Str(challengeId)),
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(
+            extractApiErrorMessage(res.body)
+                ?: "An authentication code was sent to your email address.",
+        )
+    } else {
+        failureFrom(res, base, "Couldn't send verification code")
+    }
+}
+
+actual suspend fun verifyTwoFactorChallenge(
+    serverUrl: String,
+    challengeId: String,
+    code: String?,
+    recoveryCode: String?,
+): KoLoginResult = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+    val fields = buildMap<String, KoJson> {
+        put("challenge_id", KoJson.Str(challengeId))
+        put("device_name", KoJson.Str(DEVICE_NAME))
+        code?.trim()?.takeIf { it.isNotEmpty() }?.let { put("code", KoJson.Str(it)) }
+        recoveryCode?.trim()?.takeIf { it.isNotEmpty() }?.let { put("recovery_code", KoJson.Str(it)) }
+    }
+    val res = requestJson(base = base, path = "/api/v1/auth/challenge/verify", fields = fields)
+    toLoginResult(res, base, fallbackEmail = "")
 }
 
 actual suspend fun requestPasswordReset(serverUrl: String, email: String): KoApiResult<String> =
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext noServer()
-        val res = post(base, "/api/v1/auth/forgot-password", mapOf("email" to KoJson.Str(email.trim())))
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/forgot-password",
+            fields = mapOf("email" to KoJson.Str(email.trim())),
+        )
         if (res.code in 200..299) {
             KoApiResult.Success(
                 extractApiErrorMessage(res.body)
@@ -125,10 +204,10 @@ actual suspend fun confirmPasswordReset(
 ): KoApiResult<String> = withContext(Dispatchers.IO) {
     val base = cleanBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext noServer()
-    val res = post(
-        base,
-        "/api/v1/auth/reset-password",
-        mapOf(
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/reset-password",
+        fields = mapOf(
             "email" to KoJson.Str(email.trim()),
             "token" to KoJson.Str(code.trim()),
             "password" to KoJson.Str(password),
@@ -142,14 +221,42 @@ actual suspend fun confirmPasswordReset(
     }
 }
 
+actual suspend fun updateAccountPassword(
+    serverUrl: String,
+    bearerToken: String,
+    currentPassword: String,
+    newPassword: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/password",
+        method = "PUT",
+        bearerToken = bearerToken,
+        fields = mapOf(
+            "current_password" to KoJson.Str(currentPassword),
+            "password" to KoJson.Str(newPassword),
+            "password_confirmation" to KoJson.Str(newPassword),
+        ),
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(
+            extractApiErrorMessage(res.body) ?: "Password updated. Other sessions have been signed out.",
+        )
+    } else {
+        failureFrom(res, base, "Couldn't update password")
+    }
+}
+
 actual suspend fun requestEmailSignIn(serverUrl: String, email: String): KoApiResult<String> =
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext noServer()
-        val res = post(
-            base,
-            "/api/v1/auth/email/request",
-            mapOf(
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/email/request",
+            fields = mapOf(
                 "email" to KoJson.Str(email.trim()),
                 "device_name" to KoJson.Str(DEVICE_NAME),
             ),
@@ -167,10 +274,10 @@ actual suspend fun verifyMagicLink(serverUrl: String, token: String): KoLoginRes
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
-        val res = post(
-            base,
-            "/api/v1/auth/magic-link/verify",
-            mapOf("token" to KoJson.Str(token), "device_name" to KoJson.Str(DEVICE_NAME)),
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/magic-link/verify",
+            fields = mapOf("token" to KoJson.Str(token), "device_name" to KoJson.Str(DEVICE_NAME)),
         )
         toLoginResult(res, base, fallbackEmail = "")
     }
@@ -179,10 +286,10 @@ actual suspend fun verifyEmailCode(serverUrl: String, email: String, code: Strin
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
-        val res = post(
-            base,
-            "/api/v1/auth/email/verify",
-            mapOf(
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/email/verify",
+            fields = mapOf(
                 "email" to KoJson.Str(email.trim()),
                 "code" to KoJson.Str(code.trim()),
                 "device_name" to KoJson.Str(DEVICE_NAME),
@@ -200,7 +307,7 @@ actual suspend fun requestPasskeyChallenge(
     val fields = buildMap<String, KoJson> {
         email?.trim()?.takeIf { it.isNotEmpty() }?.let { put("email", KoJson.Str(it)) }
     }
-    val res = post(base, "/api/v1/auth/passkeys/options", fields)
+    val res = requestJson(base = base, path = "/api/v1/auth/passkeys/options", fields = fields)
     if (res.code !in 200..299) return@withContext failureFrom(res, base, "Passkeys are unavailable")
 
     val root = parseKoJson(res.body) as? KoJson.Obj
@@ -223,10 +330,10 @@ actual suspend fun verifyPasskeyAssertion(
     if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
     val credential = parseKoJson(credentialJson)
         ?: return@withContext KoLoginResult.Failure("The passkey response was malformed.")
-    val res = post(
-        base,
-        "/api/v1/auth/passkeys/verify",
-        mapOf(
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/passkeys/verify",
+        fields = mapOf(
             "challenge_id" to KoJson.Str(challengeId),
             "credential" to credential,
             "device_name" to KoJson.Str(DEVICE_NAME),
@@ -235,14 +342,132 @@ actual suspend fun verifyPasskeyAssertion(
     toLoginResult(res, base, fallbackEmail = "")
 }
 
+actual suspend fun fetchPasskeys(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<List<KoPasskeyItem>> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/passkeys",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't load passkeys")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext KoApiResult.Failure("Unexpected response from $base")
+    val list = (root.arr("data").ifEmpty { root.arr("passkeys") })
+        .filterIsInstance<KoJson.Obj>()
+        .mapNotNull { obj ->
+            val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val name = obj.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: "Passkey"
+            KoPasskeyItem(
+                id = id,
+                name = name,
+                createdAt = obj.str("created_at")?.trim()?.takeIf { it.isNotEmpty() },
+                lastUsedAt = obj.str("last_used_at")?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    KoApiResult.Success(list)
+}
+
+actual suspend fun requestPasskeyRegistrationOptions(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<KoPasskeyRegistrationChallenge> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/passkeys/register/options",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = emptyMap(),
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't start passkey setup")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext KoApiResult.Failure("Unexpected response from $base")
+    val data = root.obj("data") ?: root
+    val challengeId = data.str("challenge_id")?.trim().orEmpty()
+    val options = data.obj("options") ?: data.obj("publicKey")
+    if (challengeId.isEmpty() || options == null) {
+        return@withContext KoApiResult.Failure("Server returned invalid passkey registration options.")
+    }
+    KoApiResult.Success(KoPasskeyRegistrationChallenge(challengeId, options.toJsonText()))
+}
+
+actual suspend fun registerPasskey(
+    serverUrl: String,
+    bearerToken: String,
+    challengeId: String,
+    name: String,
+    credentialJson: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val credential = parseKoJson(credentialJson)
+        ?: return@withContext KoApiResult.Failure("The passkey response was malformed.")
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/passkeys/register",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = mapOf(
+            "challenge_id" to KoJson.Str(challengeId),
+            "name" to KoJson.Str(name.trim().ifEmpty { DEVICE_NAME }),
+            "credential" to credential,
+        ),
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Passkey added to your account.")
+    } else {
+        failureFrom(res, base, "Couldn't save passkey")
+    }
+}
+
+actual suspend fun deletePasskey(
+    serverUrl: String,
+    bearerToken: String,
+    passkeyId: String,
+    currentPassword: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/passkeys/$passkeyId",
+        method = "DELETE",
+        bearerToken = bearerToken,
+        fields = mapOf("password" to KoJson.Str(currentPassword)),
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Passkey removed.")
+    } else {
+        failureFrom(res, base, "Couldn't remove passkey")
+    }
+}
+
 actual suspend fun signInWithGoogleIdToken(serverUrl: String, idToken: String): KoLoginResult =
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
-        val res = post(
-            base,
-            "/api/v1/auth/social/google",
-            mapOf("id_token" to KoJson.Str(idToken), "device_name" to KoJson.Str(DEVICE_NAME)),
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/social/google",
+            fields = mapOf("id_token" to KoJson.Str(idToken), "device_name" to KoJson.Str(DEVICE_NAME)),
+        )
+        toLoginResult(res, base, fallbackEmail = "")
+    }
+
+actual suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLoginResult =
+    withContext(Dispatchers.IO) {
+        val base = cleanBaseUrl(serverUrl)
+        if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+        val res = requestJson(
+            base = base,
+            path = "/api/v1/auth/social/exchange",
+            fields = mapOf("code" to KoJson.Str(code), "device_name" to KoJson.Str(DEVICE_NAME)),
         )
         toLoginResult(res, base, fallbackEmail = "")
     }

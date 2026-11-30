@@ -35,6 +35,40 @@ class AuthMethodsTest {
     }
 
     @Test
+    fun socialCallbackDeepLinksParseCustomAndHttpsSchemes() {
+        val custom = parseSocialCallbackDeepLink(
+            "koakademy://auth/social?code=xyz789&server=https%3A%2F%2Fportal.stjude.edu.ph",
+        )
+        assertEquals("xyz789", custom?.code)
+        assertEquals("https://portal.stjude.edu.ph", custom?.serverUrl)
+
+        val https = parseSocialCallbackDeepLink("https://portal.stjude.edu.ph/mobile/social-callback?code=c1")
+        assertEquals("c1", https?.code)
+        assertEquals("https://portal.stjude.edu.ph", https?.serverUrl)
+
+        assertNull(parseSocialCallbackDeepLink("koakademy://auth/social"))
+        assertNull(parseSocialCallbackDeepLink("koakademy://auth/magic?token=abc"))
+    }
+
+    @Test
+    fun webSocialProvidersDeduplicateNativeGoogle() {
+        val methods = AuthMethods(
+            googleClientId = "123.apps.googleusercontent.com",
+            socialProviders = listOf(
+                SocialProvider("google", "Google"),
+                SocialProvider("github", "GitHub"),
+                SocialProvider("linkedin", "LinkedIn"),
+            ),
+        )
+        assertTrue(methods.google)
+        assertEquals(listOf("github", "linkedin"), methods.webSocialProviders.map { it.key })
+
+        val withoutNativeGoogle = methods.copy(googleClientId = null)
+        assertFalse(withoutNativeGoogle.google)
+        assertEquals(listOf("google", "github", "linkedin"), withoutNativeGoogle.webSocialProviders.map { it.key })
+    }
+
+    @Test
     fun advertisedMethodsFollowCapabilities() {
         val plain = InstitutionDirectory.defaultPreview().advertisedAuthMethods()
         assertFalse(plain.hasAlternatives)

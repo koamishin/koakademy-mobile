@@ -109,7 +109,7 @@ actual suspend fun fetchStudentPortalFromServer(
             name = studentObj.str("full_name")?.trim()?.ifEmpty { fallbackAccount.name } ?: fallbackAccount.name,
             role = PortalRole.Student,
             affiliation = if (affiliationParts.isNotEmpty()) {
-                affiliationParts.joinToString(" Â· ")
+                affiliationParts.joinToString(" · ")
             } else {
                 fallbackAccount.affiliation
             },
@@ -195,7 +195,7 @@ actual suspend fun fetchFacultyPortalFromServer(
 
     val snapshotObj = KoJson.Obj(
         mapOf(
-            "term" to KoJson.Str("$termShort Â· A.Y. $schoolYear"),
+            "term" to KoJson.Str("$termShort · A.Y. $schoolYear"),
             "department" to KoJson.Str(department),
             "faculty_name" to KoJson.Str(facultyName),
             "faculty_id_number" to KoJson.Str(facultyIdNumber),
@@ -211,7 +211,7 @@ actual suspend fun fetchFacultyPortalFromServer(
         id = facultyIdNumber.ifEmpty { fallbackAccount.id },
         name = facultyName.ifEmpty { fallbackAccount.name },
         role = PortalRole.Faculty,
-        affiliation = "Faculty Â· $department",
+        affiliation = "Faculty · $department",
     )
 
     KoPortalSyncResult.Success(
@@ -285,9 +285,9 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             units = c.int("units", 3),
             instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
             sessions = sessions,
-            midtermRating = c.str("midterm_rating")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
-            finalRating = c.str("final_rating")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
-            finalGrade = c.str("final_grade")?.trim()?.ifEmpty { "â€”" } ?: "â€”",
+            midtermRating = c.str("midterm_rating")?.trim()?.ifEmpty { "—" } ?: "—",
+            finalRating = c.str("final_rating")?.trim()?.ifEmpty { "—" } ?: "—",
+            finalGrade = c.str("final_grade")?.trim()?.ifEmpty { "—" } ?: "—",
             attendancePercent = c.int("attendance_percent", 100),
         )
     }
@@ -323,7 +323,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
         tuitionPaid = finance?.double("tuition_paid", 0.0) ?: 0.0,
-        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { "â‚±0.00" } ?: "â‚±0.00",
+        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { "₱0.00" } ?: "₱0.00",
         tuitionDue = finance?.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
         fees = fees,
         payments = payments,
@@ -353,7 +353,7 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         val scheduleSummary = if (sessions.isNotEmpty()) {
             val daysLabel = sessions.map { it.day.short }.distinct().joinToString("/")
             val first = sessions.first()
-            "$daysLabel ${first.start}â€“${first.end}"
+            "$daysLabel ${first.start}–${first.end}"
         } else {
             "Schedule TBA"
         }
@@ -387,7 +387,7 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
             RosterStudent(
                 name = st.str("full_name")?.trim()?.ifEmpty { "Enrolled Student" } ?: "Enrolled Student",
                 id = st.str("student_id")?.trim()?.ifEmpty { "STU-${idx + 1}" } ?: "STU-${idx + 1}",
-                rating = avgStr ?: "â€”",
+                rating = avgStr ?: "—",
                 attendancePercent = 100,
                 standing = standing,
             )
@@ -397,11 +397,11 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         val averageStr = if (numericCount > 0) {
             String.format(Locale.US, "%.2f", gradeSum / numericCount)
         } else {
-            "â€”"
+            "—"
         }
         val subjectCode = c.str("subject_code")?.trim()?.ifEmpty { "CLASS" } ?: "CLASS"
         val sectionName = c.str("section")?.trim().orEmpty()
-        val displayCode = if (sectionName.isNotEmpty()) "$subjectCode Â· $sectionName" else subjectCode
+        val displayCode = if (sectionName.isNotEmpty()) "$subjectCode · $sectionName" else subjectCode
         val yearVal = c.str("academic_year")?.trim().orEmpty()
         val yearLabel = when (yearVal) {
             "1" -> "1st Year"
