@@ -1,4 +1,4 @@
-﻿name: Build Branded KoAkademy Mobile
+name: Build Branded KoAkademy Mobile
 
 on:
   workflow_call:
@@ -80,6 +80,14 @@ jobs:
           repository: koamishin/koakademy-mobile
           ref: ${{ inputs.upstream_ref }}
           path: upstream-app
+
+      - name: Checkout CI tooling (always latest, independent of upstream_ref)
+        uses: actions/checkout@v4
+        with:
+          repository: koamishin/koakademy-mobile
+          ref: main
+          path: ci-tools
+          sparse-checkout: scripts/ci
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -227,7 +235,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: bash upstream-app/scripts/ci/ensure_keystore.sh
+        run: bash ci-tools/scripts/ci/ensure_keystore.sh
 
       - name: Fetch server logo and generate launcher icons
         shell: bash
@@ -241,7 +249,7 @@ jobs:
           SERVER="$(grep -E '^brand.lockedServerUrl=' "$EFFECTIVE_BRAND_FILE" | cut -d= -f2- | tr -d '[:space:]' || true)"
           if [ "$FETCH" != "false" ] && [ -n "$SERVER" ]; then
             python3 -m pip install --quiet pillow || true
-            python3 upstream-app/scripts/ci/fetch_server_icon.py --server-url "$SERVER" --out-dir "$GEN" || true
+            python3 ci-tools/scripts/ci/fetch_server_icon.py --server-url "$SERVER" --out-dir "$GEN" || true
           fi
           # School-provided overlay files win over generated icons.
           if [ -n "$RES_OVERLAY_DIR" ] && [ -d "${GITHUB_WORKSPACE}/school-config/${RES_OVERLAY_DIR}" ]; then
