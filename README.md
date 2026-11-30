@@ -1,120 +1,92 @@
-KoAkademy Mobile — a companion app for [KoAkademy](https://github.com/koamishin/koakademy), the
-open-source academic management platform for enrollment, academics and finance. This is a Kotlin
-Multiplatform project targeting Android and iOS.
+# KoAkademy Mobile
 
-* [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
-
-* [/sharedLogic](./sharedLogic/src) is for the code that will be shared between app targets in the project.
-  The most important subfolder is [commonMain](./sharedLogic/src/commonMain/kotlin). If preferred, you
-  can add code to the platform-specific folders here too.
-
-* [/sharedUI](./sharedUI/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./sharedUI/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./sharedUI/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./sharedUI/src/jvmMain/kotlin)
-    folder is the appropriate location.
-
-### Design system
-
-The app is built on **Material 3 Expressive**, not stock Material 3: Material components and colour
-roles underneath, with the expressive update's shape language, emphasis and spring motion on top.
-[DESIGN.md](./DESIGN.md) records the direction, references and component map.
-
-- **Type** — two bundled Open Font License families. *Bricolage Grotesque* sets display styles,
-  headlines, titles and every key figure; *Plus Jakarta Sans* sets body copy, labels and controls. The
-  scale is custom (64sp display through 11sp labels) with tight tracking on display sizes.
-- **Shape** — a continuous-corner squircle for icons, avatars and the brand mark, an arch for
-  onboarding panels, a notched shape for the grading hero, and a 10–36dp corner scale. Selected chips
-  morph between rounded and pill; the navigation dock's selection is a filled pill.
-- **Colour** — five seeds (*KoAkademy* terracotta by default, *Material*, *Ocean*, *Forest*, *Sunset*),
-  each rendered into the full Material role set in light and dark. Hero cards use a primary→tertiary
-  wash with orbit decoration drawn from the card's own content colour.
-- **Motion** — Material's spring physics: press feedback on cards, spring-driven rings and meters,
-  morphing chips and dock selection, and a fade-and-rise transition between portal sections.
-- **Hero moments** — one saturated hero per screen (the teaching day, the term average, the tuition
-  balance, the grading stack) with the rest of the content on quiet tonal surfaces.
-
-**Appearance** (`Profile → Appearance`) chooses the mode (System / Light / Dark) and the colour theme
-from palette cards that preview each scheme. Both choices persist through
-[AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt).
-
-Themes and the type scale live in
-[Theme.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/theme/Theme.kt); shapes,
-motion and decoration live in
-[Expressive.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/theme/Expressive.kt);
-the shared building blocks — page body, hero card, stat tile, meters, rings, dock — are in
-[PortalComponents.kt](./sharedUI/src/commonMain/kotlin/com/example/myapplication/ui/portal/PortalComponents.kt).
-Fonts are bundled under [composeResources/font](./sharedUI/src/commonMain/composeResources/font) and
-licensed under the SIL Open Font License ([FONT-LICENSES.md](./FONT-LICENSES.md)).
-
-- **Find your school & multi-institution branding** – Searchable directory (`docs/directory.json`), `koakademy://connect` QR & HTTPS App Links, live server logo discovery, dominant-color Material 3 theming, dynamic Recents / Home shortcut icons, runtime capability gating (`KoCapabilities`), and Stage 1/2 self-hosted push (`JobScheduler` + `ntfy`). See [docs/SELF_HOSTED_ARCHITECTURE.md](./docs/SELF_HOSTED_ARCHITECTURE.md), [docs/DISTRIBUTION.md](./docs/DISTRIBUTION.md), and [docs/white-label-template/](./docs/white-label-template/).
-
-### App flow
-
-The UI is built with Jetpack Compose (Compose Multiplatform) and lives in [sharedUI](./sharedUI/src/commonMain/kotlin):
-
-- **Onboarding** – three pages built around the platform's pillars: academics (schedule and attendance),
-  enrollment with the registrar, and finance (grades and tuition). It is shown once, on the first start,
-  and remembered through [AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt).
-- **Login** – institutional sign-in with either an institutional ID or the institution-issued email,
-  password visibility toggle, inline validation and registrar-focused password-reset guidance. Two
-  preview-account cards at the foot of the page fill in a student or faculty demo account, since there
-  is no server behind this build yet.
-- **Role-aware portal** – the account decides which portal opens; both share the app bar with the
-  KoAkademy mark, a floating navigation dock and the avatar shortcut to settings. Sections cross-fade
-  and rise when you switch tabs. Role resolution lives in
-  [PortalAccount.kt](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/portal/PortalAccount.kt).
-  - **Student portal** – *Home* (a hero for the teaching day, morphing day picker over the timetable,
-    term tiles, a tuition ring and registrar notices), *Schedule* (dated week cards, the day's
-    timetable and the class list), *Grades* (hero average with a units ring, midterm/final meters and
-    attendance), and *Finance* (hero balance with a paid ring, assessed/paid tiles, the assessment
-    breakdown and payment history).
-  - **Faculty portal** – *Home* (teaching-day hero and session cards, load tiles, a term meter, queue
-    counts, deadlines and the latest letter), *Classes* (section cards with grading rings, tapping
-    through to a roster with attendance and standing), *Grading* (morphing filters above a notched
-    hero submission you page through, then the whole queue), and *Inbox* (unread-tinted rows and a
-    reading dialog).
-- **Profile & settings** – opened from the avatar: an account hero, appearance (segmented theme mode
-  and palette cards), notification switches, security, support and sign out. The colour theme, mode
-  and notification choices are stored through
-  [AppPreferences](./sharedLogic/src/commonMain/kotlin/com/example/myapplication/auth/AppPreferences.kt)
-  and survive app restarts; the system back gesture returns from profile and class rosters instead of
-  closing the app.
-
-### Demo accounts
-
-| Role | Account | Name |
-| --- | --- | --- |
-| Student | `2024-00123` | Ada Santos |
-| Faculty | `F-2019-004` | Marisol Cruz |
-
-Any email address also signs in; an employee ID starting with `F` opens the faculty portal, everything
-else opens the student portal. The role is derived from the stored account, so it survives a restart.
-
-Portal content is sample data for First Semester, A.Y. 2026–2027: the app is not connected to an
-institution's KoAkademy server yet. Sign-in validates locally (any valid ID/email plus a password of at
-least 8 characters), and the signed-in account is stored on the device (SharedPreferences via
-[SharedPreferencesAppPreferences](./androidApp/src/main/kotlin/com/example/myapplication/SharedPreferencesAppPreferences.kt)),
-so relaunching the app returns you to the portal; signing out clears it.
-
-### Running the apps
-
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
-
-- Android app: `./gradlew :androidApp:assembleDebug` (set `sdk.dir` in `local.properties` to your Android SDK first)
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
-
-### Running tests
-
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
-
-- Android tests: `./gradlew :sharedUI:testAndroidHostTest :sharedLogic:testAndroidHostTest`
-- iOS tests: `./gradlew :sharedLogic:iosSimulatorArm64Test`
+First-party mobile companion for **[KoAkademy](https://github.com/koamishin/koakademy)** — the open-source self-hosted academic management platform for enrollment, schedules, grading, attendance, and finance. Built with Kotlin Multiplatform and **Material 3 Expressive** targeting Android (`minSdk` 30) and iOS.
 
 ---
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+## Features at a Glance
+
+- **Role-Aware Student & Faculty Portals** — Dynamic **Kinetic Campus** student home (term horizon ruler, next-class pass, standing gauge, tuition ring, timeline with breaks) and **Teaching Desk** faculty home (roll call CTA, triage tiles, grading queue, roster search, CSV attendance export, inbox reply sheet).
+- **Native Android Experiences** — Digital Campus ID pass with Code-128 barcode & scanner brightness boost, Privacy Gate (`BiometricPrompt` + device screen-lock fallback + `FLAG_SECURE`), Google Calendar / `.ics` export, A4 `PdfDocument` grade slips & receipts, Jetpack Glance Home Screen widget, 1-tap `mailto:`/`tel:` shortcuts, and `AlarmManager` class/due reminders.
+- **Self-Hosted Multi-Institution Architecture (Two-Tier Model)** — Connect directly via QR code (`koakademy://connect?server=...`), verified HTTPS App Link (`/mobile/connect`), or portal URL (no public school directory search needed), with live logo & color sync, runtime capability gating (`KoCapabilities`), Stage 1/2 Play-Services-free background sync & `ntfy` push, and zero-fork Tier 2 white-label builds.
+
+---
+
+## How to Use the App (Students & Faculty)
+
+### 1. Connecting to Your Institution
+1. Launch KoAkademy Mobile. After onboarding, tap the **QR** button (or paste a `koakademy://connect?server=...` / `https://portal.myschool.edu/mobile/connect` link from your web portal) or type your school's KoAkademy URL and tap **Connect & continue**.
+   - Developers testing a local backend on an Android emulator can tap **Local Laravel Dev (`10.0.2.2:8000`)**.
+   - Without a server, tap **Continue with built-in preview campus**.
+2. To switch servers later or set one as default: open **Login → Server** or **Profile → Institution server → Switch**.
+3. Keep **Set as default & update app icon** turned **ON**. When saved as default:
+   - Your school's **name, support contacts, logo crest PNG, and Material 3 color palette** update live across the app.
+   - Android **Recents** displays your school's exact name and monogram/crest icon (`TaskDescription`).
+   - Your **app drawer icon** automatically switches to the closest hue-matched adaptive icon (`Terracotta`, `Emerald`, `Cobalt`, `Plum`, or `Amber`).
+   - Your **Glance Home Screen widget** updates its header and crest icon.
+   - Tap **Pin "<School Name>" to Home** on the top card to place a dedicated Home Screen shortcut with your school's exact name and logo crest.
+
+### 2. Notifications, Self-Hosted Push & Security
+- **Class & Due Reminders:** Toggle reminders under **Profile → Notifications** and use **Send test reminder** to grant Android notification permission and verify delivery.
+- **Self-Hosted Push & Sync:** Open **Profile → Notifications → Self-hosted push & sync** to turn on **30-minute `JobScheduler` background polling** (Stage 1, works with zero Google Play dependency) and optionally point **Stage 2** to your institution's self-hosted **`ntfy`** server + personal topic URL.
+- **Privacy Lock:** Toggle **Profile → Security → Biometric & device lock** to protect Grades, Finance, and Faculty Grading behind fingerprint/face unlock or your device's built-in PIN/pattern (`FLAG_SECURE` also hides balances and grades in Recents).
+
+### Preview Demo Accounts (When Not Connected to a Live Server)
+| Role | Account ID | Password | Portal Highlights |
+| --- | --- | --- | --- |
+| Student | `2024-00123` (Ada Santos) | `preview1234` | Schedule, What-If GWA simulator, Tuition installment split |
+| Faculty | `F-2019-004` (Marisol Cruz) | `preview1234` | Live roll call, CSV export, Grading queue, Inbox replies |
+
+---
+
+## Institutional Setup Guide (Self-Hosted Admins)
+
+KoAkademy supports a **Two-Tier Distribution Model** so every campus gets automatic upstream app updates while customizing branding and backend features.
+
+### Option A — Tier 1: Use the Official KoAkademy App (Recommended)
+Schools self-hosting KoAkademy (`C:\Users\MIS\koakademy`) **do not fork mobile code or manage app-store accounts**:
+
+1. **Public Bootstrap Endpoint (`/api/v1/public/mobile-config`):**
+   - Copy [`docs/laravel-companion/PublicMobileConfigController.php`](./docs/laravel-companion/PublicMobileConfigController.php) into your Laravel app and register the route from [`docs/laravel-companion/mobile-routes.php`](./docs/laravel-companion/mobile-routes.php).
+   - Return your `institution` metadata (`name`, `short_name`, `logo_url`, `primary_color`, `support_email`, `support_phone`, `currency`), `min_mobile_version`, and active `capabilities` array (`auth.sanctum`, `auth.passkeys`, `auth.email_otp`, `student.schedule`, `student.grades`, `student.finance`, `faculty.attendance`, `faculty.grading`, `module.announcements`, etc.).
+   - *Backward compatibility:* Older KoAkademy deployments that only expose `/api/v1/public/settings` work automatically—KoAkademy Mobile falls back cleanly, auto-discovers the campus logo from `<link rel="apple-touch-icon">` / `<link rel="icon">` / `og:image`, and extracts a dominant brand seed color from the crest if `theme_color` is null.
+2. **One-Scan Connect QR Code:**
+   - Include [`docs/laravel-companion/mobile-connect-qr.blade.php`](./docs/laravel-companion/mobile-connect-qr.blade.php) in your Admin Settings or portal header (uses KoAkademy's existing `endroid/qr-code` package) encoding `koakademy://connect?server=https://portal.myschool.edu.ph`.
+3. **Passkeys & Android App Links (`/.well-known/assetlinks.json`):**
+   - Copy [`docs/laravel-companion/AssetLinksController.php`](./docs/laravel-companion/AssetLinksController.php) and register `GET /.well-known/assetlinks.json` + `GET /mobile/connect` so `marcelweidum/filament-passkeys` WebAuthn credentials and HTTPS App Links verify automatically on your school's domain.
+4. **Push Notifications (Zero Central Relay Required):**
+   - Works out of the box with **Stage 1** (`AlarmManager` + `JobScheduler` polling) or **Stage 2** by pointing students to your own Docker `ntfy` instance. See [`docs/SELF_HOSTED_ARCHITECTURE.md`](./docs/SELF_HOSTED_ARCHITECTURE.md) for the Stage 3 encrypted relay specification.
+
+### Option B — Tier 2: Custom White-Label App (Zero-Fork Overlay CI)
+Institutions that want their **own Google Play package ID, permanent app drawer label, custom icon artwork, and locked server URL** never fork `:sharedLogic` or `:sharedUI`:
+
+1. Create a tiny config repository using the template in [`docs/white-label-template/`](./docs/white-label-template/):
+   - `school-brand.properties` (`brand.applicationId`, `brand.appName`, `brand.shortCode`, `brand.lockedServerUrl`, `brand.defaultPrimaryHex`, optional `brand.resOverlayDir=res-overlay`)
+   - `.github/workflows/release.yml` calling [`koamishin/koakademy-mobile/.github/workflows/build-branded.yml@main`](./.github/workflows/build-branded.yml)
+2. Add your Android keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and set `MOBILE_WHITE_LABEL_PACKAGE` / `MOBILE_WHITE_LABEL_SHA256` in your KoAkademy `.env` for Passkeys.
+3. Build locally at any time with:
+   ```powershell
+   ./gradlew :androidApp:assembleRelease -PbrandFile=path/to/school-brand.properties
+   ./gradlew :androidApp:bundleRelease -PbrandFile=path/to/school-brand.properties
+   ```
+4. When upstream KoAkademy Mobile releases a new version tag (e.g. `v1.4.0`), bump `upstream_ref` in your workflow YAML and re-run **with zero merge conflicts**.
+
+---
+
+## Development, Architecture & Further Docs
+
+- **Detailed Guides:**
+  - [`docs/DISTRIBUTION.md`](./docs/DISTRIBUTION.md) — Tier 1 vs. Tier 2 walkthrough, Gradle properties, Android launcher alias & shortcut behavior, and CI/Play release checklist.
+  - [`docs/SELF_HOSTED_ARCHITECTURE.md`](./docs/SELF_HOSTED_ARCHITECTURE.md) — Deep dive into QR/App Links, runtime capability gating, staged push (`JobScheduler` / `ntfy` / encrypted relay), and `assetlinks.json`.
+  - [`DESIGN.md`](./DESIGN.md) — Material 3 Expressive type, shape, palette, and component specifications.
+  - [`docs/laravel-companion/`](./docs/laravel-companion/) — Drop-in Laravel controllers, routes, and Blade QR view.
+- **Repository Layout:**
+  - [`sharedLogic/`](./sharedLogic/src/commonMain/kotlin) — Pure KMP preferences, portal models, institutional bootstrap parser, capability flags, and `PushDeliveryConfig`.
+  - [`sharedUI/`](./sharedUI/src/commonMain/kotlin) — Compose Multiplatform Material 3 Expressive screens, themes, and Android/platform bridges (`PlatformActions`, `InstitutionIconStore`, `KoAkademySyncJobService`).
+  - [`androidApp/`](./androidApp/src) — Android entry point, adaptive launcher icon aliases, `-PbrandFile` / `-PbrandResDir` Gradle overlay, and Jetpack Glance widget.
+  - [`iosApp/`](./iosApp/iosApp) — iOS Xcode host application.
+- **Local Development Commands:**
+  - Android unit tests: `./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest`
+  - Android debug build / install: `./gradlew :androidApp:installDebug`
+  - Connect emulator to local KoAkademy Laravel server (`php artisan serve --host=0.0.0.0 --port=8000`): use `http://10.0.2.2:8000`.
+  - iOS build/tests: open [`iosApp/`](./iosApp) in Xcode or run `./gradlew :sharedLogic:iosSimulatorArm64Test` on macOS.

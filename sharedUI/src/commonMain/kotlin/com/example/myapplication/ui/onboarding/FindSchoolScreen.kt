@@ -1,6 +1,5 @@
 package com.example.myapplication.ui.onboarding
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,9 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +39,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,18 +51,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.server.BundledSchoolDirectory
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
-import com.example.myapplication.server.SchoolDirectoryEntry
 import com.example.myapplication.server.WhiteLabelBrand
-import com.example.myapplication.server.filterSchoolDirectory
-import com.example.myapplication.server.parseHexColorToHsl
-import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.ServerProbeResult
-import com.example.myapplication.ui.fetchSchoolDirectory
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.HeroOrbits
@@ -73,9 +65,9 @@ import com.example.myapplication.ui.theme.onHero
 import kotlinx.coroutines.launch
 
 /**
- * First-launch school discovery screen shown right after onboarding on unlocked Tier 1 builds.
- * Lets students or faculty search their school directory by name, paste or scan a `koakademy://connect`
- * link, or continue with the built-in preview campus.
+ * First-launch server connection screen shown right after onboarding on unlocked Tier 1 builds.
+ * Users connect directly via their institution's QR link (`koakademy://connect?server=...`),
+ * portal URL, local development host, or the built-in preview campus.
  */
 @Composable
 fun FindSchoolScreen(
@@ -89,19 +81,9 @@ fun FindSchoolScreen(
     val scope = rememberCoroutineScope()
     val platformActions = rememberPlatformActions()
 
-    var directory by remember { mutableStateOf(BundledSchoolDirectory.entries) }
-    var searchQuery by remember { mutableStateOf("") }
     var serverInput by remember { mutableStateOf("") }
     var probing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        directory = fetchSchoolDirectory()
-    }
-
-    val filteredSchools = remember(directory, searchQuery) {
-        filterSchoolDirectory(directory, searchQuery)
-    }
 
     fun connectAndContinue(rawUrl: String) {
         if (probing || rawUrl.isBlank()) return
@@ -170,12 +152,12 @@ fun FindSchoolScreen(
                         }
                         Spacer(Modifier.height(18.dp))
                         Text(
-                            text = "Find your\nschool portal.",
+                            text = "Connect your\nschool portal.",
                             style = MaterialTheme.typography.displaySmall,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Search the campus directory, scan a portal QR, or enter your school's URL.",
+                            text = "Scan your portal's QR code or enter your school's KoAkademy URL.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = onHero.copy(alpha = 0.86f),
                         )
@@ -263,32 +245,19 @@ fun FindSchoolScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    label = { Text("Search school directory") },
-                    placeholder = { Text("City, school name, or domain…") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filteredSchools.filter { !it.serverUrl.isBlank() }.forEach { entry ->
-                        DirectorySchoolRow(
-                            entry = entry,
-                            onClick = {
-                                if (entry.isPreviewPreset) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSelectInstitution(entry.toInstitutionConfig())
-                                } else {
-                                    serverInput = entry.serverUrl
-                                    connectAndContinue(entry.serverUrl)
-                                }
-                            },
-                        )
-                    }
+                FilledTonalButton(
+                    onClick = {
+                        serverInput = "http://10.0.2.2:8000"
+                        connectAndContinue("http://10.0.2.2:8000")
+                    },
+                    enabled = !probing,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Icon(Icons.Outlined.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Local Laravel Dev (10.0.2.2:8000)")
                 }
 
                 OutlinedButton(
@@ -302,54 +271,6 @@ fun FindSchoolScreen(
                 ) {
                     Text("Continue with built-in preview campus")
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DirectorySchoolRow(
-    entry: SchoolDirectoryEntry,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val swatchColor = entry.primaryColorHex
-        ?.let(::parseHexColorToHsl)
-        ?.let { (hue, sat) -> Color.hsl(hue, sat.coerceIn(0.32f, 0.78f), 0.42f) }
-        ?: colors.primary
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-        onClick = onClick,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InstitutionLogoBadge(
-                institution = entry.toInstitutionConfig(),
-                size = 42.dp,
-                containerColor = swatchColor,
-                contentColor = Color.White,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${entry.location} · ${entry.serverUrl.removePrefix("https://").removePrefix("http://")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

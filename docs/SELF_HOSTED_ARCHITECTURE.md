@@ -4,29 +4,16 @@ Self-hosted open-source mobile apps face **four structural problems** that centr
 
 ---
 
-## 1. Zero-Friction School Connection (No Typing URLs)
+## 1. Zero-Friction School Connection (No Searching or Typing)
 
 ### How it works
-1. **First-Launch "Find your school" Screen (`FindSchoolScreen.kt`):** Immediately after onboarding on unlocked Tier 1 builds, students and faculty can:
-   - Search institutions by name, short code, city, or domain via an opt-in remote directory (`docs/directory.json`, defaulting to `DEFAULT_DIRECTORY_URL`, with offline fallback to `BundledSchoolDirectory`).
-   - Tap the QR button (`openQrConnect`) to launch an external QR scanner or read a copied `koakademy://connect?server=...` / `https://portal.school.edu/mobile/connect` link straight from the clipboard.
-   - Enter any URL or paste a full `koakademy://connect?...` string — `normalizeServerUrl()` automatically unwraps it.
+1. **First-Launch Connect Screen (`FindSchoolScreen.kt`):** Immediately after onboarding on unlocked Tier 1 builds, students and faculty connect directly to their institution without a public school search directory:
+   - Tap the QR button (`openQrConnect`) to launch a QR scanner or read a copied `koakademy://connect?server=...` / `https://portal.school.edu/mobile/connect` link straight from the clipboard.
+   - Enter the campus portal URL directly (or paste a full `koakademy://connect?...` string — `normalizeServerUrl()` automatically unwraps it).
+   - Optionally connect to `Local Laravel Dev (10.0.2.2:8000)` or continue with the built-in preview campus.
 2. **QR Generation in KoAkademy Web (`endroid/qr-code`):**
    - Drop [`docs/laravel-companion/mobile-connect-qr.blade.php`](./laravel-companion/mobile-connect-qr.blade.php) into Admin Settings and Student/Faculty web headers.
    - Scanning or tapping the encoded URI opens `ServerConnectSheet`, probes `/api/v1/public/mobile-config` (falling back to `/api/v1/public/settings`), auto-discovers the school crest PNG (`icon_url`, `<link rel="apple-touch-icon">`, `<link rel="icon">`, or `og:image`), extracts a dominant brand color if `theme_color` is omitted, updates Recents + drawer icon variant + home widget, and lands straight on Login.
-
-### Adding a Campus to the Opt-In Directory
-Submit a PR adding an entry to [`docs/directory.json`](./directory.json):
-```json
-{
-  "name": "St. Jude College",
-  "short_name": "SJC",
-  "server_url": "https://portal.stjude.edu.ph",
-  "location": "Manila, PH",
-  "primary_color": "#1B6B4A",
-  "icon_url": "https://portal.stjude.edu.ph/storage/logo.png"
-}
-```
 
 ---
 
