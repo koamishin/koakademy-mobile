@@ -1,4 +1,5 @@
 import java.io.File
+import java.net.URI
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -21,6 +22,21 @@ val brandProps = Properties().apply {
 
 fun brandProp(key: String, default: String): String =
     brandProps.getProperty(key)?.trim()?.ifEmpty { default } ?: default
+
+fun brandPathProp(key: String, gradlePropName: String): File? {
+    val raw = project.findProperty(gradlePropName)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: brandProps.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return null
+    val customBrandFile = project.findProperty("brandFile")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    val baseDir = if (customBrandFile != null) {
+        val bf = if (File(customBrandFile).isAbsolute) File(customBrandFile) else rootProject.file(customBrandFile)
+        bf.parentFile ?: rootProject.projectDir
+    } else {
+        projectDir
+    }
+    val direct = File(raw)
+    return if (direct.isAbsolute) direct else File(baseDir, raw)
+}
 
 fun quoteJavaString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -53,15 +69,48 @@ android {
     val brandPrimaryHex = brandProp("brand.defaultPrimaryHex", "#9C4128")
     val brandSupportEmail = brandProp("brand.supportEmail", "registrar@school.edu")
     val brandSupportPhone = brandProp("brand.supportPhone", "+63285550142")
+    val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
+        ?: brandProp("brand.versionCode", "1").toIntOrNull()
+        ?: 1
+    val brandVersionName = project.findProperty("brandVersionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: brandProp("brand.versionName", "1.0.0")
+    val derivedHost = brandLockedUrl.takeIf { it.isNotBlank() }?.let { rawUrl ->
+        runCatching { URI(rawUrl).host?.takeIf { it.isNotBlank() } }.getOrNull()
+    }
+    val brandAppLinkHost = brandProp("brand.appLinkHost", derivedHost ?: "portal.koakademy.invalid")
+
+    brandPathProp("brand.resOverlayDir", "brandResDir")?.takeIf { it.exists() }?.let { overlayDir ->
+        sourceSets.getByName("main").res.directories.add(overlayDir.absolutePath)
+    }
+
+    val keystoreFile = (project.findProperty("keystoreFile")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() })
+        ?.let { path -> if (File(path).isAbsolute) File(path) else rootProject.file(path) }
+        ?.takeIf { it.exists() }
+
+    if (keystoreFile != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = project.findProperty("keystorePassword")?.toString()
+                    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = project.findProperty("keyAlias")?.toString()
+                    ?: System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = project.findProperty("keyPassword")?.toString()
+                    ?: System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = brandAppId
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = brandVersionCode
+        versionName = brandVersionName
 
         manifestPlaceholders["brandAppName"] = brandAppName
+        manifestPlaceholders["brandAppLinkHost"] = brandAppLinkHost
         buildConfigField("String", "BRAND_APP_NAME", quoteJavaString(brandAppName))
         buildConfigField("String", "BRAND_SHORT_CODE", quoteJavaString(brandShortCode))
         buildConfigField("String", "BRAND_LOCKED_SERVER_URL", quoteJavaString(brandLockedUrl))
@@ -76,6 +125,9 @@ android {
     }
     buildTypes {
         release {
+            if (keystoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

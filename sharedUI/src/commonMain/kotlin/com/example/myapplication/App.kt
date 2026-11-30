@@ -26,6 +26,7 @@ import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.server.saveInstitutionConfig
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.auth.LoginScreen
+import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
 import com.example.myapplication.ui.portal.PortalScreen
 import com.example.myapplication.ui.portal.PortalSessionState
@@ -35,6 +36,7 @@ import com.example.myapplication.ui.theme.AppTheme
 
 private sealed interface Destination {
     data object Onboarding : Destination
+    data object FindSchool : Destination
     data object Login : Destination
     data class Home(val account: String) : Destination
     data class Profile(val account: String) : Destination
@@ -44,13 +46,24 @@ private sealed interface Destination {
  * Holds the current screen and mirrors session changes into [AppPreferences] so the
  * onboarding tour only appears on the first start and the signed-in account survives restarts.
  */
-private class AppSession(private val preferences: AppPreferences) {
+private class AppSession(
+    private val preferences: AppPreferences,
+    private val brand: WhiteLabelBrand,
+) {
 
     var destination by mutableStateOf(initialDestination(preferences))
         private set
 
     fun completeOnboarding() {
         preferences.hasCompletedOnboarding = true
+        destination = if (!brand.isLocked && preferences.serverUrl == null && preferences.institutionName == null) {
+            Destination.FindSchool
+        } else {
+            Destination.Login
+        }
+    }
+
+    fun completeSchoolDiscovery() {
         destination = Destination.Login
     }
 
@@ -155,7 +168,7 @@ fun App(
         darkTheme = darkTheme,
         schoolBrandHex = institution.primaryColorHex,
     ) {
-        val session = remember(preferences) { AppSession(preferences) }
+        val session = remember(preferences, brand) { AppSession(preferences, brand) }
         val activeAccountId = when (val d = session.destination) {
             is Destination.Home -> d.account
             is Destination.Profile -> d.account
@@ -177,6 +190,14 @@ fun App(
         ) { destination ->
             when (destination) {
                 Destination.Onboarding -> OnboardingScreen(onFinished = session::completeOnboarding)
+                Destination.FindSchool -> FindSchoolScreen(
+                    fallbackBrand = brand,
+                    onPrepareInstitution = { platformActions.prepareInstitutionBranding(it) },
+                    onSelectInstitution = { chosen ->
+                        applyInstitution(chosen, setAsDefault = true)
+                        session.completeSchoolDiscovery()
+                    },
+                )
                 Destination.Login -> LoginScreen(
                     institution = institution,
                     canChangeServer = !brand.isLocked,

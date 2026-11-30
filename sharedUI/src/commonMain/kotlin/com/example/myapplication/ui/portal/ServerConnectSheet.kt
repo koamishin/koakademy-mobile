@@ -26,12 +26,14 @@ import androidx.compose.material.icons.outlined.AddHome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,15 +57,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.server.BundledSchoolDirectory
 import com.example.myapplication.server.InstitutionBrandConfig
-import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.WhiteLabelBrand
+import com.example.myapplication.server.filterSchoolDirectory
 import com.example.myapplication.server.matchLauncherIconVariant
 import com.example.myapplication.server.parseHexColorToHsl
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.ServerProbeResult
+import com.example.myapplication.ui.fetchSchoolDirectory
 import com.example.myapplication.ui.probeKoAkademyServer
-import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.rememberPlatformActions
 import kotlinx.coroutines.launch
 
 /**
@@ -86,12 +91,22 @@ fun ServerConnectSheet(
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val platformActions = rememberPlatformActions()
 
     var urlInput by remember(initialServerInput) { mutableStateOf(initialServerInput) }
+    var directoryQuery by remember { mutableStateOf("") }
+    var directoryEntries by remember { mutableStateOf(BundledSchoolDirectory.entries) }
     var setAsDefault by remember { mutableStateOf(true) }
     var probing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        directoryEntries = fetchSchoolDirectory()
+    }
+    val visibleEntries = remember(directoryEntries, directoryQuery) {
+        filterSchoolDirectory(directoryEntries, directoryQuery)
+    }
 
     val currentVariant = remember(currentInstitution.primaryColorHex) {
         matchLauncherIconVariant(currentInstitution.primaryColorHex)
@@ -284,7 +299,21 @@ fun ServerConnectSheet(
                 shape = RoundedCornerShape(18.dp),
                 label = { Text("KoAkademy server URL") },
                 placeholder = { Text("https://portal.myschool.edu.ph") },
-                leadingIcon = { Icon(Icons.Outlined.QrCode2, contentDescription = null) },
+                leadingIcon = {
+                    IconButton(
+                        onClick = {
+                            platformActions.openQrConnect(
+                                onLinkFound = { scanned ->
+                                    urlInput = scanned
+                                    connectToServer(scanned)
+                                },
+                                onInfo = { msg -> statusMessage = msg },
+                            )
+                        },
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan or paste QR link")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
@@ -370,12 +399,23 @@ fun ServerConnectSheet(
             }
 
             Text(
-                text = "CAMPUS PRESETS & LOCAL DEV",
+                text = "SCHOOL DIRECTORY & PRESETS",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
             )
+            OutlinedTextField(
+                value = directoryQuery,
+                onValueChange = { directoryQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                label = { Text("Search school by name") },
+                placeholder = { Text("Baguio, St. Jude, Northbridge…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InstitutionDirectory.sampleInstitutions.forEach { preset ->
+                visibleEntries.forEach { entry ->
+                    val preset = entry.toInstitutionConfig()
                     val selected = currentInstitution.serverUrl == preset.serverUrl &&
                         currentInstitution.name == preset.name
                     val isPresetDefault = defaultInstitution.serverUrl == preset.serverUrl &&
@@ -395,7 +435,7 @@ fun ServerConnectSheet(
                             color = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.45f),
                         ),
                         onClick = {
-                            if (preset.serverUrl == "http://10.0.2.2:8000") {
+                            if (!entry.isPreviewPreset && preset.serverUrl.isNotBlank()) {
                                 urlInput = preset.serverUrl
                                 connectToServer(preset.serverUrl)
                             } else {
@@ -408,19 +448,12 @@ fun ServerConnectSheet(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Surface(
-                                modifier = Modifier.size(42.dp),
-                                shape = SquircleShape,
-                                color = swatchColor,
+                            InstitutionLogoBadge(
+                                institution = preset,
+                                size = 42.dp,
+                                containerColor = swatchColor,
                                 contentColor = Color.White,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = preset.shortCode,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
-                            }
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -430,7 +463,7 @@ fun ServerConnectSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${preset.subtitle} · ${iconVariant.label} icon",
+                                    text = "${entry.location} · ${iconVariant.label} icon",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,

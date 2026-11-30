@@ -7,14 +7,29 @@ import kotlin.math.min
 
 const val CURRENT_MOBILE_VERSION = "1.0.0"
 
+object KoCapabilities {
+    const val AUTH_SANCTUM = "auth.sanctum"
+    const val AUTH_EMAIL_OTP = "auth.email_otp"
+    const val AUTH_PASSKEYS = "auth.passkeys"
+    const val STUDENT_SCHEDULE = "student.schedule"
+    const val STUDENT_GRADES = "student.grades"
+    const val STUDENT_FINANCE = "student.finance"
+    const val FACULTY_ATTENDANCE = "faculty.attendance"
+    const val FACULTY_GRADING = "faculty.grading"
+    const val MODULE_ANNOUNCEMENTS = "module.announcements"
+    const val MODULE_LIBRARY = "module.library"
+    const val MODULE_CLEARANCE = "module.clearance"
+    const val MODULE_ENROLLMENT = "module.enrollment"
+}
+
 val DEFAULT_CAPABILITIES: Set<String> = setOf(
-    "auth.sanctum",
-    "student.schedule",
-    "student.grades",
-    "student.finance",
-    "faculty.attendance",
-    "faculty.grading",
-    "module.announcements",
+    KoCapabilities.AUTH_SANCTUM,
+    KoCapabilities.STUDENT_SCHEDULE,
+    KoCapabilities.STUDENT_GRADES,
+    KoCapabilities.STUDENT_FINANCE,
+    KoCapabilities.FACULTY_ATTENDANCE,
+    KoCapabilities.FACULTY_GRADING,
+    KoCapabilities.MODULE_ANNOUNCEMENTS,
 )
 
 /**
@@ -51,7 +66,10 @@ data class InstitutionBrandConfig(
     val minMobileVersion: String = "1.0.0",
     val capabilities: Set<String> = DEFAULT_CAPABILITIES,
     val isDemo: Boolean = false,
-)
+) {
+    /** True if the connected server version supports [capability]. */
+    fun supports(capability: String): Boolean = capability in capabilities
+}
 
 object InstitutionDirectory {
     fun defaultPreview(brand: WhiteLabelBrand = WhiteLabelBrand()): InstitutionBrandConfig {
@@ -170,10 +188,13 @@ private fun parseCapabilitiesCsv(csv: String?): Set<String> =
         ?.ifEmpty { DEFAULT_CAPABILITIES }
         ?: DEFAULT_CAPABILITIES
 
-/** Normalizes user-entered or scanned server addresses into scheme + host(+port) without trailing slash. */
+/** Normalizes user-entered or scanned server addresses (including `koakademy://connect?...`) into scheme + host(+port). */
 fun normalizeServerUrl(raw: String): String? {
     val trimmed = raw.trim().trimEnd('/')
     if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
+    if (trimmed.startsWith("koakademy://connect", ignoreCase = true)) {
+        return parseConnectDeepLink(trimmed)
+    }
     val withScheme = when {
         trimmed.startsWith("https://", ignoreCase = true) -> "https://" + trimmed.substring(8)
         trimmed.startsWith("http://", ignoreCase = true) -> "http://" + trimmed.substring(7)
@@ -191,18 +212,34 @@ fun normalizeServerUrl(raw: String): String? {
     return withScheme.trimEnd('/')
 }
 
-/** Extracts and normalizes server URL from a `koakademy://connect?server=...` QR deep link. */
+/**
+ * Extracts and normalizes server URL from a `koakademy://connect?server=...` QR deep link or
+ * an verified HTTPS App Link (`https://portal.school.edu/mobile/connect?server=...`).
+ */
 fun parseConnectDeepLink(uri: String): String? {
     val trimmed = uri.trim()
-    if (!trimmed.startsWith("koakademy://connect", ignoreCase = true)) return null
+    val isCustomScheme = trimmed.startsWith("koakademy://connect", ignoreCase = true)
+    val isHttpsAppLink = (trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true)) &&
+        "/mobile/connect" in trimmed.lowercase()
+
+    if (!isCustomScheme && !isHttpsAppLink) return null
+
     val query = trimmed.substringAfter('?', "")
-    if (query.isEmpty()) return null
-    val params = query.split('&').mapNotNull { pair ->
-        val idx = pair.indexOf('=')
-        if (idx <= 0) null else pair.substring(0, idx) to decodePercentEncoded(pair.substring(idx + 1))
-    }.toMap()
-    val rawServer = params["server"] ?: params["url"] ?: return null
-    return normalizeServerUrl(rawServer)
+    if (query.isNotEmpty()) {
+        val params = query.split('&').mapNotNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx <= 0) null else pair.substring(0, idx) to decodePercentEncoded(pair.substring(idx + 1))
+        }.toMap()
+        val rawServer = params["server"] ?: params["url"]
+        if (rawServer != null) return normalizeServerUrl(rawServer)
+    }
+
+    if (isHttpsAppLink) {
+        val origin = trimmed.substringBefore("/mobile/connect")
+        return normalizeServerUrl(origin)
+    }
+    return null
 }
 
 private fun decodePercentEncoded(value: String): String {

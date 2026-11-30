@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -63,15 +66,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.server.PushDeliveryStage
+import kotlinx.coroutines.launch
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.ThemePreference
@@ -135,6 +142,7 @@ fun ProfileScreen(
     var notifyDues by rememberSaveable { mutableStateOf(preferences.notifyDues) }
     var reminderStatus by remember { mutableStateOf<String?>(null) }
     var showCampusId by rememberSaveable { mutableStateOf(false) }
+    var showPushSheet by rememberSaveable { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
 
@@ -345,6 +353,18 @@ fun ProfileScreen(
                         )
                     },
                 )
+                HorizontalDivider(color = colors.outlineVariant)
+                SettingsRow(
+                    icon = Icons.Outlined.Sync,
+                    title = "Self-hosted push & sync",
+                    subtitle = if (preferences.backgroundPollingEnabled) {
+                        if (!preferences.ntfyServerUrl.isNullOrBlank()) "Stage 1 polling + Stage 2 ntfy active"
+                        else "Stage 1 periodic background sync active"
+                    } else {
+                        "Stage 1 polling · Stage 2 ntfy · zero Google dependency"
+                    },
+                    onClick = { showPushSheet = true },
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -484,7 +504,17 @@ fun ProfileScreen(
         DigitalCampusIdSheet(
             account = account,
             institutionName = institution.name,
+            institution = institution,
             onDismiss = { showCampusId = false },
+        )
+    }
+
+    if (showPushSheet) {
+        SelfHostedPushSheet(
+            preferences = preferences,
+            institution = institution,
+            platformActions = platformActions,
+            onDismiss = { showPushSheet = false },
         )
     }
 
@@ -1018,6 +1048,163 @@ private fun SignOutConfirmSheet(
                 ) {
                     Text("Sign out")
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelfHostedPushSheet(
+    preferences: AppPreferences,
+    institution: InstitutionBrandConfig,
+    platformActions: PlatformActions,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var pollingEnabled by remember { mutableStateOf(preferences.backgroundPollingEnabled) }
+    var ntfyUrl by remember { mutableStateOf(preferences.ntfyServerUrl.orEmpty()) }
+    var ntfyTopic by remember { mutableStateOf(preferences.ntfyTopic.orEmpty()) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(icon = Icons.Outlined.Sync, size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Self-hosted push & sync", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Deliver campus alerts without central vendor lock-in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SettingsGroup {
+                SettingsRow(
+                    icon = Icons.Outlined.Sync,
+                    title = "Background portal sync",
+                    subtitle = "30-min JobScheduler check (Play-free & F-Droid ready)",
+                ) {
+                    Switch(
+                        checked = pollingEnabled,
+                        onCheckedChange = { enabled ->
+                            pollingEnabled = enabled
+                            preferences.backgroundPollingEnabled = enabled
+                            platformActions.scheduleBackgroundSync(
+                                enabled = enabled,
+                                serverUrl = institution.serverUrl,
+                                ntfyServerUrl = ntfyUrl.trim(),
+                                ntfyTopic = ntfyTopic.trim(),
+                                onStatus = { msg -> status = msg },
+                            )
+                        },
+                    )
+                }
+            }
+
+            Text(
+                text = "STAGE 2 · SELF-HOSTED NTFY / UNIFIEDPUSH",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+
+            OutlinedTextField(
+                value = ntfyUrl,
+                onValueChange = { ntfyUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                label = { Text("ntfy server URL") },
+                placeholder = { Text("https://ntfy.myschool.edu.ph") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                value = ntfyTopic,
+                onValueChange = { ntfyTopic = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                label = { Text("Topic name") },
+                placeholder = { Text("koakademy-2024-00123") },
+            )
+
+            if (!status.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Text(
+                        text = status!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
+                        preferences.ntfyTopic = ntfyTopic.trim().ifBlank { null }
+                        scope.launch {
+                            platformActions.testNtfyPoll(
+                                ntfyServerUrl = ntfyUrl.trim(),
+                                ntfyTopic = ntfyTopic.trim(),
+                                onStatus = { msg -> status = msg },
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text("Test ntfy", maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        preferences.backgroundPollingEnabled = pollingEnabled
+                        preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
+                        preferences.ntfyTopic = ntfyTopic.trim().ifBlank { null }
+                        platformActions.scheduleBackgroundSync(
+                            enabled = pollingEnabled,
+                            serverUrl = institution.serverUrl,
+                            ntfyServerUrl = ntfyUrl.trim(),
+                            ntfyTopic = ntfyTopic.trim(),
+                            onStatus = { msg -> status = msg },
+                        )
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = CircleShape,
+                ) {
+                    Text("Save & done")
+                }
+            }
+
+            PushDeliveryStage.entries.forEach { stage ->
+                Text(
+                    text = "${stage.title} — ${stage.summary}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }

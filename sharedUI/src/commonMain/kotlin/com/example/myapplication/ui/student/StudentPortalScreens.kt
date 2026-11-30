@@ -70,6 +70,9 @@ import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.portal.parseClockMinutes
 import com.example.myapplication.portal.sessionDurationMinutes
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.HeroCard
@@ -122,7 +125,12 @@ fun StudentHomeScreen(
     data: StudentPortalData,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
 ) {
+    val canViewSchedule = institution.supports(KoCapabilities.STUDENT_SCHEDULE)
+    val canViewGrades = institution.supports(KoCapabilities.STUDENT_GRADES)
+    val canViewFinance = institution.supports(KoCapabilities.STUDENT_FINANCE)
+    val canViewAnnouncements = institution.supports(KoCapabilities.MODULE_ANNOUNCEMENTS)
     val colors = MaterialTheme.colorScheme
     val onHero = colors.onHero()
     var openNoticeTitle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -178,7 +186,7 @@ fun StudentHomeScreen(
         }
 
         TicketHeroCard(
-            onClick = { onOpenTab(PortalTab.StudentSchedule) },
+            onClick = { if (canViewSchedule) onOpenTab(PortalTab.StudentSchedule) },
             topContent = {
                 if (nextSession != null) {
                     val (course, session) = nextSession
@@ -273,140 +281,146 @@ fun StudentHomeScreen(
             },
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(
+        if (canViewGrades || canViewFinance) {
+            Row(
                 modifier = Modifier
-                    .weight(0.95f)
-                    .fillMaxHeight(),
-                shape = NotchShape,
-                color = colors.tertiaryContainer,
-                contentColor = colors.onTertiaryContainer,
-                onClick = { onOpenTab(PortalTab.StudentGrades) },
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "STANDING",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                            color = colors.onTertiaryContainer.copy(alpha = 0.78f),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = colors.onTertiaryContainer.copy(alpha = 0.72f),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    SemiCircleGauge(
-                        progress = gpa?.let(::ratingProgress) ?: 0f,
-                        valueText = gpa?.let(::formatRating) ?: "—",
-                        caption = data.academicStanding,
-                        color = colors.onTertiaryContainer,
-                        trackColor = colors.onTertiaryContainer.copy(alpha = 0.16f),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "${data.units} units · ${data.courses.size} courses",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onTertiaryContainer.copy(alpha = 0.78f),
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1.05f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-                    onClick = { onOpenTab(PortalTab.StudentFinance) },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                if (canViewGrades) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight(),
+                        shape = NotchShape,
+                        color = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                        onClick = { onOpenTab(PortalTab.StudentGrades) },
                     ) {
-                        ProgressRing(
-                            progress = data.paidFraction,
-                            diameter = 46.dp,
-                            strokeWidth = 5.dp,
-                            accessibilityLabel = "Tuition $paidPercent percent paid",
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                text = "$paidPercent%",
-                                style = MaterialTheme.typography.labelSmall,
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "STANDING",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                    color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = colors.onTertiaryContainer.copy(alpha = 0.72f),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            SemiCircleGauge(
+                                progress = gpa?.let(::ratingProgress) ?: 0f,
+                                valueText = gpa?.let(::formatRating) ?: "—",
+                                caption = data.academicStanding,
+                                color = colors.onTertiaryContainer,
+                                trackColor = colors.onTertiaryContainer.copy(alpha = 0.16f),
                             )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Balance",
+                                text = "${data.units} units · ${data.courses.size} courses",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                            Text(
-                                text = data.tuitionBalance,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = data.tuitionDue,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.primary,
+                                color = colors.onTertiaryContainer.copy(alpha = 0.78f),
                                 maxLines = 1,
                             )
                         }
                     }
                 }
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-                    onClick = { showSearch = true },
+                Column(
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    if (canViewFinance) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            shape = RoundedCornerShape(22.dp),
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                            onClick = { onOpenTab(PortalTab.StudentFinance) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ProgressRing(
+                                    progress = data.paidFraction,
+                                    diameter = 46.dp,
+                                    strokeWidth = 5.dp,
+                                    accessibilityLabel = "Tuition $paidPercent percent paid",
+                                ) {
+                                    Text(
+                                        text = "$paidPercent%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Balance",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = data.tuitionBalance,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = data.tuitionDue,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = colors.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                        onClick = { showSearch = true },
                     ) {
-                        IconBadge(
-                            icon = Icons.Outlined.Search,
-                            size = 34.dp,
-                            containerColor = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Quick find",
-                                style = MaterialTheme.typography.titleSmall,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBadge(
+                                icon = Icons.Outlined.Search,
+                                size = 34.dp,
+                                containerColor = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
                             )
-                            Text(
-                                text = "Courses & notices",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Quick find",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "Courses & notices",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -460,56 +474,58 @@ fun StudentHomeScreen(
             }
         }
 
-        SectionTitle(
-            text = "Notices",
-            action = {
-                Text(
-                    text = "${data.announcements.size} posted",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-            },
-        )
-        GroupedCard {
-            data.announcements.forEachIndexed { index, announcement ->
-                if (index > 0) {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { openNoticeTitle = announcement.title }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (index == 0) colors.primary else colors.outlineVariant),
+        if (canViewAnnouncements) {
+            SectionTitle(
+                text = "Notices",
+                action = {
+                    Text(
+                        text = "${data.announcements.size} posted",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${announcement.source} · ${announcement.date}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary,
+                },
+            )
+            GroupedCard {
+                data.announcements.forEachIndexed { index, announcement ->
+                    if (index > 0) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openNoticeTitle = announcement.title }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (index == 0) colors.primary else colors.outlineVariant),
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = announcement.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${announcement.source} · ${announcement.date}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primary,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = announcement.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.outline,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.outline,
-                        modifier = Modifier.size(18.dp),
-                    )
                 }
             }
         }

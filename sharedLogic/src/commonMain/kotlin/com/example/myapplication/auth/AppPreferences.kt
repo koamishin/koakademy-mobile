@@ -76,6 +76,15 @@ interface AppPreferences {
 
     /** Comma-separated server capabilities advertised by the institution. */
     var institutionCapabilitiesCsv: String?
+
+    /** Enable periodic Stage 1 / Stage 2 background notification polling via Android JobScheduler. */
+    var backgroundPollingEnabled: Boolean
+
+    /** Optional self-hosted ntfy / UnifiedPush server base URL for Stage 2 alerts. */
+    var ntfyServerUrl: String?
+
+    /** Optional self-hosted ntfy topic subscribed by this student/faculty device. */
+    var ntfyTopic: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -96,4 +105,7 @@ class InMemoryAppPreferences(
     override var institutionSupportEmail: String? = null,
     override var institutionSupportPhone: String? = null,
     override var institutionCapabilitiesCsv: String? = null,
+    override var backgroundPollingEnabled: Boolean = false,
+    override var ntfyServerUrl: String? = null,
+    override var ntfyTopic: String? = null,
 ) : AppPreferences

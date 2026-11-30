@@ -66,8 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.portal.IconBadge
+import com.example.myapplication.ui.portal.StatusPill
+import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
 import com.example.myapplication.ui.theme.HeroOrbits
@@ -236,8 +239,17 @@ fun LoginScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (institution.supports(KoCapabilities.AUTH_PASSKEYS)) {
+                                    StatusPill(text = "Passkeys", tone = StatusTone.Primary)
+                                }
+                                if (institution.supports(KoCapabilities.AUTH_EMAIL_OTP)) {
+                                    StatusPill(text = "Email OTP", tone = StatusTone.Neutral)
+                                }
+                            }
                             TextButton(onClick = { showResetDialog = true }) {
                                 Text("Forgot password?")
                             }

@@ -7,6 +7,8 @@ import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -30,6 +32,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.PersistableBundle
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.WindowManager
@@ -45,7 +48,9 @@ import androidx.core.content.FileProvider
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.LauncherIconVariant
+import com.example.myapplication.server.buildNtfyPollUrl
 import com.example.myapplication.server.matchLauncherIconVariant
+import com.example.myapplication.server.parseConnectDeepLink
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
@@ -698,6 +703,96 @@ private class AndroidPlatformActions(
                 }
                 context.sendBroadcast(updateIntent)
             }
+        }
+    }
+
+    override fun openQrConnect(
+        onLinkFound: (String) -> Unit,
+        onInfo: (String) -> Unit,
+    ) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        val parsed = clipText?.let(::parseConnectDeepLink)
+        if (parsed != null) {
+            onLinkFound(parsed)
+            return
+        }
+
+        val scanIntent = Intent("com.google.zxing.client.android.SCAN")
+        if (scanIntent.resolveActivity(context.packageManager) != null) {
+            startSafely(scanIntent)
+        } else {
+            onInfo("Scan your portal QR with your camera app, or copy a koakademy://connect link and tap this icon again.")
+        }
+    }
+
+    override fun scheduleBackgroundSync(
+        enabled: Boolean,
+        serverUrl: String?,
+        ntfyServerUrl: String?,
+        ntfyTopic: String?,
+        onStatus: (String) -> Unit,
+    ) {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        if (!enabled) {
+            scheduler.cancel(SYNC_JOB_ID)
+            onStatus("Background portal polling paused")
+            return
+        }
+
+        val extras = PersistableBundle().apply {
+            putString(EXTRA_SYNC_BASE_URL, serverUrl.orEmpty())
+            putString(EXTRA_SYNC_NTFY_SERVER, ntfyServerUrl.orEmpty())
+            putString(EXTRA_SYNC_NTFY_TOPIC, ntfyTopic.orEmpty())
+        }
+        val jobInfo = JobInfo.Builder(
+            SYNC_JOB_ID,
+            ComponentName(context, KoAkademySyncJobService::class.java),
+        )
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPeriodic(30L * 60_000L)
+            .setPersisted(true)
+            .setExtras(extras)
+            .build()
+
+        val result = scheduler.schedule(jobInfo)
+        if (result == JobScheduler.RESULT_SUCCESS) {
+            val hasNtfy = buildNtfyPollUrl(ntfyServerUrl.orEmpty(), ntfyTopic.orEmpty()) != null
+            onStatus(
+                if (hasNtfy) {
+                    "Stage 1 polling + Stage 2 ntfy sync scheduled (30 min)"
+                } else {
+                    "Stage 1 background polling scheduled (30 min)"
+                },
+            )
+        } else {
+            onStatus("Unable to schedule background sync job.")
+        }
+    }
+
+    override suspend fun testNtfyPoll(
+        ntfyServerUrl: String,
+        ntfyTopic: String,
+        onStatus: (String) -> Unit,
+    ) {
+        val pollUrl = buildNtfyPollUrl(ntfyServerUrl, ntfyTopic)
+        if (pollUrl == null) {
+            onStatus("Enter a valid ntfy server URL and topic name first.")
+            return
+        }
+        val messages = withContext(Dispatchers.IO) { pollNtfyJsonLines(pollUrl) }
+        if (messages.isEmpty()) {
+            onStatus("Reached $pollUrl — no recent unread notices in topic.")
+        } else {
+            val latest = messages.last()
+            postLocalNotification(
+                context = context,
+                notificationId = notificationCounter.incrementAndGet(),
+                channelId = CHANNEL_ACADEMIC,
+                title = latest.title,
+                body = latest.body,
+            )
+            onStatus("Delivered \"${latest.title}\" from self-hosted ntfy topic.")
         }
     }
 }

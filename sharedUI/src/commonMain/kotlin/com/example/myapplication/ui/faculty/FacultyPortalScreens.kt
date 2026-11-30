@@ -92,6 +92,9 @@ import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.portal.parseClockMinutes
 import com.example.myapplication.portal.sessionDurationMinutes
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.portal.FACULTY_QUICK_REPLIES
 import com.example.myapplication.ui.portal.buildAttendanceCsv
@@ -153,10 +156,13 @@ fun FacultyHomeScreen(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenSection: (String) -> Unit = {},
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit = portalState::updateGrade,
     onMarkRead: (String) -> Unit = portalState::markRead,
 ) {
+    val canTrackAttendance = institution.supports(KoCapabilities.FACULTY_ATTENDANCE)
+    val canGradeSubmissions = institution.supports(KoCapabilities.FACULTY_GRADING)
     val colors = MaterialTheme.colorScheme
     var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
     var showAtRiskDialog by rememberSaveable { mutableStateOf(false) }
@@ -247,18 +253,20 @@ fun FacultyHomeScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { rollCallSectionCode = section.code },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.FactCheck,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Roll call", maxLines = 1)
+                        if (canTrackAttendance) {
+                            Button(
+                                onClick = { rollCallSectionCode = section.code },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.FactCheck,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Roll call", maxLines = 1)
+                            }
                         }
                         FilledTonalButton(
                             onClick = { onOpenSection(section.code) },
@@ -289,13 +297,15 @@ fun FacultyHomeScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            StatTile(
-                label = "To grade",
-                value = data.pendingGrading.toString(),
-                modifier = Modifier.weight(1f),
-                containerColor = colors.surfaceContainerLow,
-                onClick = { onOpenTab(PortalTab.FacultyGrading) },
-            )
+            if (canGradeSubmissions) {
+                StatTile(
+                    label = "To grade",
+                    value = data.pendingGrading.toString(),
+                    modifier = Modifier.weight(1f),
+                    containerColor = colors.surfaceContainerLow,
+                    onClick = { onOpenTab(PortalTab.FacultyGrading) },
+                )
+            }
             StatTile(
                 label = "Unread",
                 value = data.unreadMessages.toString(),
@@ -313,19 +323,21 @@ fun FacultyHomeScreen(
             )
         }
 
-        SectionTitle(
-            text = "Next to grade",
-            action = {
-                TextButton(onClick = { onOpenTab(PortalTab.FacultyGrading) }) {
-                    Text("Queue (${data.gradingQueue.size}) →", maxLines = 1)
-                }
-            },
-        )
-        NextToGradeDeskCard(
-            item = nextPending,
-            onUpdateGrade = onUpdateGrade,
-            onOpenGrading = { onOpenTab(PortalTab.FacultyGrading) },
-        )
+        if (canGradeSubmissions) {
+            SectionTitle(
+                text = "Next to grade",
+                action = {
+                    TextButton(onClick = { onOpenTab(PortalTab.FacultyGrading) }) {
+                        Text("Queue (${data.gradingQueue.size}) →", maxLines = 1)
+                    }
+                },
+            )
+            NextToGradeDeskCard(
+                item = nextPending,
+                onUpdateGrade = onUpdateGrade,
+                onOpenGrading = { onOpenTab(PortalTab.FacultyGrading) },
+            )
+        }
 
         SectionTitle(
             text = if (selectedDay == data.today) "Today's teaching" else "${selectedDay.long} schedule",

@@ -104,6 +104,24 @@ interface PlatformActions {
         config: InstitutionBrandConfig,
         onStatus: (String) -> Unit = {},
     ) {}
+    fun openQrConnect(
+        onLinkFound: (String) -> Unit,
+        onInfo: (String) -> Unit = {},
+    ) {
+        onInfo("Paste or enter a koakademy://connect link from your campus portal.")
+    }
+    fun scheduleBackgroundSync(
+        enabled: Boolean,
+        serverUrl: String?,
+        ntfyServerUrl: String?,
+        ntfyTopic: String?,
+        onStatus: (String) -> Unit = {},
+    ) {}
+    suspend fun testNtfyPoll(
+        ntfyServerUrl: String,
+        ntfyTopic: String,
+        onStatus: (String) -> Unit = {},
+    ) {}
 }
 
 @Composable

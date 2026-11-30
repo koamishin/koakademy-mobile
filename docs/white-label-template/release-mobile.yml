@@ -1,0 +1,24 @@
+name: Release School Branded App
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Release versionName (e.g. 1.4.0)"
+        required: false
+        default: "1.4.0"
+
+jobs:
+  android:
+    # Bump the ref tag whenever koamishin/koakademy-mobile cuts a new release (zero merge conflicts).
+    uses: koamishin/koakademy-mobile/.github/workflows/build-branded.yml@main
+    with:
+      brand_file: school-brand.properties
+      upstream_ref: main
+      build_format: both
+      version_name: ${{ inputs.version_name }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

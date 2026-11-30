@@ -1,11 +1,14 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.server.BundledSchoolDirectory
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
+import com.example.myapplication.server.SchoolDirectoryEntry
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.extractIconUrlFromHtml
 import com.example.myapplication.server.isMobileVersionCompatible
 import com.example.myapplication.server.normalizeServerUrl
 import com.example.myapplication.server.parseInstitutionManifestJson
+import com.example.myapplication.server.parseSchoolDirectoryJson
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -60,6 +63,25 @@ actual suspend fun probeKoAkademyServer(
         }
     }
     ServerProbeResult.Failure(lastError)
+}
+
+actual suspend fun fetchSchoolDirectory(
+    directoryUrl: String,
+): List<SchoolDirectoryEntry> = withContext(Dispatchers.IO) {
+    val outcome = fetchText(directoryUrl, accept = "application/json")
+    val remote = if (outcome.code in 200..299 && outcome.body.contains("schools")) {
+        parseSchoolDirectoryJson(outcome.body)
+    } else {
+        emptyList()
+    }
+    if (remote.isEmpty()) {
+        BundledSchoolDirectory.entries
+    } else {
+        // Keep bundled local dev and KoAkademy preview options alongside remote directory schools.
+        val seenUrls = remote.map { it.serverUrl }.toSet()
+        val extras = BundledSchoolDirectory.entries.filter { it.serverUrl !in seenUrls }
+        remote + extras
+    }
 }
 
 private fun discoverHtmlOrRootIcon(baseUrl: String): String? {

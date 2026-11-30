@@ -218,46 +218,30 @@ Pass `-PbrandFile=...` to Gradle from any release tag:
 
 ### 4.4 Automated Upstream Updates (GitHub Actions Example)
 
-Institutions never edit app source code. When you tag a new KoAkademy Mobile release (e.g. `v1.2.0`), their CI checks out your upstream tag, passes their `school-brand.properties` + keystore secrets, and outputs a freshly updated APK/AAB:
+For deeper architectural details on school directories, capability manifests, staged push delivery (`JobScheduler` + `ntfy` + encrypted relay), Passkeys `assetlinks.json`, and Laravel companion files, see:
+- [`docs/SELF_HOSTED_ARCHITECTURE.md`](./SELF_HOSTED_ARCHITECTURE.md)
+- [`docs/laravel-companion/`](./laravel-companion/) (drop-in controllers, routes, and QR Blade partial)
+- [`docs/white-label-template/`](./white-label-template/) (starter Tier 2 repository config)
+- [`.github/workflows/build-branded.yml`](../.github/workflows/build-branded.yml) (reusable GitHub Actions release workflow)
+
+Institutions never edit app source code. When you tag a new KoAkademy Mobile release (e.g. `v1.4.0`), their 5-file config repo references the upstream reusable workflow directly:
 
 ```yaml
-name: Build School White-Label Release
+name: Release School Branded App
 on:
   workflow_dispatch:
-    inputs:
-      upstream_tag:
-        description: "KoAkademy Mobile release tag (e.g. v1.2.0)"
-        required: true
-
 jobs:
-  build-android:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout school branding config
-        uses: actions/checkout@v4
-        with:
-          path: school-config
-
-      - name: Checkout upstream KoAkademy Mobile
-        uses: actions/checkout@v4
-        with:
-          repository: your-org/koakademy-mobile
-          ref: ${{ inputs.upstream_tag }}
-          path: upstream-app
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Build white-label APK
-        working-directory: upstream-app
-        run: ./gradlew :androidApp:assembleRelease -PbrandFile=../school-config/school-brand.properties --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: school-portal-apk
-          path: upstream-app/androidApp/build/outputs/apk/release/*.apk
+  android:
+    uses: koamishin/koakademy-mobile/.github/workflows/build-branded.yml@main
+    with:
+      brand_file: school-brand.properties
+      upstream_ref: v1.4.0
+      build_format: both
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 ```
 
 ---

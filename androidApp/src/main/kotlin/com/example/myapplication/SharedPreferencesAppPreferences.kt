@@ -113,6 +113,24 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_INSTITUTION_CAPABILITIES, value).apply()
         }
 
+    override var backgroundPollingEnabled: Boolean
+        get() = storage.getBoolean(KEY_BACKGROUND_POLLING, false)
+        set(value) {
+            storage.edit().putBoolean(KEY_BACKGROUND_POLLING, value).apply()
+        }
+
+    override var ntfyServerUrl: String?
+        get() = storage.getString(KEY_NTFY_SERVER_URL, null)
+        set(value) {
+            storage.edit().putString(KEY_NTFY_SERVER_URL, value).apply()
+        }
+
+    override var ntfyTopic: String?
+        get() = storage.getString(KEY_NTFY_TOPIC, null)
+        set(value) {
+            storage.edit().putString(KEY_NTFY_TOPIC, value).apply()
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
@@ -131,5 +149,8 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_INSTITUTION_SUPPORT_EMAIL = "institution_support_email"
         const val KEY_INSTITUTION_SUPPORT_PHONE = "institution_support_phone"
         const val KEY_INSTITUTION_CAPABILITIES = "institution_capabilities_csv"
+        const val KEY_BACKGROUND_POLLING = "background_polling_enabled"
+        const val KEY_NTFY_SERVER_URL = "ntfy_server_url"
+        const val KEY_NTFY_TOPIC = "ntfy_topic"
     }
 }

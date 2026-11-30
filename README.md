@@ -51,6 +51,8 @@ the shared building blocks — page body, hero card, stat tile, meters, rings, d
 Fonts are bundled under [composeResources/font](./sharedUI/src/commonMain/composeResources/font) and
 licensed under the SIL Open Font License ([FONT-LICENSES.md](./FONT-LICENSES.md)).
 
+- **Find your school & multi-institution branding** – Searchable directory (`docs/directory.json`), `koakademy://connect` QR & HTTPS App Links, live server logo discovery, dominant-color Material 3 theming, dynamic Recents / Home shortcut icons, runtime capability gating (`KoCapabilities`), and Stage 1/2 self-hosted push (`JobScheduler` + `ntfy`). See [docs/SELF_HOSTED_ARCHITECTURE.md](./docs/SELF_HOSTED_ARCHITECTURE.md), [docs/DISTRIBUTION.md](./docs/DISTRIBUTION.md), and [docs/white-label-template/](./docs/white-label-template/).
+
 ### App flow
 
 The UI is built with Jetpack Compose (Compose Multiplatform) and lives in [sharedUI](./sharedUI/src/commonMain/kotlin):

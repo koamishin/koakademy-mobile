@@ -54,6 +54,7 @@ import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.avatarLabel
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.rememberPlatformActions
@@ -167,20 +168,23 @@ class PortalSessionState {
     )
 }
 
-fun tabsFor(role: PortalRole): List<PortalTab> = when (role) {
-    PortalRole.Student -> listOf(
-        PortalTab.StudentHome,
-        PortalTab.StudentSchedule,
-        PortalTab.StudentGrades,
-        PortalTab.StudentFinance,
-    )
+fun tabsFor(
+    role: PortalRole,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+): List<PortalTab> = when (role) {
+    PortalRole.Student -> buildList {
+        add(PortalTab.StudentHome)
+        if (institution.supports(KoCapabilities.STUDENT_SCHEDULE)) add(PortalTab.StudentSchedule)
+        if (institution.supports(KoCapabilities.STUDENT_GRADES)) add(PortalTab.StudentGrades)
+        if (institution.supports(KoCapabilities.STUDENT_FINANCE)) add(PortalTab.StudentFinance)
+    }
 
-    PortalRole.Faculty -> listOf(
-        PortalTab.FacultyHome,
-        PortalTab.FacultyClasses,
-        PortalTab.FacultyGrading,
-        PortalTab.FacultyInbox,
-    )
+    PortalRole.Faculty -> buildList {
+        add(PortalTab.FacultyHome)
+        add(PortalTab.FacultyClasses)
+        if (institution.supports(KoCapabilities.FACULTY_GRADING)) add(PortalTab.FacultyGrading)
+        add(PortalTab.FacultyInbox)
+    }
 }
 
 /**
@@ -200,7 +204,7 @@ fun PortalScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
-    val tabs = remember(account.role) { tabsFor(account.role) }
+    val tabs = remember(account.role, institution.capabilities) { tabsFor(account.role, institution) }
     val selectedTab = tabs[portalState.selectedTabIndex.coerceIn(0, tabs.lastIndex)]
     val isSensitiveTab = selectedTab == PortalTab.StudentGrades ||
         selectedTab == PortalTab.StudentFinance ||
@@ -359,6 +363,7 @@ fun PortalScreen(
                     tab = tab,
                     account = account,
                     facultyData = facultyData,
+                    institution = institution,
                     portalState = portalState,
                     innerPadding = innerPadding,
                     onOpenTab = ::openTab,
@@ -383,6 +388,7 @@ private fun PortalSection(
     tab: PortalTab,
     account: PortalAccount,
     facultyData: FacultyPortalData,
+    institution: InstitutionBrandConfig,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
@@ -394,6 +400,7 @@ private fun PortalSection(
                 account = account,
                 data = SampleStudentPortal,
                 innerPadding = innerPadding,
+                institution = institution,
                 onOpenTab = onOpenTab,
             )
 
@@ -418,6 +425,7 @@ private fun PortalSection(
                 account = account,
                 data = facultyData,
                 innerPadding = innerPadding,
+                institution = institution,
                 onOpenTab = onOpenTab,
                 onOpenSection = onOpenFacultySection,
                 portalState = portalState,

@@ -199,4 +199,63 @@ class InstitutionConfigTest {
         assertEquals("#245588", lockedResolved.primaryColorHex)
         assertFalse(lockedResolved.isDemo)
     }
+
+    @Test
+    fun directoryParsingFilteringAppLinksCapabilitiesAndNtfyUrlWork() {
+        assertEquals(
+            "https://portal.stjude.edu.ph",
+            normalizeServerUrl("koakademy://connect?server=https://portal.stjude.edu.ph"),
+        )
+        assertEquals(
+            "https://portal.dccp.edu.ph",
+            parseConnectDeepLink("https://portal.dccp.edu.ph/mobile/connect"),
+        )
+        assertEquals(
+            "https://custom.school.edu.ph",
+            parseConnectDeepLink("https://portal.stjude.edu.ph/mobile/connect?server=https://custom.school.edu.ph"),
+        )
+
+        val dirJson = """
+            {
+              "version": 1,
+              "schools": [
+                {
+                  "name": "DCCP Baguio",
+                  "short_name": "DCCP",
+                  "server_url": "https://portal.dccp.edu.ph",
+                  "location": "Baguio City, PH",
+                  "primary_color": "#493EC2",
+                  "icon_url": "/branding/logo.png"
+                },
+                {
+                  "name": "St. Jude College",
+                  "short_name": "SJC",
+                  "server_url": "https://portal.stjude.edu.ph",
+                  "location": "Manila, PH",
+                  "primary_color": "#1B6B4A",
+                  "icon_url": null
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = parseSchoolDirectoryJson(dirJson)
+        assertEquals(2, parsed.size)
+        assertEquals("https://portal.dccp.edu.ph/branding/logo.png", parsed[0].iconUrl)
+        assertEquals(1, filterSchoolDirectory(parsed, "baguio").size)
+        assertEquals(1, filterSchoolDirectory(parsed, "sjc").size)
+
+        val olderCampus = InstitutionDirectory.defaultPreview().copy(
+            capabilities = setOf(KoCapabilities.AUTH_SANCTUM, KoCapabilities.STUDENT_SCHEDULE),
+        )
+        assertTrue(olderCampus.supports(KoCapabilities.STUDENT_SCHEDULE))
+        assertFalse(olderCampus.supports(KoCapabilities.STUDENT_FINANCE))
+        assertFalse(olderCampus.supports(KoCapabilities.AUTH_PASSKEYS))
+
+        assertEquals(
+            "https://ntfy.myschool.edu.ph/koakademy-2024-00123/json?poll=1&since=30m",
+            buildNtfyPollUrl("ntfy.myschool.edu.ph/", "/koakademy-2024-00123/"),
+        )
+        assertNull(buildNtfyPollUrl("", "topic"))
+        assertNull(buildNtfyPollUrl("https://ntfy.myschool.edu.ph", "invalid/topic"))
+    }
 }
