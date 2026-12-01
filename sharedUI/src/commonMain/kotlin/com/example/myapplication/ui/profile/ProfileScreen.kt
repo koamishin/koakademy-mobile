@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -144,6 +145,9 @@ fun ProfileScreen(
     facultyData: FacultyPortalData? = null,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    appVersionName: String = "",
+    updateRepo: String = "",
+    onCheckForUpdates: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -473,11 +477,21 @@ fun ProfileScreen(
                     subtitle = "What this build stores on your device",
                     onClick = { dialog = ProfileDialog.Privacy },
                 )
+                if (onCheckForUpdates != null) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    val versionLabel = appVersionName.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "Installed"
+                    SettingsRow(
+                        icon = Icons.Outlined.SystemUpdate,
+                        title = "App updates",
+                        subtitle = "$versionLabel · Check GitHub Releases",
+                        onClick = onCheckForUpdates,
+                    )
+                }
                 HorizontalDivider(color = colors.outlineVariant)
                 SettingsRow(
                     icon = Icons.Outlined.Info,
-                    title = "About KoAkademy",
-                    subtitle = "Version 1.0 · self-hosted by your institution",
+                    title = "About ${institution.name}",
+                    subtitle = "Version ${appVersionName.ifBlank { "1.0" }} · self-hosted by your institution",
                     onClick = { dialog = ProfileDialog.About },
                 )
             }

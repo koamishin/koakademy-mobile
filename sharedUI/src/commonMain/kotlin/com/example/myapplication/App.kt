@@ -131,12 +131,7 @@ fun App(
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
     val platformActions = rememberPlatformActions()
-    AppUpdateHost(
-        platformActions = platformActions,
-        preferences = preferences,
-        updateRepo = brand.updateRepo,
-        currentVersion = brand.appVersionName,
-    )
+    var updateCheckNonce by remember { mutableIntStateOf(0) }
     var themePreference by remember { mutableStateOf(preferences.themePreference) }
     var appTheme by remember { mutableStateOf(preferences.appTheme) }
     var biometricLockEnabled by remember { mutableStateOf(preferences.biometricLockEnabled) }
@@ -258,6 +253,13 @@ fun App(
         darkTheme = darkTheme,
         schoolBrandHex = institution.primaryColorHex,
     ) {
+        AppUpdateHost(
+            platformActions = platformActions,
+            preferences = preferences,
+            updateRepo = brand.updateRepo,
+            currentVersion = brand.appVersionName,
+            manualCheckNonce = updateCheckNonce,
+        )
         val session = remember(preferences, brand) { AppSession(preferences, brand) }
         val activeAccountId = when (val d = session.destination) {
             is Destination.Home -> d.account
@@ -631,6 +633,9 @@ fun App(
                         facultyData = liveFacultyData,
                         onBack = { session.closeProfile(destination.account) },
                         onSignOut = ::signOutCleanly,
+                        appVersionName = brand.appVersionName,
+                        updateRepo = brand.updateRepo,
+                        onCheckForUpdates = { updateCheckNonce++ },
                     )
                 }
             }

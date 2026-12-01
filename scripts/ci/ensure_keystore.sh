@@ -7,7 +7,7 @@ set -euo pipefail
 
 JKS="${RUNNER_TEMP}/release.jks"
 if [ -n "${KEYSTORE_B64:-}" ]; then
-  printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$JKS"
+  printf '%s' "$KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$JKS"
   STORE_PASS="${KEYSTORE_PASSWORD:-}"
   ALIAS="${KEY_ALIAS:-koakademy}"
   KPASS="${KEY_PASSWORD:-$STORE_PASS}"

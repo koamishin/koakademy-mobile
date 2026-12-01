@@ -74,7 +74,7 @@ android {
         ?: brandProp("brand.versionCode", "1").toIntOrNull()
         ?: 1
     val brandVersionName = project.findProperty("brandVersionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        ?: brandProp("brand.versionName", "1.0.0")
+        ?: brandProp("brand.versionName", "0.1.0")
     val derivedHost = brandLockedUrl.takeIf { it.isNotBlank() }?.let { rawUrl ->
         runCatching { URI(rawUrl).host?.takeIf { it.isNotBlank() } }.getOrNull()
     }

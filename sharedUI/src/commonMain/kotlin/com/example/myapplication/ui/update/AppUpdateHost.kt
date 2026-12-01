@@ -1,15 +1,46 @@
 package com.example.myapplication.ui.update
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,54 +48,107 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.ui.PlatformActions
-import com.example.myapplication.ui.components.KoButton
-import com.example.myapplication.ui.components.KoButtonSize
-import com.example.myapplication.ui.components.KoButtonVariant
-import com.example.myapplication.ui.components.KoModalSheet
-import com.example.myapplication.ui.components.KoProgressTrack
+import com.example.myapplication.ui.theme.NotchShape
+import com.example.myapplication.ui.theme.SoftStarburstShape
+import com.example.myapplication.ui.theme.SquircleShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private sealed interface UpdateState {
     data object Idle : UpdateState
+    data class Checking(val repoSlug: String) : UpdateState
     data class Available(val info: AppUpdateInfo) : UpdateState
     data class Downloading(val info: AppUpdateInfo, val done: Long, val total: Long) : UpdateState
     data class Ready(val info: AppUpdateInfo, val path: String, val message: String?) : UpdateState
-    data class Failed(val info: AppUpdateInfo, val message: String) : UpdateState
+    data class UpToDate(val latestVersion: String, val repoSlug: String) : UpdateState
+    data class Failed(val info: AppUpdateInfo?, val message: String, val repoSlug: String) : UpdateState
 }
 
 private fun formatMegabytes(bytes: Long): String {
-    val tenths = (bytes * 10 / (1024 * 1024)).toInt()
+    val tenths = ((bytes * 10L) / (1024L * 1024L)).toInt().coerceAtLeast(1)
     return "${tenths / 10}.${tenths % 10} MB"
 }
 
 /**
- * Checks [updateRepo]'s latest GitHub Release once at launch, asks the user in a bottom-anchored
- * [KoModalSheet], downloads the APK with [KoProgressTrack], and hands it to the system installer.
+ * Material 3 Expressive in-app updater host.
+ *
+ * - Runs a silent check once on launch (respecting `preferences.skippedUpdateVersion`).
+ * - Incrementing [manualCheckNonce] runs an interactive check from Profile → App updates,
+ *   showing Checking / Up to date / Available / Error feedback immediately.
+ * - Must be composed INSIDE `AppTheme` so it inherits the institution's M3 Expressive tokens.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppUpdateHost(
     platformActions: PlatformActions,
     preferences: AppPreferences,
     updateRepo: String,
     currentVersion: String,
+    manualCheckNonce: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    val resolvedSlug = remember(updateRepo) { normalizeUpdateRepo(updateRepo) ?: updateRepo.trim() }
+
+    suspend fun runCheck(interactive: Boolean) {
+        if (!isValidUpdateRepo(updateRepo) || currentVersion.isBlank()) {
+            if (interactive) {
+                state = UpdateState.Failed(
+                    info = null,
+                    message = "No GitHub update repository is configured for this build.",
+                    repoSlug = resolvedSlug,
+                )
+            }
+            return
+        }
+        if (interactive) {
+            state = UpdateState.Checking(resolvedSlug)
+        }
+        when (val result = checkForAppUpdate(platformActions, updateRepo, currentVersion)) {
+            is AppUpdateCheckResult.UpdateAvailable -> {
+                if (interactive || result.info.versionName != preferences.skippedUpdateVersion) {
+                    state = UpdateState.Available(result.info)
+                }
+            }
+
+            is AppUpdateCheckResult.UpToDate -> {
+                if (interactive) {
+                    state = UpdateState.UpToDate(result.latestVersion, result.repoSlug)
+                }
+            }
+
+            is AppUpdateCheckResult.Error -> {
+                if (interactive) {
+                    state = UpdateState.Failed(null, result.message, result.repoSlug)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(updateRepo, currentVersion) {
-        if (!isValidUpdateRepo(updateRepo) || currentVersion.isBlank()) return@LaunchedEffect
-        val body = platformActions.httpGetText(updateReleaseApiUrl(updateRepo)) ?: return@LaunchedEffect
-        val info = parseLatestRelease(body) ?: return@LaunchedEffect
-        if (isNewerVersion(info.versionName, currentVersion) && info.versionName != preferences.skippedUpdateVersion) {
-            state = UpdateState.Available(info)
+        runCheck(interactive = false)
+    }
+
+    LaunchedEffect(manualCheckNonce) {
+        if (manualCheckNonce > 0) {
+            runCheck(interactive = true)
         }
     }
 
@@ -76,8 +160,13 @@ fun AppUpdateHost(
                     state = UpdateState.Downloading(info, done, if (total > 0) total else info.sizeBytes)
                 }
                 if (path == null) {
-                    state = UpdateState.Failed(info, "The download failed or the file is not a valid update for this app.")
+                    state = UpdateState.Failed(
+                        info = info,
+                        message = "The download failed or the APK package ID didn't match this app.",
+                        repoSlug = info.repoSlug.ifBlank { resolvedSlug },
+                    )
                 } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     var message: String? = null
                     platformActions.installUpdateApk(path) { message = it }
                     state = UpdateState.Ready(info, path, message)
@@ -89,101 +178,390 @@ fun AppUpdateHost(
         }
     }
 
-    when (val current = state) {
-        UpdateState.Idle -> Unit
-        is UpdateState.Available -> {
-            val size = if (current.info.sizeBytes > 0) " (${formatMegabytes(current.info.sizeBytes)})" else ""
-            KoModalSheet(
-                onDismissRequest = { state = UpdateState.Idle },
-                eyebrow = "App update",
-                title = "Version ${current.info.versionName}",
-                body = "An update$size is ready to install. You currently have $currentVersion.",
-                icon = Icons.Outlined.SystemUpdate,
-                dismissText = "Later",
-                onDismissClick = { state = UpdateState.Idle },
-                confirmText = "Download",
-                onConfirm = { startDownload(current.info) },
+    val activeState = state
+    if (activeState == UpdateState.Idle) return
+
+    val canDismiss = activeState !is UpdateState.Downloading
+    ModalBottomSheet(
+        onDismissRequest = { if (canDismiss) state = UpdateState.Idle },
+        containerColor = colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        AnimatedContent(
+            targetState = activeState,
+            transitionSpec = {
+                (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 12 }) togetherWith fadeOut(tween(140))
+            },
+            contentKey = { it::class },
+            label = "appUpdateSheet",
+        ) { current ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (current.info.notes.isNotBlank()) {
-                        Text(
-                            text = current.info.notes.take(400),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
+                when (current) {
+                    UpdateState.Idle -> Unit
+
+                    is UpdateState.Checking -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Checking releases",
+                            title = "Looking for updates",
+                            subtitle = "Querying GitHub Releases for ${current.repoSlug}…",
+                            icon = Icons.Outlined.Refresh,
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape),
                         )
                     }
-                    KoButton(
-                        text = "Skip this version",
-                        onClick = {
-                            preferences.skippedUpdateVersion = current.info.versionName
-                            state = UpdateState.Idle
-                        },
-                        variant = KoButtonVariant.Subtle,
-                        size = KoButtonSize.Small,
-                    )
+
+                    is UpdateState.Available -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Update available",
+                            title = "Version ${current.info.versionName}",
+                            subtitle = "A newer signed release is ready to download and install in place.",
+                            icon = Icons.Outlined.NewReleases,
+                        )
+                        VersionCompareCard(
+                            currentVersion = currentVersion,
+                            nextVersion = current.info.versionName,
+                            sizeLabel = current.info.sizeBytes.takeIf { it > 0 }?.let(::formatMegabytes),
+                            repoSlug = current.info.repoSlug.ifBlank { resolvedSlug },
+                        )
+                        if (current.info.notes.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = colors.surfaceContainerHigh,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "WHAT'S NEW",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                        color = colors.primary,
+                                    )
+                                    Text(
+                                        text = current.info.notes.take(450),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = { state = UpdateState.Idle },
+                                modifier = Modifier.weight(1f).height(54.dp),
+                                shape = CircleShape,
+                            ) {
+                                Text("Later", style = MaterialTheme.typography.titleSmall)
+                            }
+                            Button(
+                                onClick = { startDownload(current.info) },
+                                modifier = Modifier.weight(1.4f).height(54.dp),
+                                shape = CircleShape,
+                            ) {
+                                Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            TextButton(
+                                onClick = {
+                                    preferences.skippedUpdateVersion = current.info.versionName
+                                    state = UpdateState.Idle
+                                },
+                            ) {
+                                Text("Skip v${current.info.versionName}")
+                            }
+                        }
+                    }
+
+                    is UpdateState.Downloading -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Downloading update",
+                            title = "Version ${current.info.versionName}",
+                            subtitle = "Fetching signed APK from ${current.info.repoSlug.ifBlank { resolvedSlug }}",
+                            icon = Icons.Outlined.CloudDownload,
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val fraction = if (current.total > 0) {
+                                    (current.done.toFloat() / current.total.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    null
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (fraction != null) "${(fraction * 100).toInt()}%" else "Downloading…",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.primary,
+                                    )
+                                    Text(
+                                        text = if (current.total > 0) {
+                                            "${formatMegabytes(current.done)} / ${formatMegabytes(current.total)}"
+                                        } else if (current.done > 0) {
+                                            formatMegabytes(current.done)
+                                        } else {
+                                            "Starting…"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                if (fraction != null) {
+                                    LinearProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                    )
+                                }
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                job?.cancel()
+                                state = UpdateState.Idle
+                            },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = CircleShape,
+                        ) {
+                            Text("Cancel download", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+
+                    is UpdateState.Ready -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Download complete",
+                            title = "Ready to install",
+                            subtitle = current.message
+                                ?: "Version ${current.info.versionName} is verified and ready. Confirm Android's install prompt to finish.",
+                            icon = Icons.Outlined.Verified,
+                            badgeShape = SoftStarburstShape(),
+                            badgeContainerColor = colors.tertiaryContainer,
+                            badgeContentColor = colors.onTertiaryContainer,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = { state = UpdateState.Idle },
+                                modifier = Modifier.weight(1f).height(54.dp),
+                                shape = CircleShape,
+                            ) { Text("Close", style = MaterialTheme.typography.titleSmall) }
+                            Button(
+                                onClick = {
+                                    var message: String? = null
+                                    platformActions.installUpdateApk(current.path) { message = it }
+                                    state = UpdateState.Ready(current.info, current.path, message)
+                                },
+                                modifier = Modifier.weight(1.4f).height(54.dp),
+                                shape = CircleShape,
+                            ) {
+                                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Install now", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
+
+                    is UpdateState.UpToDate -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Up to date",
+                            title = "You're on v$currentVersion",
+                            subtitle = "Latest published release on ${current.repoSlug} is v${current.latestVersion}.",
+                            icon = Icons.Outlined.CheckCircle,
+                            badgeShape = SoftStarburstShape(),
+                            badgeContainerColor = colors.tertiaryContainer,
+                            badgeContentColor = colors.onTertiaryContainer,
+                        )
+                        Button(
+                            onClick = { state = UpdateState.Idle },
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            shape = CircleShape,
+                        ) { Text("Done", style = MaterialTheme.typography.titleSmall) }
+                    }
+
+                    is UpdateState.Failed -> {
+                        UpdateSheetHeader(
+                            eyebrow = "Update check",
+                            title = "Couldn't update",
+                            subtitle = current.message,
+                            icon = Icons.Outlined.ErrorOutline,
+                            badgeContainerColor = colors.errorContainer,
+                            badgeContentColor = colors.onErrorContainer,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = { state = UpdateState.Idle },
+                                modifier = Modifier.weight(1f).height(52.dp),
+                                shape = CircleShape,
+                            ) { Text("Close", style = MaterialTheme.typography.titleSmall) }
+                            Button(
+                                onClick = {
+                                    val info = current.info
+                                    if (info != null) {
+                                        startDownload(info)
+                                    } else {
+                                        scope.launch { runCheck(interactive = true) }
+                                    }
+                                },
+                                modifier = Modifier.weight(1.4f).height(52.dp),
+                                shape = CircleShape,
+                            ) {
+                                Text("Try again", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
 
-        is UpdateState.Downloading -> KoModalSheet(
-            onDismissRequest = {},
-            eyebrow = "Downloading update",
-            title = "Version ${current.info.versionName}",
-            icon = Icons.Outlined.CloudDownload,
-            dismissOnClickOutside = false,
-            dismissText = "Cancel download",
-            onDismissClick = {
-                job?.cancel()
-                state = UpdateState.Idle
-            },
+@Composable
+private fun UpdateSheetHeader(
+    eyebrow: String,
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    badgeShape: Shape = SquircleShape,
+    badgeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    badgeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            modifier = Modifier.size(54.dp),
+            shape = badgeShape,
+            color = badgeContainerColor,
+            contentColor = badgeContentColor,
         ) {
-            if (current.total > 0) {
-                val fraction = (current.done.toFloat() / current.total).coerceIn(0f, 1f)
-                KoProgressTrack(
-                    progress = fraction,
-                    label = "Downloading APK",
-                    valueLabel = "${formatMegabytes(current.done)} / ${formatMegabytes(current.total)}",
-                    modifier = Modifier.fillMaxWidth(),
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(25.dp))
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                color = colors.primary,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.onSurface,
+            )
+        }
+    }
+    Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun VersionCompareCard(
+    currentVersion: String,
+    nextVersion: String,
+    sizeLabel: String?,
+    repoSlug: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = NotchShape,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.surface.copy(alpha = 0.7f),
+                    contentColor = colors.onSurfaceVariant,
+                ) {
+                    Text(
+                        text = "v$currentVersion",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
                 )
-            } else {
-                KoProgressTrack(
-                    progress = null,
-                    label = "Downloading APK…",
-                    modifier = Modifier.fillMaxWidth(),
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
+                ) {
+                    Text(
+                        text = "v$nextVersion",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                if (sizeLabel != null) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = sizeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+            if (repoSlug.isNotBlank()) {
+                Text(
+                    text = "Source: github.com/$repoSlug",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-
-        is UpdateState.Ready -> KoModalSheet(
-            onDismissRequest = { state = UpdateState.Idle },
-            eyebrow = "Download complete",
-            title = "Ready to install",
-            body = current.message ?: "Version ${current.info.versionName} was downloaded. Confirm the install prompt to finish updating.",
-            icon = Icons.Outlined.Verified,
-            iconContainerColor = colors.tertiaryContainer,
-            iconContentColor = colors.onTertiaryContainer,
-            dismissText = "Close",
-            onDismissClick = { state = UpdateState.Idle },
-            confirmText = "Install now",
-            onConfirm = {
-                var message: String? = null
-                platformActions.installUpdateApk(current.path) { message = it }
-                state = UpdateState.Ready(current.info, current.path, message)
-            },
-        )
-
-        is UpdateState.Failed -> KoModalSheet(
-            onDismissRequest = { state = UpdateState.Idle },
-            eyebrow = "Update failed",
-            title = "Couldn't update",
-            body = current.message,
-            icon = Icons.Outlined.ErrorOutline,
-            iconContainerColor = colors.errorContainer,
-            iconContentColor = colors.onErrorContainer,
-            dismissText = "Close",
-            onDismissClick = { state = UpdateState.Idle },
-            confirmText = "Retry",
-            onConfirm = { startDownload(current.info) },
-        )
     }
 }

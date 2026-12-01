@@ -892,8 +892,10 @@ private class AndroidPlatformActions(
             val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 15_000
+                instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("User-Agent", "KoAkademyMobile-Updater")
             }
             try {
@@ -913,18 +915,33 @@ private class AndroidPlatformActions(
         val part = File(dir, "update.apk.part")
         val target = File(dir, "update.apk")
         runCatching {
-            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "KoAkademyMobile-Updater")
+            var currentUrl = url
+            var conn: java.net.HttpURLConnection? = null
+            for (hop in 0 until 6) {
+                val c = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "KoAkademyMobile-Updater")
+                }
+                val code = c.responseCode
+                if (code in 301..303 || code == 307 || code == 308) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (loc.isNullOrBlank()) return@runCatching null
+                    currentUrl = java.net.URL(java.net.URL(currentUrl), loc).toString()
+                    continue
+                }
+                conn = c
+                break
             }
+            val activeConn = conn ?: return@runCatching null
             try {
-                if (conn.responseCode != 200) return@runCatching null
-                val total = conn.contentLengthLong
+                if (activeConn.responseCode != 200) return@runCatching null
+                val total = activeConn.contentLengthLong
                 var done = 0L
                 var lastReport = 0L
-                conn.inputStream.use { input ->
+                activeConn.inputStream.use { input ->
                     FileOutputStream(part).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
@@ -951,7 +968,7 @@ private class AndroidPlatformActions(
                 }
                 target.absolutePath
             } finally {
-                conn.disconnect()
+                activeConn.disconnect()
             }
         }.getOrElse { error ->
             part.delete()
