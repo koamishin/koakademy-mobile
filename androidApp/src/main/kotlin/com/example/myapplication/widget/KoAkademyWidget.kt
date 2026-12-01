@@ -34,6 +34,7 @@ import androidx.glance.unit.ColorProvider
 import com.example.myapplication.MainActivity
 import com.example.myapplication.SharedPreferencesAppPreferences
 import com.example.myapplication.buildConfigWhiteLabelBrand
+import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleAdminPortal
@@ -41,6 +42,8 @@ import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.ui.InstitutionIconStore
+import com.example.myapplication.ui.parseCachedAccount
+import com.example.myapplication.ui.parseCachedAdminPortal
 import kotlin.math.roundToInt
 
 /**
@@ -53,7 +56,9 @@ class KoAkademyWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = SharedPreferencesAppPreferences(context)
         val accountId = prefs.signedInAccount
-        val account = accountId?.let { PortalDirectory.resolve(it) }
+        val account = parseCachedAccount(prefs.cachedAccountJson)
+            ?: accountId?.let { PortalDirectory.resolve(it) }
+        val adminData = parseCachedAdminPortal(prefs.cachedAdminPortalJson) ?: SampleAdminPortal
         val institution = prefs.loadInstitutionConfig(buildConfigWhiteLabelBrand())
         val logoBitmap = InstitutionIconStore.loadCachedBitmap(context, institution.iconUrl)
 
@@ -64,6 +69,7 @@ class KoAkademyWidget : GlanceAppWidget() {
                     logoBitmap = logoBitmap,
                     accountRole = account?.role,
                     accountName = account?.name,
+                    adminData = adminData,
                 )
             }
         }
@@ -76,6 +82,7 @@ private fun WidgetCard(
     logoBitmap: Bitmap?,
     accountRole: PortalRole?,
     accountName: String?,
+    adminData: AdminPortalData = SampleAdminPortal,
 ) {
     val colors = GlanceTheme.colors
     val headerPrefix = institutionName.ifBlank { "KoAkademy" }.uppercase()
@@ -211,7 +218,7 @@ private fun WidgetCard(
                 )
                 Spacer(GlanceModifier.height(4.dp))
                 Text(
-                    text = "${SampleAdminPortal.pendingApprovalsCount} approvals pending",
+                    text = "${adminData.pendingApprovalsCount + adminData.openTicketsCount} inbox items pending",
                     style = TextStyle(
                         color = colors.onSurface,
                         fontSize = 15.sp,
@@ -220,7 +227,7 @@ private fun WidgetCard(
                     maxLines = 1,
                 )
                 Text(
-                    text = "${SampleAdminPortal.activeStudents} students · ${SampleAdminPortal.gateCheckInsToday} gate scans today",
+                    text = "${adminData.activeStudents} students · ${adminData.serverMetrics.onlineTotal} online now",
                     style = TextStyle(
                         color = colors.onSurfaceVariant,
                         fontSize = 12.sp,
@@ -230,7 +237,7 @@ private fun WidgetCard(
                 Spacer(GlanceModifier.height(10.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     Text(
-                        text = "${SampleAdminPortal.urgentApprovalsCount} urgent",
+                        text = "${adminData.urgentApprovalsCount + adminData.urgentTicketsCount} urgent",
                         style = TextStyle(
                             color = colors.primary,
                             fontSize = 12.sp,
@@ -239,7 +246,7 @@ private fun WidgetCard(
                         modifier = GlanceModifier.defaultWeight(),
                     )
                     Text(
-                        text = "Tap to scan ID",
+                        text = "Tap to open Pulse",
                         style = TextStyle(
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,

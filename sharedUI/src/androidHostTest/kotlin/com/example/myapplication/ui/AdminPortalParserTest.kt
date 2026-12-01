@@ -53,8 +53,19 @@ class AdminPortalParserTest {
                     "role_label": "Student",
                     "is_online": true,
                     "is_suspended": false,
+                    "email_verified": false,
                     "last_active_at": "Active now",
                     "active_tokens": 2
+                  }
+                ],
+                "audit_logs": [
+                  {
+                    "id": "77",
+                    "description": "Approved enrollment #10",
+                    "event": "updated",
+                    "actor": "Elena Reyes",
+                    "subject": "PendingEnrollment #10",
+                    "created_at": "3m ago"
                   }
                 ],
                 "tickets": [
@@ -91,6 +102,9 @@ class AdminPortalParserTest {
         assertEquals(520, parsed.activitySeries[1].value)
         assertEquals(1, parsed.managedUsers.size)
         assertTrue(parsed.managedUsers.first().isOnline)
+        assertEquals(false, parsed.managedUsers.first().emailVerified)
+        assertEquals(1, parsed.auditLogs.size)
+        assertEquals("Elena Reyes", parsed.auditLogs.first().actor)
         assertEquals(1, parsed.tickets.size)
         assertEquals(AdminTicketStatus.InProgress, parsed.tickets.first().status)
         assertEquals(AdminTicketPriority.Urgent, parsed.tickets.first().priority)

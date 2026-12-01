@@ -28,8 +28,12 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Shield
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminAuditLogItem
 import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminHelpTicket
@@ -93,6 +98,8 @@ import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.replyAdminTicket
 import com.example.myapplication.ui.revokeAdminUserSessions
+import com.example.myapplication.ui.searchAdminUsers
+import com.example.myapplication.ui.sendAdminUserPasswordReset
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
@@ -104,6 +111,7 @@ import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.toggleAdminUserSuspension
 import com.example.myapplication.ui.updateAdminFeatureToggle
 import com.example.myapplication.ui.updateAdminTicketStatus
+import com.example.myapplication.ui.verifyAdminUserEmail
 import kotlinx.coroutines.launch
 
 /**
@@ -495,6 +503,7 @@ fun AdminActivityBarChartCard(
 fun AdminServerTelemetryCard(
     metrics: AdminServerMetrics,
     suspendedUsers: Int,
+    onRetryFailedJobs: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -591,6 +600,97 @@ fun AdminServerTelemetryCard(
                     color = if (metrics.diskUsedPercent >= 85) colors.error else colors.primary,
                     trackColor = colors.surfaceContainerHighest,
                 )
+            }
+
+            if (metrics.failedJobs > 0 && onRetryFailedJobs != null) {
+                FilledTonalButton(
+                    onClick = onRetryFailedJobs,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retry ${metrics.failedJobs} Failed Queue Job${if (metrics.failedJobs == 1) "" else "s"}")
+                }
+            }
+        }
+    }
+}
+
+/** Recent campus & administrative audit activity feed. */
+@Composable
+fun AdminAuditLogCard(logs: List<AdminAuditLogItem>) {
+    if (logs.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = SquircleShape,
+                    color = colors.surfaceContainerHigh,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.History, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Column {
+                    Text(
+                        text = "RECENT AUDIT LOG",
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                        color = colors.primary,
+                    )
+                    Text(
+                        text = "Latest administrative & system actions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            logs.take(10).forEachIndexed { idx, entry ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry.actor,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = entry.createdAt,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = entry.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${entry.subject} · ${entry.event}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                if (idx < logs.take(10).lastIndex) {
+                    HorizontalDivider()
+                }
             }
         }
     }
@@ -694,12 +794,16 @@ fun AdminUsersSection(
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("All") }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var serverResults by remember { mutableStateOf<List<AdminManagedUser>?>(null) }
+    var searchingServer by remember { mutableStateOf(false) }
+    var locallyVerifiedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val effectiveUsers = portalState.applyAdminUserOverrides(users)
+    val baseUsers = serverResults ?: users
+    val effectiveUsers = portalState.applyAdminUserOverrides(baseUsers)
     val filters = listOf("All", "Online", "Suspended", "Faculty", "Admin")
 
     val filtered = effectiveUsers.filter { u ->
-        val matchesQuery = searchQuery.isBlank() ||
+        val matchesQuery = serverResults != null || searchQuery.isBlank() ||
             u.name.contains(searchQuery, ignoreCase = true) ||
             u.email.contains(searchQuery, ignoreCase = true) ||
             u.roleLabel.contains(searchQuery, ignoreCase = true)
@@ -715,6 +819,7 @@ fun AdminUsersSection(
 
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
+<<<<<<< HEAD
     KoTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
@@ -723,6 +828,47 @@ fun AdminUsersSection(
         singleLine = true,
         cornerRadius = 16.dp,
     )
+=======
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = {
+                searchQuery = it
+                if (it.isBlank()) serverResults = null
+            },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            placeholder = { Text("Search name, email, or role…") },
+            singleLine = true,
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier.weight(1f),
+        )
+        if (isLive) {
+            FilledTonalButton(
+                onClick = {
+                    searchingServer = true
+                    scope.launch {
+                        searchAdminUsers(institution.serverUrl, authToken.orEmpty(), searchQuery, filterMode)
+                            .onSuccess { list ->
+                                serverResults = list
+                                feedback = "Found ${list.size} account(s) on server."
+                            }
+                            .onFailure { err ->
+                                feedback = "Server search failed: ${err.message}"
+                            }
+                        searchingServer = false
+                    }
+                },
+                enabled = !searchingServer,
+            ) {
+                Text(if (searchingServer) "…" else "Search")
+            }
+        }
+    }
+>>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters) { mode ->
@@ -920,6 +1066,52 @@ fun AdminUsersSection(
                             IconButton(onClick = { platformActions.openEmail(user.email, subject = "[${institution.shortCode} Admin] Account Notice") }) {
                                 Icon(Icons.Outlined.Email, contentDescription = "Email ${user.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
                             }
+                        }
+                    }
+                }
+
+                // Secondary quick actions: Password Reset & Verify Email
+                val isEmailVerified = user.emailVerified || locallyVerifiedIds.contains(user.id)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            platformActions.performHapticFeedback(HapticPattern.Tick)
+                            if (isLive) {
+                                scope.launch {
+                                    sendAdminUserPasswordReset(institution.serverUrl, authToken.orEmpty(), user.id)
+                                        .onSuccess { msg -> feedback = msg }
+                                        .onFailure { err -> feedback = "Reset failed: ${err.message}" }
+                                }
+                            } else {
+                                feedback = "Password reset link queued for ${user.email}."
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset Pass")
+                    }
+                    if (!isEmailVerified) {
+                        FilledTonalButton(
+                            onClick = {
+                                locallyVerifiedIds = locallyVerifiedIds + user.id
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                if (isLive) {
+                                    scope.launch {
+                                        verifyAdminUserEmail(institution.serverUrl, authToken.orEmpty(), user.id)
+                                            .onSuccess { feedback = "Verified ${user.email}." }
+                                            .onFailure { err -> feedback = "Verify failed: ${err.message}" }
+                                    }
+                                } else {
+                                    feedback = "Marked ${user.email} as verified."
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.MarkEmailRead, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Verify Email")
                         }
                     }
                 }

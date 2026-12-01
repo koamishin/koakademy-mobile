@@ -1,5 +1,7 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.GateScanStatus
@@ -137,6 +139,53 @@ expect suspend fun updateAdminFeatureToggle(
     key: String,
     enabled: Boolean,
 ): Result<Boolean>
+
+/** Approves or returns an inbox approval item via `POST /api/v1/admin/approvals/{approvalId}/decide`. */
+expect suspend fun decideAdminApproval(
+    serverUrl: String,
+    token: String,
+    approvalId: String,
+    decision: String,
+    note: String? = null,
+): Result<String>
+
+/** Publishes a campus-wide announcement via `POST /api/v1/admin/broadcasts`. */
+expect suspend fun sendAdminBroadcast(
+    serverUrl: String,
+    token: String,
+    title: String,
+    message: String,
+    audience: String,
+    urgent: Boolean,
+): Result<AdminBroadcastItem>
+
+/** Searches managed users across the full directory via `GET /api/v1/admin/users`. */
+expect suspend fun searchAdminUsers(
+    serverUrl: String,
+    token: String,
+    query: String,
+    filter: String = "all",
+): Result<List<AdminManagedUser>>
+
+/** Sends a password reset email via `POST /api/v1/admin/users/{userId}/send-password-reset`. */
+expect suspend fun sendAdminUserPasswordReset(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String>
+
+/** Marks a user's email as verified via `POST /api/v1/admin/users/{userId}/verify-email`. */
+expect suspend fun verifyAdminUserEmail(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<Boolean>
+
+/** Retries all failed queue jobs via `POST /api/v1/admin/jobs/retry-failed`. */
+expect suspend fun retryAdminFailedJobs(
+    serverUrl: String,
+    token: String,
+): Result<String>
 
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)

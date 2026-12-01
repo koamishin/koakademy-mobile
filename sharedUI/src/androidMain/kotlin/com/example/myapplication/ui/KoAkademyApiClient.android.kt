@@ -3,6 +3,7 @@ package com.example.myapplication.ui
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminAuditLogItem
 import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminFeatureToggle
@@ -34,8 +35,12 @@ import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+<<<<<<< HEAD
 import java.text.SimpleDateFormat
 import java.util.Date
+=======
+import java.net.URLEncoder
+>>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -772,28 +777,40 @@ actual suspend fun verifyStudentOnServer(
     email: String,
 ): StudentVerifyResult? = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
-    if (cleanBase.isEmpty() || token.isBlank()) return@withContext null
+    val cleanId = studentId.trim()
+    val cleanEmail = email.trim()
+    if (cleanBase.isEmpty() || token.isBlank() || (cleanId.isEmpty() && cleanEmail.isEmpty())) {
+        return@withContext null
+    }
 
-    val payload = KoJson.Obj(
-        mapOf(
-            "student_id" to KoJson.Str(studentId.trim()),
-            "email" to KoJson.Str(email.trim()),
-        ),
-    ).toJsonText()
+    val fields = linkedMapOf<String, KoJson>()
+    if (cleanId.isNotEmpty()) fields["student_id"] = KoJson.Str(cleanId)
+    if (cleanEmail.isNotEmpty()) fields["email"] = KoJson.Str(cleanEmail)
+    val payload = KoJson.Obj(fields).toJsonText()
 
-    val res = executeApiRequest(
-        endpoint = "$cleanBase/api/students/verify",
+    var res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/students/verify",
         method = "POST",
         bearerToken = token,
         jsonBody = payload,
     )
 
+    // Backwards-compatible fallback for older servers when both ID and email are present.
+    if ((res.code == 404 || res.code == 405) && res.body.contains("could not be found", ignoreCase = true) && cleanId.isNotEmpty() && cleanEmail.isNotEmpty()) {
+        res = executeApiRequest(
+            endpoint = "$cleanBase/api/students/verify",
+            method = "POST",
+            bearerToken = token,
+            jsonBody = payload,
+        )
+    }
+
     if (res.code == 404) {
         return@withContext StudentVerifyResult(
             exists = false,
-            studentId = studentId.ifBlank { "—" },
+            studentId = cleanId.ifBlank { cleanEmail.ifBlank { "—" } },
             fullName = "Unregistered ID",
-            email = email,
+            email = cleanEmail,
             status = GateScanStatus.NotFound,
             note = "No matching student record found on server",
             syncedToServer = true,
@@ -810,15 +827,18 @@ actual suspend fun verifyStudentOnServer(
         rawStatus.contains("hold") || rawStatus.contains("suspend") || rawStatus.contains("drop") -> GateScanStatus.FinancialHold
         else -> GateScanStatus.Verified
     }
+    val serverNote = data.str("note")?.trim().orEmpty()
     StudentVerifyResult(
         exists = exists,
-        studentId = data.str("student_id")?.trim()?.ifEmpty { studentId } ?: studentId,
+        studentId = data.str("student_id")?.trim()?.ifEmpty { cleanId } ?: cleanId,
         fullName = data.str("full_name")?.trim()?.ifEmpty { "Verified Student" } ?: "Verified Student",
         email = data.str("email")?.trim().orEmpty(),
         status = scanStatus,
-        note = buildString {
-            append(data.str("student_type")?.trim()?.ifEmpty { "Student" } ?: "Student")
-            if (rawStatus.isNotEmpty()) append(" · ").append(rawStatus.replaceFirstChar { it.uppercaseChar() })
+        note = serverNote.ifEmpty {
+            buildString {
+                append(data.str("student_type")?.trim()?.ifEmpty { "Student" } ?: "Student")
+                if (rawStatus.isNotEmpty()) append(" · ").append(rawStatus.replaceFirstChar { it.uppercaseChar() })
+            }
         },
         syncedToServer = true,
     )
@@ -918,17 +938,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         )
     }
     val managedUsers = data.arr("users").filterIsInstance<KoJson.Obj>().map { u ->
-        AdminManagedUser(
-            id = u.str("id")?.trim().orEmpty(),
-            name = u.str("name")?.trim()?.ifEmpty { "User" } ?: "User",
-            email = u.str("email")?.trim().orEmpty(),
-            role = u.str("role")?.trim().orEmpty(),
-            roleLabel = u.str("role_label")?.trim()?.ifEmpty { "User" } ?: "User",
-            isOnline = u.bool("is_online", false),
-            isSuspended = u.bool("is_suspended", false),
-            lastActiveAt = u.str("last_active_at")?.trim()?.ifEmpty { "Never" } ?: "Never",
-            activeTokens = u.int("active_tokens", 0),
-        )
+        parseManagedUserFromObj(u)
     }
     val tickets = data.arr("tickets").filterIsInstance<KoJson.Obj>().map { t ->
         val rawStatus = t.str("status")?.trim()?.lowercase().orEmpty()
@@ -974,6 +984,16 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             enabled = ft.bool("enabled", false),
         )
     }
+    val auditLogs = data.arr("audit_logs").filterIsInstance<KoJson.Obj>().mapIndexed { idx, a ->
+        AdminAuditLogItem(
+            id = a.str("id")?.trim()?.ifEmpty { "AUD-${idx + 1}" } ?: "AUD-${idx + 1}",
+            description = a.str("description")?.trim()?.ifEmpty { "System activity" } ?: "System activity",
+            event = a.str("event")?.trim()?.ifEmpty { "activity" } ?: "activity",
+            actor = a.str("actor")?.trim()?.ifEmpty { "System" } ?: "System",
+            subject = a.str("subject")?.trim()?.ifEmpty { "Campus" } ?: "Campus",
+            createdAt = a.str("created_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+        )
+    }
 
     val activeStudentsCount = stats?.int("active_students", 0) ?: data.int("active_students", 0)
     val activeFacultyCount = stats?.int("active_faculty", 0) ?: data.int("active_faculty", 0)
@@ -997,8 +1017,22 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         managedUsers = managedUsers,
         tickets = tickets,
         featureToggles = featureToggles,
+        auditLogs = auditLogs,
     )
 }
+
+private fun parseManagedUserFromObj(u: KoJson.Obj): AdminManagedUser = AdminManagedUser(
+    id = u.str("id")?.trim().orEmpty(),
+    name = u.str("name")?.trim()?.ifEmpty { "User" } ?: "User",
+    email = u.str("email")?.trim().orEmpty(),
+    role = u.str("role")?.trim().orEmpty(),
+    roleLabel = u.str("role_label")?.trim()?.ifEmpty { "User" } ?: "User",
+    isOnline = u.bool("is_online", false),
+    isSuspended = u.bool("is_suspended", false),
+    lastActiveAt = u.str("last_active_at")?.trim()?.ifEmpty { "Never" } ?: "Never",
+    activeTokens = u.int("active_tokens", 0),
+    emailVerified = u.bool("email_verified", true),
+)
 
 actual suspend fun toggleAdminUserSuspension(
     serverUrl: String,
@@ -1096,6 +1130,147 @@ actual suspend fun updateAdminFeatureToggle(
         return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
     }
     Result.success(enabled)
+}
+
+actual suspend fun decideAdminApproval(
+    serverUrl: String,
+    token: String,
+    approvalId: String,
+    decision: String,
+    note: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>("decision" to KoJson.Str(decision))
+    if (!note.isNullOrBlank()) {
+        fields["note"] = KoJson.Str(note.trim())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/approvals/${URLEncoder.encode(approvalId, "UTF-8")}/decide",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Approval updated."
+    Result.success(msg)
+}
+
+actual suspend fun sendAdminBroadcast(
+    serverUrl: String,
+    token: String,
+    title: String,
+    message: String,
+    audience: String,
+    urgent: Boolean,
+): Result<AdminBroadcastItem> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(
+        mapOf(
+            "title" to KoJson.Str(title.trim()),
+            "message" to KoJson.Str(message.trim()),
+            "audience" to KoJson.Str(audience.trim()),
+            "urgent" to KoJson.Bool(urgent),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/broadcasts",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    Result.success(
+        AdminBroadcastItem(
+            id = data?.str("id")?.trim()?.ifEmpty { "ANN-LIVE" } ?: "ANN-LIVE",
+            title = data?.str("title")?.trim()?.ifEmpty { title.trim() } ?: title.trim(),
+            message = data?.str("message")?.trim()?.ifEmpty { message.trim() } ?: message.trim(),
+            audience = data?.str("audience")?.trim()?.ifEmpty { audience } ?: audience,
+            urgent = data?.bool("urgent", urgent) ?: urgent,
+            sentAt = data?.str("sent_at")?.trim()?.ifEmpty { "Just now" } ?: "Just now",
+        ),
+    )
+}
+
+actual suspend fun searchAdminUsers(
+    serverUrl: String,
+    token: String,
+    query: String,
+    filter: String,
+): Result<List<AdminManagedUser>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
+    val encodedFilter = URLEncoder.encode(filter.trim().lowercase(), "UTF-8")
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users?q=$encodedQ&filter=$encodedFilter",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val users = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.map { parseManagedUserFromObj(it) }.orEmpty()
+    Result.success(users)
+}
+
+actual suspend fun sendAdminUserPasswordReset(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/$userId/send-password-reset",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Password reset link sent."
+    Result.success(msg)
+}
+
+actual suspend fun verifyAdminUserEmail(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/$userId/verify-email",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    Result.success(true)
+}
+
+actual suspend fun retryAdminFailedJobs(
+    serverUrl: String,
+    token: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/jobs/retry-failed",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Retried failed jobs."
+    Result.success(msg)
 }
 
 actual suspend fun logoutFromKoAkademy(serverUrl: String, token: String) {

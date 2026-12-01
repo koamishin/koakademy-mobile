@@ -110,11 +110,14 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
+import com.example.myapplication.ui.decideAdminApproval
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.PortalTab
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.replyAdminTicket
+import com.example.myapplication.ui.retryAdminFailedJobs
+import com.example.myapplication.ui.sendAdminBroadcast
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
@@ -147,6 +150,8 @@ fun AdminOverviewScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
     val heroFg = colors.onHero()
 
     val approvals = portalState.applyAdminApprovals(data.approvals)
@@ -407,7 +412,19 @@ fun AdminOverviewScreen(
                 AdminServerTelemetryCard(
                     metrics = data.serverMetrics,
                     suspendedUsers = data.suspendedUsers,
+                    onRetryFailedJobs = if (isLive) {
+                        {
+                            scope.launch {
+                                retryAdminFailedJobs(institution.serverUrl, authToken.orEmpty())
+                                    .onSuccess { msg -> statusBanner = msg; showServerSheet = false }
+                                    .onFailure { err -> statusBanner = "Retry failed: ${err.message}"; showServerSheet = false }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
+                AdminAuditLogCard(logs = data.auditLogs)
             }
         }
     }
@@ -514,6 +531,7 @@ fun AdminOverviewScreen(
                     onClick = {
                         val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
                         val body = broadcastBody.trim()
+<<<<<<< HEAD
                         if (body.isEmpty()) return@KoButton
                         portalState.addAdminBroadcast(
                             AdminBroadcastItem(
@@ -530,12 +548,46 @@ fun AdminOverviewScreen(
                             body = "$broadcastAudience: $body",
                             channelId = "ko_announcements",
                             onStatus = { statusBanner = it },
+=======
+                        if (body.isEmpty()) return@Button
+                        val audience = broadcastAudience
+                        val urgent = broadcastUrgent
+                        val localFallback = AdminBroadcastItem(
+                            id = "BC-${910 + portalState.adminBroadcasts.size}",
+                            title = title,
+                            message = body,
+                            audience = audience,
+                            urgent = urgent,
+                            sentAt = "Just now",
+>>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
                         )
                         platformActions.performHapticFeedback(HapticPattern.Success)
                         broadcastTitle = ""
                         broadcastBody = ""
                         broadcastUrgent = false
                         showBroadcastSheet = false
+
+                        if (isLive) {
+                            scope.launch {
+                                sendAdminBroadcast(institution.serverUrl, authToken.orEmpty(), title, body, audience, urgent)
+                                    .onSuccess { created ->
+                                        portalState.addAdminBroadcast(created)
+                                        statusBanner = "Published campus alert: ${created.title}"
+                                    }
+                                    .onFailure { err ->
+                                        portalState.addAdminBroadcast(localFallback)
+                                        statusBanner = "Saved locally (server: ${err.message})"
+                                    }
+                            }
+                        } else {
+                            portalState.addAdminBroadcast(localFallback)
+                            platformActions.sendSampleReminder(
+                                title = "${if (urgent) "[URGENT] " else ""}$title",
+                                body = "$audience: $body",
+                                channelId = "ko_announcements",
+                                onStatus = { statusBanner = it },
+                            )
+                        }
                     },
                     variant = KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,
@@ -776,6 +828,29 @@ fun AdminApprovalsScreen(
     var returnNote by remember { mutableStateOf("") }
     var replyTargetId by remember { mutableStateOf<String?>(null) }
     var replyDraft by remember { mutableStateOf("") }
+    var showAllTicketsSheet by remember { mutableStateOf(false) }
+
+    fun submitApprovalDecision(item: AdminApprovalItem, status: AdminApprovalStatus, biometric: Boolean, note: String?) {
+        portalState.updateAdminApproval(item.id, status, biometric, note)
+        platformActions.performHapticFeedback(
+            if (status == AdminApprovalStatus.Approved) HapticPattern.Success else HapticPattern.Tick,
+        )
+        focusedKey = null
+        val apiDecision = if (status == AdminApprovalStatus.Approved) "approved" else "returned"
+        if (isLive) {
+            scope.launch {
+                decideAdminApproval(institution.serverUrl, authToken.orEmpty(), item.id, apiDecision, note)
+                    .onSuccess { msg -> feedback = msg }
+                    .onFailure { err -> feedback = "Saved locally (server: ${err.message})" }
+            }
+        } else {
+            feedback = if (status == AdminApprovalStatus.Approved) {
+                "Approved ${item.studentName}'s request."
+            } else {
+                "Returned ${item.id}."
+            }
+        }
+    }
 
     val activeItem = pendingItems.firstOrNull { it.key == focusedKey } ?: pendingItems.firstOrNull()
     val remainingItems = pendingItems.filter { it.key != activeItem?.key }
@@ -943,18 +1018,12 @@ fun AdminApprovalsScreen(
                                                 title = "Approve ${item.id}",
                                                 subtitle = "${item.title} · ${item.studentName}",
                                                 onSuccess = {
-                                                    portalState.updateAdminApproval(item.id, AdminApprovalStatus.Approved, true, null)
-                                                    platformActions.performHapticFeedback(HapticPattern.Success)
-                                                    feedback = "Approved ${item.studentName}'s request."
-                                                    focusedKey = null
+                                                    submitApprovalDecision(item, AdminApprovalStatus.Approved, true, null)
                                                 },
                                                 onError = { err -> feedback = err },
                                             )
                                         } else {
-                                            portalState.updateAdminApproval(item.id, AdminApprovalStatus.Approved, false, null)
-                                            platformActions.performHapticFeedback(HapticPattern.Success)
-                                            feedback = "Approved ${item.studentName}'s request."
-                                            focusedKey = null
+                                            submitApprovalDecision(item, AdminApprovalStatus.Approved, false, null)
                                         }
                                     },
                                     modifier = Modifier.weight(1.3f).height(48.dp),
@@ -1077,19 +1146,61 @@ fun AdminApprovalsScreen(
             }
         }
 
-        OutlinedButton(
-            onClick = {
-                platformActions.exportCsv(
-                    fileName = "koakademy-approval-audit.csv",
-                    csvContent = buildApprovalAuditCsv(approvals),
-                    shareTitle = "${institution.name} Admin Audit Log",
-                )
-            },
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Export Today's Audit CSV")
+            FilledTonalButton(
+                onClick = { showAllTicketsSheet = true },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Outlined.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("All Tickets (${tickets.size})")
+            }
+            OutlinedButton(
+                onClick = {
+                    platformActions.exportCsv(
+                        fileName = "koakademy-approval-audit.csv",
+                        csvContent = buildApprovalAuditCsv(approvals),
+                        shareTitle = "${institution.name} Admin Audit Log",
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Audit CSV")
+            }
+        }
+    }
+
+    if (showAllTicketsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAllTicketsSheet = false },
+            containerColor = colors.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Help Desk Tickets",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminTicketsSection(
+                    account = account,
+                    tickets = data.tickets,
+                    institution = institution,
+                    authToken = authToken,
+                    portalState = portalState,
+                )
+            }
         }
     }
 
@@ -1134,10 +1245,7 @@ fun AdminApprovalsScreen(
                 KoButton(
                     text = "Confirm Return",
                     onClick = {
-                        portalState.updateAdminApproval(item.id, AdminApprovalStatus.Returned, false, returnNote.trim().ifEmpty { null })
-                        platformActions.performHapticFeedback(HapticPattern.Tick)
-                        feedback = "Returned ${item.id}."
-                        focusedKey = null
+                        submitApprovalDecision(item, AdminApprovalStatus.Returned, false, returnNote.trim().ifEmpty { null })
                         returnTarget = null
                     },
                     variant = KoButtonVariant.Danger,
@@ -1273,7 +1381,7 @@ fun AdminOpsScreen(
 
         scope.launch {
             val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
-            val live = if (isLive && sid.isNotEmpty() && email.isNotEmpty()) {
+            val live = if (isLive && (sid.isNotEmpty() || email.isNotEmpty())) {
                 verifyStudentOnServer(institution.serverUrl, authToken.orEmpty(), sid, email)
             } else {
                 null
@@ -1654,6 +1762,30 @@ fun AdminOpsScreen(
                         size = KoButtonSize.Medium,
                         modifier = Modifier.weight(1f),
                     )
+                }
+                if (portalState.adminIncidents.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text(
+                        text = "LOGGED TODAY (${portalState.adminIncidents.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    portalState.adminIncidents.take(5).forEach { inc ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(inc.location, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text(inc.timestamp, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                }
+                                Text(inc.notes, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
         }

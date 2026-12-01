@@ -125,6 +125,17 @@ data class AdminManagedUser(
     val isSuspended: Boolean,
     val lastActiveAt: String,
     val activeTokens: Int = 0,
+    val emailVerified: Boolean = true,
+)
+
+/** A recent administrative or system audit trail event. */
+data class AdminAuditLogItem(
+    val id: String,
+    val description: String,
+    val event: String,
+    val actor: String,
+    val subject: String,
+    val createdAt: String,
 )
 
 enum class AdminTicketStatus(val label: String, val apiValue: String) {
@@ -190,6 +201,7 @@ data class AdminPortalData(
     val managedUsers: List<AdminManagedUser> = emptyList(),
     val tickets: List<AdminHelpTicket> = emptyList(),
     val featureToggles: List<AdminFeatureToggle> = emptyList(),
+    val auditLogs: List<AdminAuditLogItem> = emptyList(),
 ) {
     val pendingApprovalsCount: Int
         get() = approvals.count { it.status == AdminApprovalStatus.Pending }
@@ -578,6 +590,24 @@ val SampleAdminPortal = AdminPortalData(
             label = "Library Module",
             description = "Expose library catalog and borrowing checks.",
             enabled = false,
+        ),
+    ),
+    auditLogs = listOf(
+        AdminAuditLogItem(
+            id = "AUD-1",
+            description = "Approved enrollment application for Ada Santos",
+            event = "updated",
+            actor = "Elena Reyes",
+            subject = "StudentEnrollment #1042",
+            createdAt = "15m ago",
+        ),
+        AdminAuditLogItem(
+            id = "AUD-2",
+            description = "Published campus broadcast: Midterm permit validation open",
+            event = "created",
+            actor = "Elena Reyes",
+            subject = "Announcement #901",
+            createdAt = "2h ago",
         ),
     ),
 )
