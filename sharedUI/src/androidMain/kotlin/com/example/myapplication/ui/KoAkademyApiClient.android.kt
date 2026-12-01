@@ -44,6 +44,8 @@ import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
+import android.util.Log
+import java.io.EOFException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,12 +56,119 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val API_LOG_TAG = "KoAkademyApi"
+
 internal data class ApiHttpResponse(
     val code: Int,
     val body: String = "",
     val error: String? = null,
     val etag: String? = null,
+    val method: String = "GET",
+    val endpoint: String = "",
+    val finalUrl: String? = null,
+    val httpReason: String? = null,
+    val contentType: String? = null,
+    val requestId: String? = null,
+    val retryAfter: String? = null,
+    val exceptionClass: String? = null,
+    val durationMs: Long = 0L,
+    val timestamp: String = currentTimestampLabel(),
+    val readTimeoutSec: Int = 20,
 )
+
+internal fun logApiDiagnostic(error: KoApiError) {
+    runCatching {
+        val summary = buildString {
+            append(error.statusBadgeLabel)
+            error.requestLabel?.let { append(" | ").append(it) }
+            error.durationMs?.let { append(" | ").append(it).append("ms") }
+            error.requestId?.let { append(" | reqId=").append(it) }
+            append(" | ").append(error.detail)
+            error.serverException?.let { append(" | exc=").append(it) }
+        }
+        Log.w(API_LOG_TAG, summary)
+    }
+}
+
+internal fun ApiHttpResponse.toKoApiError(
+    actionLabel: String,
+    record: Boolean = true,
+): KoApiError {
+    val apiError = if (code <= 0) {
+        buildNetworkApiError(
+            actionLabel = actionLabel,
+            method = method,
+            endpointUrl = endpoint,
+            exceptionClass = exceptionClass,
+            exceptionMessage = error,
+            durationMs = durationMs.takeIf { it > 0L },
+            timestamp = timestamp,
+            timeoutSeconds = readTimeoutSec,
+        )
+    } else if (code !in 200..299) {
+        buildHttpApiError(
+            actionLabel = actionLabel,
+            method = method,
+            endpointUrl = endpoint,
+            httpStatus = code,
+            httpReason = httpReason,
+            body = body,
+            contentType = contentType,
+            finalUrl = finalUrl,
+            requestIdHeader = requestId,
+            retryAfterHeader = retryAfter,
+            durationMs = durationMs.takeIf { it > 0L },
+            timestamp = timestamp,
+        )
+    } else {
+        buildDecodeApiError(
+            actionLabel = actionLabel,
+            method = method,
+            endpointUrl = endpoint,
+            httpStatus = code,
+            body = body,
+            parseError = if (body.isBlank()) "Empty response body" else null,
+            contentType = contentType,
+            finalUrl = finalUrl,
+            requestIdHeader = requestId,
+            durationMs = durationMs.takeIf { it > 0L },
+            timestamp = timestamp,
+        )
+    }
+    if (record) {
+        KoErrorDiagnosticsStore.record(apiError)
+        logApiDiagnostic(apiError)
+    }
+    return apiError
+}
+
+internal fun ApiHttpResponse.toDecodeApiError(
+    actionLabel: String,
+    parseError: String?,
+    record: Boolean = true,
+): KoApiError {
+    val apiError = buildDecodeApiError(
+        actionLabel = actionLabel,
+        method = method,
+        endpointUrl = endpoint,
+        httpStatus = code,
+        body = body,
+        parseError = parseError,
+        contentType = contentType,
+        finalUrl = finalUrl,
+        requestIdHeader = requestId,
+        durationMs = durationMs.takeIf { it > 0L },
+        timestamp = timestamp,
+    )
+    if (record) {
+        KoErrorDiagnosticsStore.record(apiError)
+        logApiDiagnostic(apiError)
+    }
+    return apiError
+}
+
+private fun <T> apiFailureResult(res: ApiHttpResponse, actionLabel: String): Result<T> =
+    Result.failure(KoApiException(res.toKoApiError(actionLabel)))
 
 private fun currentTimestampLabel(): String =
     SimpleDateFormat("MMM d, h:mm a", Locale.US).format(Date())
@@ -144,9 +253,11 @@ actual suspend fun fetchStudentPortalFromServer(
     }
 
     if (res.code == 401 || res.code == 403) {
+        val err = res.toKoApiError("Failed to load student portal")
         return@withContext KoPortalSyncResult.Failure(
-            message = extractApiErrorMessage(res.body) ?: "Session expired. Please sign in again.",
+            message = err.compactBannerMessage,
             isUnauthorized = res.code == 401,
+            error = err,
         )
     }
 
@@ -159,15 +270,32 @@ actual suspend fun fetchStudentPortalFromServer(
     }
 
     if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Failed to load student portal")
         return@withContext KoPortalSyncResult.Failure(
-            message = res.error ?: extractApiErrorMessage(res.body) ?: "Server returned HTTP ${res.code}",
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
         )
     }
 
-    val root = parseKoJson(res.body) as? KoJson.Obj
-        ?: return@withContext KoPortalSyncResult.Failure("Failed to decode student portal response.")
+    val (parsedJson, parseErr) = parseKoJsonWithError(res.body)
+    val root = parsedJson as? KoJson.Obj
+    if (root == null) {
+        val err = res.toDecodeApiError("Failed to decode student portal", parseErr)
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
+        )
+    }
     val parsed = parseStudentPortalFromObj(root)
-        ?: return@withContext KoPortalSyncResult.Failure("Could not parse student portal data.")
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not parse student portal data", "Missing expected portal structure")
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            error = err,
+        )
+    }
 
     val dataObj = root.obj("data") ?: root
     val studentObj = dataObj.obj("student")
@@ -216,9 +344,11 @@ private fun fetchStudentPortalFromLegacyEndpoints(
         bearerToken = token,
     )
     if (profileRes.code == 401 || profileRes.code == 403) {
+        val err = profileRes.toKoApiError("Failed to load student profile")
         return KoPortalSyncResult.Failure(
-            message = extractApiErrorMessage(profileRes.body) ?: "Session expired. Please sign in again.",
+            message = err.compactBannerMessage,
             isUnauthorized = profileRes.code == 401,
+            error = err,
         )
     }
 
@@ -228,9 +358,11 @@ private fun fetchStudentPortalFromLegacyEndpoints(
         bearerToken = token,
     )
     if (enrollmentsRes.code == 401) {
+        val err = enrollmentsRes.toKoApiError("Failed to load enrollments")
         return KoPortalSyncResult.Failure(
-            message = extractApiErrorMessage(enrollmentsRes.body) ?: "Session expired. Please sign in again.",
+            message = err.compactBannerMessage,
             isUnauthorized = true,
+            error = err,
         )
     }
     var enrollmentsRoot = parseKoJson(enrollmentsRes.body) as? KoJson.Obj
@@ -243,17 +375,28 @@ private fun fetchStudentPortalFromLegacyEndpoints(
         if (allRes.code in 200..299 && allRes.body.isNotBlank()) {
             enrollmentsRes = allRes
             enrollmentsRoot = parseKoJson(allRes.body) as? KoJson.Obj
+        } else if (enrollmentsRes.code !in 200..299) {
+            enrollmentsRes = allRes
         }
     }
 
     val profileRoot = parseKoJson(profileRes.body) as? KoJson.Obj
     if (profileRes.code !in 200..299 && enrollmentsRes.code !in 200..299) {
+        val primaryFailure = if (enrollmentsRes.code >= 500 || enrollmentsRes.code <= 0) enrollmentsRes else profileRes
+        val err = primaryFailure.toKoApiError("Could not load student portal data")
         return KoPortalSyncResult.Failure(
-            message = enrollmentsRes.error
-                ?: profileRes.error
-                ?: extractApiErrorMessage(enrollmentsRes.body)
-                ?: extractApiErrorMessage(profileRes.body)
-                ?: "Could not load student portal data from server.",
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
+        )
+    }
+    // If enrollments crashed with a 5xx server error, surface the error rather than rendering a blank 0-course portal.
+    if (enrollmentsRes.code >= 500 || enrollmentsRes.code <= 0) {
+        val err = enrollmentsRes.toKoApiError("Failed to load student enrollments")
+        return KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
         )
     }
 
@@ -265,6 +408,9 @@ private fun fetchStudentPortalFromLegacyEndpoints(
     val classEnrollmentsRoot = if (classEnrollmentsRes.code in 200..299) {
         parseKoJson(classEnrollmentsRes.body) as? KoJson.Obj
     } else {
+        if (classEnrollmentsRes.code >= 500 || classEnrollmentsRes.code <= 0) {
+            classEnrollmentsRes.toKoApiError("Failed to load class grades")
+        }
         null
     }
 
@@ -285,7 +431,14 @@ private fun fetchStudentPortalFromLegacyEndpoints(
             method = "GET",
             bearerToken = token,
         )
-        if (schedRes.code in 200..299) parseKoJson(schedRes.body) as? KoJson.Obj else null
+        if (schedRes.code in 200..299) {
+            parseKoJson(schedRes.body) as? KoJson.Obj
+        } else {
+            if (schedRes.code >= 500 || schedRes.code <= 0) {
+                schedRes.toKoApiError("Failed to load class schedule")
+            }
+            null
+        }
     } else {
         null
     }
@@ -296,7 +449,14 @@ private fun fetchStudentPortalFromLegacyEndpoints(
             method = "GET",
             bearerToken = token,
         )
-        if (assessRes.code in 200..299) parseKoJson(assessRes.body) as? KoJson.Obj else null
+        if (assessRes.code in 200..299) {
+            parseKoJson(assessRes.body) as? KoJson.Obj
+        } else {
+            if (assessRes.code >= 500 || assessRes.code <= 0) {
+                assessRes.toKoApiError("Failed to load tuition assessment")
+            }
+            null
+        }
     } else {
         null
     }
@@ -633,26 +793,42 @@ actual suspend fun fetchFacultyPortalFromServer(
     )
 
     if (classesRes.code == 401 || classesRes.code == 403) {
+        val err = classesRes.toKoApiError("Failed to load faculty classes")
         return@withContext KoPortalSyncResult.Failure(
-            message = extractApiErrorMessage(classesRes.body) ?: "Session expired. Please sign in again.",
+            message = err.compactBannerMessage,
             isUnauthorized = classesRes.code == 401,
+            error = err,
         )
     }
 
     if (classesRes.code !in 200..299 || classesRes.body.isBlank()) {
+        val err = classesRes.toKoApiError("Failed to load faculty classes")
         return@withContext KoPortalSyncResult.Failure(
-            message = classesRes.error ?: extractApiErrorMessage(classesRes.body) ?: "Server returned HTTP ${classesRes.code}",
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
         )
     }
 
-    val classesRoot = parseKoJson(classesRes.body) as? KoJson.Obj
-        ?: return@withContext KoPortalSyncResult.Failure("Failed to decode faculty classes response.")
+    val (classesJson, classesParseErr) = parseKoJsonWithError(classesRes.body)
+    val classesRoot = classesJson as? KoJson.Obj
+    if (classesRoot == null) {
+        val err = classesRes.toDecodeApiError("Failed to decode faculty classes", classesParseErr)
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
+        )
+    }
 
     val profileRes = executeApiRequest(
         endpoint = "$cleanBase/api/faculty/profile",
         method = "GET",
         bearerToken = token,
     )
+    if (profileRes.code >= 500 || profileRes.code <= 0) {
+        profileRes.toKoApiError("Failed to load faculty profile")
+    }
     val profileData = (parseKoJson(profileRes.body) as? KoJson.Obj)?.obj("data")
 
     val rawClasses = classesRoot.arr("data").filterIsInstance<KoJson.Obj>()
@@ -669,6 +845,9 @@ actual suspend fun fetchFacultyPortalFromServer(
                 val detailData = (parseKoJson(detailRes.body) as? KoJson.Obj)?.obj("data")
                 KoJson.Arr(detailData?.arr("students").orEmpty())
             } else {
+                if (detailRes.code >= 500 || detailRes.code <= 0) {
+                    detailRes.toKoApiError("Failed to load class #$classId roster")
+                }
                 KoJson.Arr(emptyList())
             }
         } else {
@@ -736,22 +915,41 @@ actual suspend fun fetchAdminPortalFromServer(
     }
 
     if (res.code == 401 || res.code == 403) {
+        val err = res.toKoApiError("Failed to load admin portal")
         return@withContext KoPortalSyncResult.Failure(
-            message = extractApiErrorMessage(res.body) ?: "Admin session expired. Please sign in again.",
+            message = err.compactBannerMessage,
             isUnauthorized = res.code == 401,
+            error = err,
         )
     }
 
     if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Failed to load admin portal")
         return@withContext KoPortalSyncResult.Failure(
-            message = res.error ?: extractApiErrorMessage(res.body) ?: "Server returned HTTP ${res.code}",
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
         )
     }
 
-    val root = parseKoJson(res.body) as? KoJson.Obj
-        ?: return@withContext KoPortalSyncResult.Failure("Failed to decode admin portal response.")
+    val (parsedJson, parseErr) = parseKoJsonWithError(res.body)
+    val root = parsedJson as? KoJson.Obj
+    if (root == null) {
+        val err = res.toDecodeApiError("Failed to decode admin portal", parseErr)
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            isUnauthorized = err.requiresReauth,
+            error = err,
+        )
+    }
     val parsed = parseAdminPortalFromObj(root)
-        ?: return@withContext KoPortalSyncResult.Failure("Could not parse admin portal data.")
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not parse admin portal data", "Missing expected admin payload structure")
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            error = err,
+        )
+    }
 
     val data = root.obj("data") ?: root
     val adminObj = data.obj("admin")
@@ -826,7 +1024,10 @@ actual suspend fun verifyStudentOnServer(
         )
     }
 
-    if (res.code !in 200..299 || res.body.isBlank()) return@withContext null
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        res.toKoApiError("Failed to verify student ID")
+        return@withContext null
+    }
     val root = parseKoJson(res.body) as? KoJson.Obj ?: return@withContext null
     val data = root.obj("data") ?: root
     val exists = data.bool("exists", default = true)
@@ -1126,7 +1327,7 @@ actual suspend fun toggleAdminUserSuspension(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update user suspension")
     }
     val obj = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
     Result.success(obj?.bool("is_suspended", false) ?: false)
@@ -1145,7 +1346,7 @@ actual suspend fun revokeAdminUserSessions(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to revoke user sessions")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Active sessions revoked."
     Result.success(msg)
@@ -1166,7 +1367,7 @@ actual suspend fun replyAdminTicket(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to send ticket reply")
     }
     Result.success("Reply sent")
 }
@@ -1186,7 +1387,7 @@ actual suspend fun updateAdminTicketStatus(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update ticket status")
     }
     Result.success("Status updated")
 }
@@ -1206,7 +1407,7 @@ actual suspend fun updateAdminFeatureToggle(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update feature toggle")
     }
     Result.success(enabled)
 }
@@ -1230,7 +1431,7 @@ actual suspend fun decideAdminApproval(
         jsonBody = KoJson.Obj(fields).toJsonText(),
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update approval decision")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Approval updated."
     Result.success(msg)
@@ -1260,7 +1461,7 @@ actual suspend fun sendAdminBroadcast(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to publish campus broadcast")
     }
     val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
     Result.success(
@@ -1290,7 +1491,7 @@ actual suspend fun searchAdminUsers(
         bearerToken = token,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to search campus users")
     }
     val root = parseKoJson(res.body) as? KoJson.Obj
     val users = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.map { parseManagedUserFromObj(it) }.orEmpty()
@@ -1310,7 +1511,7 @@ actual suspend fun sendAdminUserPasswordReset(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to send password reset")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Password reset link sent."
     Result.success(msg)
@@ -1329,7 +1530,7 @@ actual suspend fun verifyAdminUserEmail(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to verify user email")
     }
     Result.success(true)
 }
@@ -1346,7 +1547,7 @@ actual suspend fun retryAdminFailedJobs(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to retry queue jobs")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Retried failed jobs."
     Result.success(msg)
@@ -1365,7 +1566,7 @@ actual suspend fun toggleAdminRoomActive(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update room status")
     }
     val active = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")?.bool("is_active", true) ?: true
     Result.success(active)
@@ -1385,7 +1586,7 @@ actual suspend fun updateAdminAcademicTerm(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to update academic term")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Updated academic term."
     Result.success(msg)
@@ -1404,7 +1605,7 @@ actual suspend fun searchAdminStudents(
         bearerToken = token,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to search student dossiers")
     }
     val root = parseKoJson(res.body) as? KoJson.Obj
     val students = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, s ->
@@ -1457,7 +1658,7 @@ actual suspend fun placeAdminStudentHold(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to place student hold")
     }
     val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
     Result.success(
@@ -1483,7 +1684,7 @@ actual suspend fun searchAdminClasses(
         bearerToken = token,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to search campus classes")
     }
     val root = parseKoJson(res.body) as? KoJson.Obj
     val classes = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, c ->
@@ -1524,7 +1725,7 @@ actual suspend fun submitAdminIncidentReport(
         jsonBody = body,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to submit incident report")
     }
     val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
     Result.success(
@@ -1551,9 +1752,10 @@ actual suspend fun askAdminAssistant(
         method = "POST",
         bearerToken = token,
         jsonBody = body,
+        readTimeoutMs = 35_000,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to query Campus AI Assistant")
     }
     val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
     val answer = data?.str("answer")?.trim()?.ifEmpty { "No summary available." } ?: "No summary available."
@@ -1575,7 +1777,7 @@ actual suspend fun fetchAdminGradeReleases(
         bearerToken = token,
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to load grade releases")
     }
     val root = parseKoJson(res.body) as? KoJson.Obj
     val items = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, g ->
@@ -1607,7 +1809,7 @@ actual suspend fun publishAdminClassGrades(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+        return@withContext apiFailureResult(res, "Failed to publish class grades")
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Grades published."
     Result.success(msg)
@@ -1907,6 +2109,20 @@ private fun optNumericString(obj: KoJson.Obj, key: String): String? =
 
 internal fun extractApiErrorMessage(body: String): String? {
     if (body.isBlank()) return null
+    val parsed = parseServerErrorBody(body)
+    return when {
+        parsed.validationErrors.isNotEmpty() -> parsed.validationErrors.first()
+        parsed.isGenericMessage && !parsed.secondaryDetail.isNullOrBlank() -> parsed.secondaryDetail
+        parsed.isGenericMessage && !parsed.serverException.isNullOrBlank() ->
+            "${parsed.primaryMessage ?: "Server error"} — ${parsed.serverException}"
+        !parsed.primaryMessage.isNullOrBlank() -> parsed.primaryMessage
+        !parsed.secondaryDetail.isNullOrBlank() -> parsed.secondaryDetail
+        else -> null
+    }
+}
+
+internal fun extractApiSuccessMessage(body: String): String? {
+    if (body.isBlank()) return null
     val obj = parseKoJson(body) as? KoJson.Obj ?: return null
     return obj.str("message")?.trim()?.takeIf { it.isNotEmpty() }
 }
@@ -1917,41 +2133,134 @@ internal fun executeApiRequest(
     bearerToken: String? = null,
     jsonBody: String? = null,
     ifNoneMatch: String? = null,
+    connectTimeoutMs: Int = 10_000,
+    readTimeoutMs: Int = 20_000,
 ): ApiHttpResponse {
-    var conn: HttpURLConnection? = null
-    return try {
-        conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            instanceFollowRedirects = true
-            connectTimeout = 7_000
-            readTimeout = 10_000
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
-            if (!bearerToken.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer $bearerToken")
+    // Retry safe GET requests once when Android's keep-alive pool hits a stale closed socket (EOFException).
+    val maxAttempts = if (method.equals("GET", ignoreCase = true)) 2 else 1
+    var lastResponse: ApiHttpResponse? = null
+
+    for (attempt in 1..maxAttempts) {
+        val startedAt = System.currentTimeMillis()
+        val timestamp = currentTimestampLabel()
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                instanceFollowRedirects = true
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+                if (attempt > 1) {
+                    setRequestProperty("Connection", "close")
+                }
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                if (!ifNoneMatch.isNullOrBlank()) {
+                    setRequestProperty("If-None-Match", ifNoneMatch)
+                }
+                if (jsonBody != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                }
             }
-            if (!ifNoneMatch.isNullOrBlank()) {
-                setRequestProperty("If-None-Match", ifNoneMatch)
+            val code = conn.responseCode
+            val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            val etag = conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+            val contentType = conn.contentType?.trim()?.takeIf { it.isNotEmpty() }
+            val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
+            val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            val requestId = listOf(
+                "X-Request-Id",
+                "X-Correlation-Id",
+                "X-Trace-Id",
+                "CF-Ray",
+                "X-Amzn-RequestId",
+            ).firstNotNullOfOrNull { header ->
+                conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() }
             }
-            if (jsonBody != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+            val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (code == 304) {
+                return ApiHttpResponse(
+                    code = 304,
+                    etag = etag ?: ifNoneMatch,
+                    method = method,
+                    endpoint = endpoint,
+                    finalUrl = finalUrl,
+                    httpReason = httpReason,
+                    contentType = contentType,
+                    requestId = requestId,
+                    durationMs = durationMs,
+                    timestamp = timestamp,
+                    readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+                )
             }
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return ApiHttpResponse(
+                code = code,
+                body = text,
+                etag = etag,
+                method = method,
+                endpoint = endpoint,
+                finalUrl = finalUrl,
+                httpReason = httpReason,
+                contentType = contentType,
+                requestId = requestId,
+                retryAfter = retryAfter,
+                durationMs = durationMs,
+                timestamp = timestamp,
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            )
+        } catch (e: EOFException) {
+            val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            lastResponse = ApiHttpResponse(
+                code = -1,
+                error = e.localizedMessage ?: "Unexpected end of stream",
+                method = method,
+                endpoint = endpoint,
+                exceptionClass = e::class.java.simpleName,
+                durationMs = durationMs,
+                timestamp = timestamp,
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            )
+            if (attempt < maxAttempts) {
+                runCatching { Thread.sleep(250L) }
+                continue
+            }
+            return lastResponse
+        } catch (e: IOException) {
+            val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            return ApiHttpResponse(
+                code = -1,
+                error = e.localizedMessage ?: "Connection failed",
+                method = method,
+                endpoint = endpoint,
+                exceptionClass = e::class.java.simpleName,
+                durationMs = durationMs,
+                timestamp = timestamp,
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            )
+        } catch (e: Exception) {
+            val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+            return ApiHttpResponse(
+                code = -1,
+                error = e.localizedMessage ?: "Request failed",
+                method = method,
+                endpoint = endpoint,
+                exceptionClass = e::class.java.simpleName,
+                durationMs = durationMs,
+                timestamp = timestamp,
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            )
+        } finally {
+            conn?.disconnect()
         }
-        val code = conn.responseCode
-        val etag = conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
-        if (code == 304) {
-            return ApiHttpResponse(code = 304, etag = etag ?: ifNoneMatch)
-        }
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        ApiHttpResponse(code = code, body = text, etag = etag)
-    } catch (e: IOException) {
-        ApiHttpResponse(code = -1, error = e.localizedMessage ?: "Connection failed")
-    } catch (e: Exception) {
-        ApiHttpResponse(code = -1, error = e.localizedMessage ?: "Request failed")
-    } finally {
-        conn?.disconnect()
     }
+    return lastResponse ?: ApiHttpResponse(code = -1, error = "Request failed", method = method, endpoint = endpoint)
 }

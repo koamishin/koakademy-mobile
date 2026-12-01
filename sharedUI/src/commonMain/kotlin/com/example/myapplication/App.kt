@@ -303,7 +303,13 @@ fun App(
                         reason = "Offline · Showing saved campus data",
                     )
                 } else {
-                    PortalSyncState.Error("You're offline. Connect to the internet once to download your campus data.")
+                    val offlineErr = com.example.myapplication.ui.KoApiError(
+                        category = com.example.myapplication.ui.KoErrorCategory.NoInternet,
+                        headline = "No internet connection",
+                        detail = "You're offline. Connect to the internet once to download your campus data.",
+                        suggestion = "Turn on Wi-Fi or mobile data, then tap Retry.",
+                    )
+                    PortalSyncState.Error(offlineErr.detail, error = offlineErr)
                 }
                 return@LaunchedEffect
             }
@@ -338,9 +344,9 @@ fun App(
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveStudentData != null) {
-                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message, error = res.error)
                             } else {
-                                PortalSyncState.Error(res.message)
+                                PortalSyncState.Error(res.message, error = res.error)
                             }
                         }
                     }
@@ -367,9 +373,9 @@ fun App(
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveFacultyData != null) {
-                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message, error = res.error)
                             } else {
-                                PortalSyncState.Error(res.message)
+                                PortalSyncState.Error(res.message, error = res.error)
                             }
                         }
                     }
@@ -401,9 +407,9 @@ fun App(
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveAdminData != null) {
-                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message, error = res.error)
                             } else {
-                                PortalSyncState.Error(res.message)
+                                PortalSyncState.Error(res.message, error = res.error)
                             }
                         }
                     }
@@ -584,6 +590,7 @@ fun App(
                         },
                         lastSyncedAt = lastSyncedAt,
                         onRetrySync = { manualSyncNonce++ },
+                        onSignInAgain = ::signOutCleanly,
                         onOpenProfile = { session.openProfile(destination.account) },
                     )
                 }

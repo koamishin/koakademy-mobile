@@ -29,10 +29,15 @@ private fun noServer() = KoApiResult.Failure("No KoAkademy server URL is configu
 private fun isUnsupported(code: Int) = code == 404 || code == 405 || code == 501
 
 private fun failureFrom(res: ApiHttpResponse, cleanBase: String, fallback: String): KoApiResult.Failure {
-    val message = extractApiErrorMessage(res.body)
-        ?: res.error
-        ?: if (res.code > 0) "$fallback (HTTP ${res.code})" else "Unable to connect to $cleanBase"
-    return KoApiResult.Failure(message, unsupported = isUnsupported(res.code))
+    val unsupported = isUnsupported(res.code)
+    val err = res.toKoApiError(actionLabel = fallback, record = !unsupported)
+    val msg = if (res.code == 401 || res.code == 422) {
+        // Keep clean validation / credential messages concise for auth forms while still attaching full KoApiError
+        err.detail
+    } else {
+        err.compactBannerMessage
+    }
+    return KoApiResult.Failure(message = msg, unsupported = unsupported, error = err)
 }
 
 private fun requestJson(
@@ -68,23 +73,35 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
                 emailCodeSent = data?.bool("email_code_sent", false) ?: false,
             )
         }
+        val err = res.toDecodeApiError("Two-factor challenge missing challenge_id", "Missing challenge_id field")
         return KoLoginResult.Failure(
-            extractApiErrorMessage(res.body) ?: "Additional authentication is required.",
+            message = extractApiErrorMessage(res.body) ?: "Additional authentication is required.",
+            error = err,
         )
     }
 
     if (res.code !in 200..299 || res.body.isBlank()) {
-        val message = extractApiErrorMessage(res.body)
-            ?: res.error
-            ?: if (res.code > 0) "Sign-in failed (HTTP ${res.code})" else "Unable to connect to $cleanBase"
-        return KoLoginResult.Failure(message)
+        val err = res.toKoApiError("Sign-in failed")
+        val msg = if (res.code == 401 || res.code == 422) {
+            err.detail
+        } else {
+            err.compactBannerMessage
+        }
+        return KoLoginResult.Failure(message = msg, error = err)
     }
 
-    val root = parseKoJson(res.body) as? KoJson.Obj
-        ?: return KoLoginResult.Failure("Unexpected response from $cleanBase")
+    val (parsedJson, parseErr) = parseKoJsonWithError(res.body)
+    val root = parsedJson as? KoJson.Obj
+    if (root == null) {
+        val err = res.toDecodeApiError("Unexpected sign-in response from $cleanBase", parseErr)
+        return KoLoginResult.Failure(message = err.compactBannerMessage, error = err)
+    }
     val data = root.obj("data") ?: root
     val token = data.str("token")?.trim().orEmpty()
-    if (token.isEmpty()) return KoLoginResult.Failure("Server did not issue an access token.")
+    if (token.isEmpty()) {
+        val err = res.toDecodeApiError("Server did not issue an access token", "Missing token field in auth response")
+        return KoLoginResult.Failure(message = err.compactBannerMessage, error = err)
+    }
 
     val userObj = data.obj("user")
     val roleStr = userObj?.str("role")?.trim()?.lowercase().orEmpty()
@@ -160,7 +177,7 @@ actual suspend fun sendTwoFactorEmailCode(
     )
     if (res.code in 200..299) {
         KoApiResult.Success(
-            extractApiErrorMessage(res.body)
+            extractApiSuccessMessage(res.body)
                 ?: "An authentication code was sent to your email address.",
         )
     } else {
@@ -197,7 +214,7 @@ actual suspend fun requestPasswordReset(serverUrl: String, email: String): KoApi
         )
         if (res.code in 200..299) {
             KoApiResult.Success(
-                extractApiErrorMessage(res.body)
+                extractApiSuccessMessage(res.body)
                     ?: "If that account exists, a reset code is on its way to your inbox.",
             )
         } else {
@@ -224,7 +241,7 @@ actual suspend fun confirmPasswordReset(
         ),
     )
     if (res.code in 200..299) {
-        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Password updated. You can sign in now.")
+        KoApiResult.Success(extractApiSuccessMessage(res.body) ?: "Password updated. You can sign in now.")
     } else {
         failureFrom(res, base, "Couldn't reset the password")
     }
@@ -251,7 +268,7 @@ actual suspend fun updateAccountPassword(
     )
     if (res.code in 200..299) {
         KoApiResult.Success(
-            extractApiErrorMessage(res.body) ?: "Password updated. Other sessions have been signed out.",
+            extractApiSuccessMessage(res.body) ?: "Password updated. Other sessions have been signed out.",
         )
     } else {
         failureFrom(res, base, "Couldn't update password")
@@ -272,7 +289,7 @@ actual suspend fun requestEmailSignIn(serverUrl: String, email: String): KoApiRe
         )
         if (res.code in 200..299) {
             KoApiResult.Success(
-                extractApiErrorMessage(res.body) ?: "Check your inbox for a sign-in link and code.",
+                extractApiSuccessMessage(res.body) ?: "Check your inbox for a sign-in link and code.",
             )
         } else {
             failureFrom(res, base, "Couldn't send the sign-in email")
@@ -429,7 +446,7 @@ actual suspend fun registerPasskey(
         ),
     )
     if (res.code in 200..299) {
-        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Passkey added to your account.")
+        KoApiResult.Success(extractApiSuccessMessage(res.body) ?: "Passkey added to your account.")
     } else {
         failureFrom(res, base, "Couldn't save passkey")
     }
@@ -451,7 +468,7 @@ actual suspend fun deletePasskey(
         fields = mapOf("password" to KoJson.Str(currentPassword)),
     )
     if (res.code in 200..299) {
-        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Passkey removed.")
+        KoApiResult.Success(extractApiSuccessMessage(res.body) ?: "Passkey removed.")
     } else {
         failureFrom(res, base, "Couldn't remove passkey")
     }

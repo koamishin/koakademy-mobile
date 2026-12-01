@@ -38,6 +38,8 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoErrorBanner
+import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.matchLauncherIconVariant
 import com.example.myapplication.server.parseHexColorToHsl
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.ServerProbeResult
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
@@ -93,6 +96,8 @@ fun ServerConnectSheet(
     var setAsDefault by remember { mutableStateOf(true) }
     var probing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var probeApiError by remember { mutableStateOf<KoApiError?>(null) }
+    var inspectedProbeError by remember { mutableStateOf<KoApiError?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     val currentVariant = remember(currentInstitution.primaryColorHex) {
@@ -111,6 +116,7 @@ fun ServerConnectSheet(
         if (probing) return
         probing = true
         errorMessage = null
+        probeApiError = null
         statusMessage = null
         scope.launch {
             when (val result = probeKoAkademyServer(targetUrl, fallbackBrand)) {
@@ -124,6 +130,7 @@ fun ServerConnectSheet(
                 is ServerProbeResult.Failure -> {
                     probing = false
                     errorMessage = result.reason
+                    probeApiError = result.error
                 }
             }
         }
@@ -273,6 +280,7 @@ fun ServerConnectSheet(
                 onValueChange = {
                     urlInput = it
                     errorMessage = null
+                    probeApiError = null
                 },
                 label = "KoAkademy server URL",
                 placeholder = "https://portal.myschool.edu.ph",
@@ -334,18 +342,12 @@ fun ServerConnectSheet(
             }
 
             if (!errorMessage.isNullOrBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                ) {
-                    Text(
-                        text = errorMessage!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                KoErrorBanner(
+                    message = errorMessage!!,
+                    apiError = probeApiError,
+                    onInspectDetails = probeApiError?.let { err -> { inspectedProbeError = err } },
+                    onRetry = { connectToServer(urlInput) },
+                )
             }
 
             KoButton(
@@ -449,5 +451,13 @@ fun ServerConnectSheet(
                 }
             }
         }
+    }
+
+    inspectedProbeError?.let { err ->
+        KoErrorDiagnosticsSheet(
+            error = err,
+            onDismiss = { inspectedProbeError = null },
+            onRetry = { connectToServer(urlInput) },
+        )
     }
 }

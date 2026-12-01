@@ -38,12 +38,20 @@ internal sealed interface KoJson {
     }
 }
 
-internal fun parseKoJson(input: String): KoJson? = runCatching {
+internal fun parseKoJson(input: String): KoJson? = parseKoJsonWithError(input).first
+
+internal fun parseKoJsonWithError(input: String): Pair<KoJson?, String?> = try {
     val parser = KoJsonParser(input)
     val value = parser.parseValue()
     parser.skipWs()
-    if (!parser.isAtEnd) null else value
-}.getOrNull()
+    if (!parser.isAtEnd) {
+        null to "Trailing characters after JSON payload"
+    } else {
+        value to null
+    }
+} catch (e: Throwable) {
+    null to (e.message ?: e::class.simpleName ?: "Invalid JSON")
+}
 
 internal fun encodeKoJsonString(value: String): String = buildString(value.length + 2) {
     append('"')

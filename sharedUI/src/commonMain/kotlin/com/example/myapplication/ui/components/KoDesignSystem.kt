@@ -119,6 +119,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.bento
@@ -1419,8 +1420,8 @@ fun KoPortalHeader(
 
         if (showLivePill && onToggleOfflineMode != null) {
             val isSyncing = syncState is PortalSyncState.Syncing
-            val isOffline = offlineOnlyMode || syncState is PortalSyncState.OfflineCached
-            val isError = syncState is PortalSyncState.Error
+            val isError = syncState.hasSyncFailure
+            val isOffline = !isError && (offlineOnlyMode || syncState is PortalSyncState.OfflineCached)
 
             val pillBg by animateColorAsState(
                 targetValue = when {

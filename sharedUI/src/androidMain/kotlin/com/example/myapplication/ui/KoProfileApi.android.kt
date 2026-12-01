@@ -21,12 +21,14 @@ actual suspend fun fetchUserProfile(
         return@withContext KoApiResult.Failure("Profile endpoint not available on this server.", unsupported = true)
     }
     if (res.code !in 200..299 || res.body.isBlank()) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not load profile (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not load profile")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val parsed = parseUserProfileSnapshot(res.body)
-        ?: return@withContext KoApiResult.Failure("Could not decode profile response.")
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode profile response", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
     KoApiResult.Success(parsed)
 }
 
@@ -110,9 +112,8 @@ actual suspend fun updateUserProfile(
         )
     }
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update profile (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not update profile")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     KoApiResult.Success(res.body.takeIf { it.isNotBlank() }?.let(::parseUserProfileSnapshot))
 }
@@ -149,9 +150,8 @@ actual suspend fun updateStudentProfile(
         )
     }
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update personal details (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not update personal details")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     KoApiResult.Success(res.body.takeIf { it.isNotBlank() }?.let(::parseUserProfileSnapshot))
 }
@@ -186,9 +186,8 @@ actual suspend fun updateFacultyProfile(
         return@withContext KoApiResult.Failure("Faculty profile editing is not available on this server.", unsupported = true)
     }
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update profile (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not update faculty profile")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message")?.trim()?.ifEmpty { null }
         ?: "Faculty profile updated."
@@ -212,12 +211,14 @@ actual suspend fun fetchUserTermPreferences(
         return@withContext KoApiResult.Failure("Academic term preferences are not supported on this server.", unsupported = true)
     }
     if (res.code !in 200..299 || res.body.isBlank()) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not load term preferences (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not load term preferences")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val parsed = parseUserTermPreferences(res.body)
-        ?: return@withContext KoApiResult.Failure("Could not decode term preferences.")
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode term preferences", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
     KoApiResult.Success(parsed)
 }
 
@@ -248,9 +249,8 @@ actual suspend fun updateUserTermPreferences(
         return@withContext KoApiResult.Failure("Term switching is not supported on this server.", unsupported = true)
     }
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update term preferences (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not update term preferences")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val parsed = parseUserTermPreferences(res.body) ?: UserTermPreferences(
         currentSemester = semester,
@@ -277,9 +277,8 @@ actual suspend fun fetchActiveDeviceTokens(
         return@withContext KoApiResult.Failure("Active device management is not supported on this server.", unsupported = true)
     }
     if (res.code !in 200..299 || res.body.isBlank()) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not load active devices (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not load active devices")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     KoApiResult.Success(parseActiveDeviceTokens(res.body))
 }
@@ -299,9 +298,8 @@ actual suspend fun revokeDeviceToken(
         bearerToken = bearerToken,
     )
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not revoke device (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not revoke device session")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message")?.trim()?.ifEmpty { null }
         ?: "Device session revoked."
@@ -323,9 +321,8 @@ actual suspend fun logoutAllDevices(
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext KoApiResult.Failure(
-            res.error ?: extractApiErrorMessage(res.body) ?: "Could not sign out all devices (HTTP ${res.code}).",
-        )
+        val err = res.toKoApiError("Could not sign out all devices")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message")?.trim()?.ifEmpty { null }
         ?: "All devices signed out."

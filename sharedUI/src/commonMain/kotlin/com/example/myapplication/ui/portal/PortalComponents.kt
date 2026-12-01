@@ -145,6 +145,7 @@ enum class PortalTab(
 /** Composition locals connecting every [PortalPage] pull-to-refresh directly to real server sync. */
 val LocalPortalRefreshHandler = compositionLocalOf<(() -> Unit)?> { null }
 val LocalPortalSyncing = compositionLocalOf { false }
+val LocalPortalSyncFailed = compositionLocalOf { false }
 
 /**
  * Every portal section scrolls over the same colour wash with pull-to-refresh wired directly to
@@ -161,6 +162,7 @@ fun PortalPage(
     val scope = rememberCoroutineScope()
     val hostRefresh = LocalPortalRefreshHandler.current
     val hostSyncing = LocalPortalSyncing.current
+    val hostSyncFailed = LocalPortalSyncFailed.current
     val effectiveRefresh = onRefresh ?: hostRefresh
     val refreshState = rememberPullToRefreshState()
     var localRefreshing by remember { mutableStateOf(false) }
@@ -168,13 +170,15 @@ fun PortalPage(
     var showSyncedBanner by remember { mutableStateOf(false) }
     var sawHostSync by remember { mutableStateOf(false) }
 
-    LaunchedEffect(hostSyncing) {
+    LaunchedEffect(hostSyncing, hostSyncFailed) {
         if (hostSyncing) {
             sawHostSync = true
         } else if (sawHostSync) {
             sawHostSync = false
             localRefreshing = false
-            syncedNonce++
+            if (!hostSyncFailed) {
+                syncedNonce++
+            }
         }
     }
 
@@ -213,7 +217,9 @@ fun PortalPage(
                             delay(650)
                             if (!hostSyncing) {
                                 localRefreshing = false
-                                syncedNonce++
+                                if (!hostSyncFailed) {
+                                    syncedNonce++
+                                }
                             }
                         }
                     } else {

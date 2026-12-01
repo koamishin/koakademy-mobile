@@ -7,7 +7,11 @@ sealed interface KoApiResult<out T> {
     data class Success<T>(val value: T) : KoApiResult<T>
 
     /** [unsupported] is true when the server doesn't implement the endpoint (404/405/501). */
-    data class Failure(val message: String, val unsupported: Boolean = false) : KoApiResult<Nothing>
+    data class Failure(
+        val message: String,
+        val unsupported: Boolean = false,
+        val error: KoApiError? = null,
+    ) : KoApiResult<Nothing>
 }
 
 /** WebAuthn assertion challenge issued by the server for a passkey sign-in. */

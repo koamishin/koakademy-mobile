@@ -9,6 +9,9 @@ import com.example.myapplication.server.parseInstitutionManifestJson
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,7 +29,7 @@ actual suspend fun probeKoAkademyServer(
         "$baseUrl/api/v1/public/settings",
     )
 
-    var lastError = "Unable to reach $baseUrl"
+    var lastError: KoApiError? = null
     for ((index, endpoint) in endpoints.withIndex()) {
         val outcome = fetchText(endpoint, accept = "application/json")
         when {
@@ -45,21 +48,66 @@ actual suspend fun probeKoAkademyServer(
                 return@withContext ServerProbeResult.Success(parsed.copy(iconUrl = discoveredIcon))
             }
 
+            outcome.code in 200..299 -> {
+                lastError = buildDecodeApiError(
+                    actionLabel = "Unexpected response from server config",
+                    method = "GET",
+                    endpointUrl = endpoint,
+                    httpStatus = outcome.code,
+                    body = outcome.body,
+                    parseError = "Response did not contain a JSON object",
+                    contentType = outcome.contentType,
+                    finalUrl = outcome.finalUrl,
+                    requestIdHeader = outcome.requestId,
+                    durationMs = outcome.durationMs,
+                    timestamp = outcome.timestamp,
+                )
+            }
+
             outcome.code == 404 && index == 0 -> {
                 // Server is on an older KoAkademy release without /mobile-config; try /settings next.
                 continue
             }
 
             outcome.code > 0 -> {
-                lastError = "Server returned HTTP ${outcome.code} at $endpoint"
+                lastError = buildHttpApiError(
+                    actionLabel = "Unable to connect to campus server",
+                    method = "GET",
+                    endpointUrl = endpoint,
+                    httpStatus = outcome.code,
+                    httpReason = outcome.httpReason,
+                    body = outcome.body,
+                    contentType = outcome.contentType,
+                    finalUrl = outcome.finalUrl,
+                    requestIdHeader = outcome.requestId,
+                    durationMs = outcome.durationMs,
+                    timestamp = outcome.timestamp,
+                )
             }
 
-            outcome.error != null -> {
-                lastError = outcome.error
+            else -> {
+                lastError = buildNetworkApiError(
+                    actionLabel = "Unable to reach $baseUrl",
+                    method = "GET",
+                    endpointUrl = endpoint,
+                    exceptionClass = outcome.exceptionClass,
+                    exceptionMessage = outcome.error,
+                    durationMs = outcome.durationMs,
+                    timestamp = outcome.timestamp,
+                    timeoutSeconds = 8,
+                )
             }
         }
     }
-    ServerProbeResult.Failure(lastError)
+
+    val recordedError = lastError
+    if (recordedError != null) {
+        KoErrorDiagnosticsStore.record(recordedError)
+        logApiDiagnostic(recordedError)
+        ServerProbeResult.Failure(reason = recordedError.compactBannerMessage, error = recordedError)
+    } else {
+        ServerProbeResult.Failure("Unable to reach $baseUrl")
+    }
 }
 
 private fun discoverHtmlOrRootIcon(baseUrl: String): String? {
@@ -80,20 +128,36 @@ private data class HttpResponse(
     val code: Int,
     val body: String = "",
     val error: String? = null,
+    val httpReason: String? = null,
+    val contentType: String? = null,
+    val finalUrl: String? = null,
+    val requestId: String? = null,
+    val exceptionClass: String? = null,
+    val durationMs: Long = 0L,
+    val timestamp: String = SimpleDateFormat("MMM d, h:mm a", Locale.US).format(Date()),
 )
 
 private fun fetchText(endpoint: String, accept: String): HttpResponse {
     var conn: HttpURLConnection? = null
+    val startedAt = System.currentTimeMillis()
+    val timestamp = SimpleDateFormat("MMM d, h:mm a", Locale.US).format(Date())
     return try {
         conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
-            connectTimeout = 5_000
-            readTimeout = 5_000
+            connectTimeout = 8_000
+            readTimeout = 8_000
             setRequestProperty("Accept", accept)
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
             setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
         }
         val code = conn.responseCode
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        val contentType = conn.contentType?.trim()?.takeIf { it.isNotEmpty() }
+        val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
+        val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val requestId = listOf("X-Request-Id", "X-Correlation-Id", "X-Trace-Id", "CF-Ray")
+            .firstNotNullOfOrNull { conn.getHeaderField(it)?.trim()?.takeIf { v -> v.isNotEmpty() } }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use { reader ->
             val buf = CharArray(MAX_HTML_PEEK_CHARS)
@@ -105,11 +169,34 @@ private fun fetchText(endpoint: String, accept: String): HttpResponse {
             }
             String(buf, 0, total)
         }.orEmpty()
-        HttpResponse(code = code, body = text)
+        HttpResponse(
+            code = code,
+            body = text,
+            httpReason = httpReason,
+            contentType = contentType,
+            finalUrl = finalUrl,
+            requestId = requestId,
+            durationMs = durationMs,
+            timestamp = timestamp,
+        )
     } catch (e: IOException) {
-        HttpResponse(code = -1, error = e.localizedMessage ?: "Connection failed")
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        HttpResponse(
+            code = -1,
+            error = e.localizedMessage ?: "Connection failed",
+            exceptionClass = e::class.java.simpleName,
+            durationMs = durationMs,
+            timestamp = timestamp,
+        )
     } catch (e: Exception) {
-        HttpResponse(code = -1, error = e.localizedMessage ?: "Invalid server address")
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        HttpResponse(
+            code = -1,
+            error = e.localizedMessage ?: "Invalid server address",
+            exceptionClass = e::class.java.simpleName,
+            durationMs = durationMs,
+            timestamp = timestamp,
+        )
     } finally {
         conn?.disconnect()
     }

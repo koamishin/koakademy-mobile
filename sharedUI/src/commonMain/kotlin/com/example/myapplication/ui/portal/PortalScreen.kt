@@ -75,8 +75,12 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.components.KoErrorBanner
+import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
+import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
@@ -322,6 +326,7 @@ fun PortalScreen(
     onToggleOfflineMode: (Boolean) -> Unit = {},
     lastSyncedAt: String? = null,
     onRetrySync: () -> Unit = {},
+    onSignInAgain: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -333,6 +338,7 @@ fun PortalScreen(
         selectedTab == PortalTab.AdminApprovals
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
+    var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
 
     DisposableEffect(platformActions, biometricLockEnabled, isSensitiveTab) {
         val secure = biometricLockEnabled && isSensitiveTab
@@ -441,6 +447,8 @@ fun PortalScreen(
                     offlineOnlyMode = offlineOnlyMode,
                     fallbackSyncedAt = lastSyncedAt,
                     onRetry = onRetrySync,
+                    onInspectError = { inspectedSyncError = it },
+                    onSignInAgain = onSignInAgain,
                     modifier = Modifier.padding(
                         top = innerPadding.calculateTopPadding() + 4.dp,
                         start = 20.dp,
@@ -487,6 +495,7 @@ fun PortalScreen(
                     CompositionLocalProvider(
                         LocalPortalRefreshHandler provides onRetrySync,
                         LocalPortalSyncing provides (syncState is PortalSyncState.Syncing),
+                        LocalPortalSyncFailed provides syncState.hasSyncFailure,
                     ) {
                         PortalSection(
                             tab = tab,
@@ -515,6 +524,15 @@ fun PortalScreen(
             onDismiss = { showCampusId = false },
         )
     }
+
+    inspectedSyncError?.let { err ->
+        KoErrorDiagnosticsSheet(
+            error = err,
+            onDismiss = { inspectedSyncError = null },
+            onRetry = onRetrySync,
+            onSignInAgain = onSignInAgain,
+        )
+    }
 }
 
 private data class SyncBannerStyle(
@@ -530,8 +548,47 @@ private fun SyncStatusBanner(
     offlineOnlyMode: Boolean,
     fallbackSyncedAt: String?,
     onRetry: () -> Unit,
+    onInspectError: (KoApiError) -> Unit = {},
+    onSignInAgain: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Surface real server / auth / decode errors honestly — never disguise a 500 or 401 as "Offline"!
+    when (syncState) {
+        is PortalSyncState.Error -> {
+            KoErrorBanner(
+                message = syncState.message,
+                apiError = syncState.error,
+                onInspectDetails = syncState.error?.let { err -> { onInspectError(err) } },
+                onRetry = onRetry,
+                onSignInAgain = onSignInAgain,
+                modifier = modifier,
+            )
+            return
+        }
+        is PortalSyncState.OfflineCached -> {
+            val cachedErr = syncState.error
+            if (cachedErr != null) {
+                val savedTime = syncState.syncedAt ?: fallbackSyncedAt
+                val cachedSubtitle = if (!savedTime.isNullOrBlank()) {
+                    "Showing saved campus data from $savedTime"
+                } else {
+                    "Showing saved campus data"
+                }
+                KoErrorBanner(
+                    message = syncState.reason,
+                    apiError = cachedErr,
+                    subtitle = cachedSubtitle,
+                    onInspectDetails = { onInspectError(cachedErr) },
+                    onRetry = onRetry,
+                    onSignInAgain = onSignInAgain,
+                    modifier = modifier,
+                )
+                return
+            }
+        }
+        else -> Unit
+    }
+
     val colors = MaterialTheme.colorScheme
     val style = when (syncState) {
         is PortalSyncState.OfflineCached -> {
@@ -549,12 +606,6 @@ private fun SyncStatusBanner(
                 showRetry = true,
             )
         }
-        is PortalSyncState.Error -> SyncBannerStyle(
-            bg = colors.errorContainer,
-            fg = colors.onErrorContainer,
-            label = syncState.message,
-            showRetry = true,
-        )
         is PortalSyncState.Syncing -> SyncBannerStyle(
             bg = colors.secondaryContainer,
             fg = colors.onSecondaryContainer,

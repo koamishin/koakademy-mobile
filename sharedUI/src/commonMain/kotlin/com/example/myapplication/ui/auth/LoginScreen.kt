@@ -90,10 +90,13 @@ import com.example.myapplication.auth.advertisedAuthMethods
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoErrorBanner
+import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.exchangeSocialAuthCode
 import com.example.myapplication.ui.fetchAuthMethods
@@ -156,6 +159,8 @@ fun LoginScreen(
     var accountError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var authApiError by remember { mutableStateOf<KoApiError?>(null) }
+    var inspectedAuthError by remember { mutableStateOf<KoApiError?>(null) }
     var isAuthenticating by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showEmailSheet by remember { mutableStateOf(false) }
@@ -191,15 +196,21 @@ fun LoginScreen(
         when (result) {
             is KoLoginResult.Success -> {
                 pendingTwoFactor = null
+                authError = null
+                authApiError = null
                 onLiveSignIn(result)
             }
 
             is KoLoginResult.TwoFactorRequired -> {
                 authError = null
+                authApiError = null
                 pendingTwoFactor = result
             }
 
-            is KoLoginResult.Failure -> authError = result.message
+            is KoLoginResult.Failure -> {
+                authError = result.message
+                authApiError = result.error
+            }
         }
     }
 
@@ -247,6 +258,7 @@ fun LoginScreen(
         accountError = accountProblem
         passwordError = passwordProblem
         authError = null
+        authApiError = null
         if (accountProblem == null && passwordProblem == null && !isAuthenticating) {
             focusManager.clearFocus()
             if (!useLiveAuth) {
@@ -301,6 +313,7 @@ fun LoginScreen(
                     account = it
                     accountError = null
                     authError = null
+                    authApiError = null
                 },
                 accountError = accountError,
                 credentialKind = credentialKind,
@@ -309,12 +322,15 @@ fun LoginScreen(
                     password = it
                     passwordError = null
                     authError = null
+                    authApiError = null
                 },
                 passwordVisible = passwordVisible,
                 onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
                 passwordError = passwordError,
                 passwordFocus = passwordFocus,
                 authError = authError,
+                authApiError = authApiError,
+                onInspectAuthError = authApiError?.let { err -> { inspectedAuthError = err } },
                 isAuthenticating = isAuthenticating,
                 onForgotPassword = { showResetDialog = true },
                 onSubmit = ::submit,
@@ -447,6 +463,18 @@ fun LoginScreen(
                 onLiveSignIn(success)
             },
             onDismiss = { pendingTwoFactor = null },
+        )
+    }
+
+    inspectedAuthError?.let { err ->
+        KoErrorDiagnosticsSheet(
+            error = err,
+            onDismiss = { inspectedAuthError = null },
+            onRetry = if (!isAuthenticating) {
+                { submit() }
+            } else {
+                null
+            },
         )
     }
 }
@@ -646,6 +674,8 @@ private fun PortalCredentialSurface(
     passwordError: String?,
     passwordFocus: FocusRequester,
     authError: String?,
+    authApiError: KoApiError?,
+    onInspectAuthError: (() -> Unit)?,
     isAuthenticating: Boolean,
     onForgotPassword: () -> Unit,
     onSubmit: () -> Unit,
@@ -750,18 +780,11 @@ private fun PortalCredentialSurface(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                ) {
-                    Text(
-                        text = authError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                KoErrorBanner(
+                    message = authError.orEmpty(),
+                    apiError = authApiError,
+                    onInspectDetails = onInspectAuthError,
+                )
             }
 
             Spacer(Modifier.height(2.dp))

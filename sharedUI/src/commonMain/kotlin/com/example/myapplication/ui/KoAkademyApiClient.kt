@@ -30,7 +30,10 @@ sealed interface KoLoginResult {
         val emailCodeSent: Boolean = false,
     ) : KoLoginResult
 
-    data class Failure(val message: String) : KoLoginResult
+    data class Failure(
+        val message: String,
+        val error: KoApiError? = null,
+    ) : KoLoginResult
 }
 
 sealed interface KoPortalSyncResult<out T> {
@@ -49,6 +52,7 @@ sealed interface KoPortalSyncResult<out T> {
     data class Failure(
         val message: String,
         val isUnauthorized: Boolean = false,
+        val error: KoApiError? = null,
     ) : KoPortalSyncResult<Nothing>
 }
 
@@ -56,9 +60,27 @@ sealed interface PortalSyncState {
     data object Demo : PortalSyncState
     data object Syncing : PortalSyncState
     data class Synced(val syncedAt: String) : PortalSyncState
-    data class OfflineCached(val syncedAt: String?, val reason: String) : PortalSyncState
-    data class Error(val message: String) : PortalSyncState
+    data class OfflineCached(
+        val syncedAt: String?,
+        val reason: String,
+        val error: KoApiError? = null,
+    ) : PortalSyncState
+    data class Error(
+        val message: String,
+        val error: KoApiError? = null,
+    ) : PortalSyncState
 }
+
+/** Returns the attached [KoApiError] when either a hard error or a cached-fallback sync error occurred. */
+val PortalSyncState.activeError: KoApiError?
+    get() = when (this) {
+        is PortalSyncState.Error -> error
+        is PortalSyncState.OfflineCached -> error
+        else -> null
+    }
+
+val PortalSyncState.hasSyncFailure: Boolean
+    get() = this is PortalSyncState.Error || (this is PortalSyncState.OfflineCached && error != null)
 
 /** Authenticates against `$serverUrl/api/v1/auth/login` and issues a Sanctum bearer token. */
 expect suspend fun loginToKoAkademy(

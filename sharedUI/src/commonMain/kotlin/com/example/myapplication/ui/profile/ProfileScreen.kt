@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -91,6 +92,7 @@ import androidx.compose.material3.TonalToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -124,7 +126,9 @@ import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.ActiveDeviceToken
 import com.example.myapplication.ui.DeviceAuthCapability
+import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.KoErrorDiagnosticsStore
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.PlatformBackHandler
@@ -132,6 +136,9 @@ import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
 import com.example.myapplication.ui.auth.ChangePasswordSheet
 import com.example.myapplication.ui.auth.PasskeyManagementSheet
+import com.example.myapplication.ui.components.KoErrorBanner
+import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
+import com.example.myapplication.ui.components.KoErrorLogSheet
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.fetchActiveDeviceTokens
@@ -219,7 +226,11 @@ fun ProfileScreen(
     }
     var profileLoading by remember { mutableStateOf(isLive) }
     var profileError by remember { mutableStateOf<String?>(null) }
+    var profileApiError by remember { mutableStateOf<KoApiError?>(null) }
+    var inspectedError by remember { mutableStateOf<KoApiError?>(null) }
+    var showErrorLogSheet by rememberSaveable { mutableStateOf(false) }
     var saveBanner by remember { mutableStateOf<String?>(null) }
+    val recordedErrorEntries by KoErrorDiagnosticsStore.entries.collectAsState()
 
     var termPrefs by remember { mutableStateOf(UserTermPreferences()) }
     var deviceTokens by remember(isLive) {
@@ -251,9 +262,13 @@ fun ProfileScreen(
         }
         profileLoading = true
         profileError = null
+        profileApiError = null
         when (val res = fetchUserProfile(institution.serverUrl, liveToken)) {
             is KoApiResult.Success -> profile = res.value
-            is KoApiResult.Failure -> if (!res.unsupported) profileError = res.message
+            is KoApiResult.Failure -> if (!res.unsupported) {
+                profileError = res.message
+                profileApiError = res.error
+            }
         }
         when (val termRes = fetchUserTermPreferences(institution.serverUrl, liveToken)) {
             is KoApiResult.Success -> termPrefs = termRes.value
@@ -327,30 +342,13 @@ fun ProfileScreen(
             }
 
             if (!profileError.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = profileError!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FilledTonalButton(
-                            onClick = { refreshNonce++ },
-                            shapes = ButtonDefaults.shapesFor(36.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        ) {
-                            Text("Retry", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
+                KoErrorBanner(
+                    message = profileError!!,
+                    apiError = profileApiError,
+                    onInspectDetails = profileApiError?.let { err -> { inspectedError = err } },
+                    onRetry = { refreshNonce++ },
+                    onSignInAgain = onSignOut,
+                )
             }
 
             // Elegant Centered Material 3 Expressive Portrait Stage
@@ -498,6 +496,8 @@ fun ProfileScreen(
                             appVersionName = appVersionName,
                             updateRepo = updateRepo,
                             onCheckForUpdates = onCheckForUpdates,
+                            recentErrorCount = recordedErrorEntries.size,
+                            onOpenErrorLog = { showErrorLogSheet = true },
                             onOpenPush = { showPushSheet = true },
                             onOpenDialog = { dialog = it },
                             onSignOutRequest = { confirmSignOut = true },
@@ -614,6 +614,21 @@ fun ProfileScreen(
             serverUrl = institution.serverUrl,
             bearerToken = liveToken,
             onDismiss = { showChangePasswordSheet = false },
+        )
+    }
+
+    inspectedError?.let { err ->
+        KoErrorDiagnosticsSheet(
+            error = err,
+            onDismiss = { inspectedError = null },
+            onRetry = { refreshNonce++ },
+            onSignInAgain = onSignOut,
+        )
+    }
+
+    if (showErrorLogSheet) {
+        KoErrorLogSheet(
+            onDismiss = { showErrorLogSheet = false },
         )
     }
 
@@ -1812,6 +1827,8 @@ private fun PreferencesTabContent(
     appVersionName: String,
     updateRepo: String,
     onCheckForUpdates: (() -> Unit)?,
+    recentErrorCount: Int,
+    onOpenErrorLog: () -> Unit,
     onOpenPush: () -> Unit,
     onOpenDialog: (ProfileDialog) -> Unit,
     onSignOutRequest: () -> Unit,
@@ -2009,9 +2026,32 @@ private fun PreferencesTabContent(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ExpressiveSectionHeader(title = "Support & about")
         val hasUpdates = onCheckForUpdates != null && updateRepo.isNotBlank()
-        val supportCount = if (hasUpdates) 4 else 3
+        val supportCount = if (hasUpdates) 5 else 4
         var idx = 0
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.Outlined.BugReport,
+                iconContainer = if (recentErrorCount > 0) colors.errorContainer else colors.surfaceContainerHigh,
+                iconTint = if (recentErrorCount > 0) colors.onErrorContainer else colors.onSurfaceVariant,
+                title = "Connection & error log",
+                subtitle = if (recentErrorCount > 0) {
+                    "$recentErrorCount recent ${if (recentErrorCount == 1) "error" else "errors"} · Inspect endpoints & server details"
+                } else {
+                    "Inspect recent server responses & network diagnostics"
+                },
+                onClick = onOpenErrorLog,
+                trailing = if (recentErrorCount > 0) {
+                    {
+                        StatusPill(
+                            text = recentErrorCount.toString(),
+                            tone = StatusTone.Error,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
             ExpressiveActionTile(
                 shape = expressiveSegmentedShape(idx++, supportCount),
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,

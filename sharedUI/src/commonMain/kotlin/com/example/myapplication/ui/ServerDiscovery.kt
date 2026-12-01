@@ -5,7 +5,10 @@ import com.example.myapplication.server.WhiteLabelBrand
 
 sealed interface ServerProbeResult {
     data class Success(val config: InstitutionBrandConfig) : ServerProbeResult
-    data class Failure(val reason: String) : ServerProbeResult
+    data class Failure(
+        val reason: String,
+        val error: KoApiError? = null,
+    ) : ServerProbeResult
 }
 
 /**
