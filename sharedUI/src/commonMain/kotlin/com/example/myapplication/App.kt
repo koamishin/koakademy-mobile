@@ -82,11 +82,7 @@ private class AppSession(
 
     fun completeOnboarding() {
         preferences.hasCompletedOnboarding = true
-        destination = if (!brand.isLocked && preferences.serverUrl == null && preferences.institutionName == null) {
-            Destination.FindSchool
-        } else {
-            Destination.Login
-        }
+        destination = Destination.Login
     }
 
     fun completeSchoolDiscovery() {
@@ -458,10 +454,24 @@ fun App(
             label = "appScreen",
         ) { destination ->
             when (destination) {
-                Destination.Onboarding -> OnboardingScreen(onFinished = session::completeOnboarding)
+                Destination.Onboarding -> OnboardingScreen(
+                    fallbackBrand = brand,
+                    onPrepareInstitution = { platformActions.prepareInstitutionBranding(it) },
+                    onPreviewInstitution = { preview ->
+                        applyInstitution(preview, setAsDefault = false)
+                    },
+                    onSelectInstitution = { chosen ->
+                        applyInstitution(chosen, setAsDefault = true)
+                        session.completeOnboarding()
+                    },
+                    onFinished = session::completeOnboarding,
+                )
                 Destination.FindSchool -> FindSchoolScreen(
                     fallbackBrand = brand,
                     onPrepareInstitution = { platformActions.prepareInstitutionBranding(it) },
+                    onPreviewInstitution = { preview ->
+                        applyInstitution(preview, setAsDefault = false)
+                    },
                     onSelectInstitution = { chosen ->
                         applyInstitution(chosen, setAsDefault = true)
                         session.completeSchoolDiscovery()
