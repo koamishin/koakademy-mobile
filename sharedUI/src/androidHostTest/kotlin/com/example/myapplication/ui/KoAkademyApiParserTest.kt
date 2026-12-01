@@ -183,4 +183,139 @@ class KoAkademyApiParserTest {
         assertTrue(prefs.offlineOnlyMode)
         assertEquals("\"abc123\"", prefs.cachedPortalEtag)
     }
+
+    @Test
+    fun buildsStudentPortalFromLegacyKoAkademyEndpointsWhenUnifiedRouteIsMissing() {
+        val profileRoot = parseKoJson(
+            """
+            {
+              "data": {
+                "user": {"id": 7, "name": "Ada Santos", "email": "ada@school.edu"},
+                "student": {
+                  "id": 42,
+                  "student_id": "2024-00123",
+                  "first_name": "Ada",
+                  "last_name": "Santos",
+                  "formatted_academic_year": "2nd Year",
+                  "course": {"code": "BSCS", "title": "BS Computer Science"}
+                }
+              }
+            }
+            """.trimIndent(),
+        ) as KoJson.Obj
+
+        val enrollmentsRoot = parseKoJson(
+            """
+            {
+              "data": [
+                {
+                  "id": 101,
+                  "semester": 1,
+                  "school_year": "2026-2027",
+                  "course": {"code": "BSCS", "title": "BS Computer Science"},
+                  "student": {
+                    "full_name": "Ada Santos",
+                    "formatted_academic_year": "2nd Year"
+                  },
+                  "subjects_enrolled": [
+                    {
+                      "class_id": 55,
+                      "enrolled_lecture_units": 2,
+                      "enrolled_laboratory_units": 1,
+                      "subject": {"code": "CS 201", "title": "Data Structures", "units": 3},
+                      "class": {
+                        "id": 55,
+                        "section": "CS-2A",
+                        "faculty": {"full_name": "Dr. Ramon Bautista"},
+                        "schedule": [
+                          {
+                            "day_of_week": "Tuesday",
+                            "start_time": "10:00:00",
+                            "end_time": "11:30:00",
+                            "room": {"name": "Room 304"}
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "tuition": {
+                    "total_lectures": 18000.0,
+                    "total_laboratory": 4500.0,
+                    "total_miscelaneous_fees": 5500.0,
+                    "overall_tuition": 28000.0,
+                    "downpayment": 10000.0,
+                    "total_balance": 12000.0,
+                    "discount": 0.0
+                  },
+                  "additional_fees": {
+                    "items": [
+                      {"fee_name": "Lab Consumables", "amount": 500.0}
+                    ]
+                  }
+                }
+              ]
+            }
+            """.trimIndent(),
+        ) as KoJson.Obj
+
+        val classEnrollmentsRoot = parseKoJson(
+            """
+            {
+              "data": [
+                {
+                  "class_id": 55,
+                  "midterm_grade": "1.75",
+                  "finals_grade": "1.50",
+                  "grade_point": "1.50",
+                  "class": {
+                    "id": 55,
+                    "section": "CS-2A",
+                    "subject_code": "CS 201",
+                    "subject_title": "Data Structures",
+                    "faculty": "Dr. Ramon Bautista"
+                  }
+                }
+              ]
+            }
+            """.trimIndent(),
+        ) as KoJson.Obj
+
+        val snapshot = buildStudentPortalSnapshotFromLegacy(
+            profileRoot = profileRoot,
+            enrollmentsRoot = enrollmentsRoot,
+            classEnrollmentsRoot = classEnrollmentsRoot,
+            scheduleRoot = null,
+            assessmentRoot = null,
+            fallbackAccount = PortalAccount(
+                id = "ada@school.edu",
+                name = null,
+                role = PortalRole.Student,
+                affiliation = "Student",
+            ),
+            syncedAt = "Dec 1, 8:55 PM",
+        )
+        val parsed = assertNotNull(parseCachedStudentPortal(snapshot.toJsonText()))
+        assertEquals("First Semester · A.Y. 2026-2027", parsed.term)
+        assertEquals("BS Computer Science", parsed.program)
+        assertEquals("2nd Year", parsed.yearLevel)
+        assertEquals("CS-2A", parsed.section)
+        assertEquals(1, parsed.courses.size)
+        val course = parsed.courses.first()
+        assertEquals("CS 201", course.code)
+        assertEquals("Data Structures", course.title)
+        assertEquals(3, course.units)
+        assertEquals("Dr. Ramon Bautista", course.instructor)
+        assertEquals(ClassDay.Tue, course.sessions.first().day)
+        assertEquals("10:00 AM", course.sessions.first().start)
+        assertEquals("11:30 AM", course.sessions.first().end)
+        assertEquals("Room 304", course.sessions.first().room)
+        assertEquals("1.75", course.midtermRating)
+        assertEquals("1.50", course.finalRating)
+        assertEquals("1.50", course.finalGrade)
+        assertEquals(28000.0, parsed.tuitionTotal)
+        assertEquals(16000.0, parsed.tuitionPaid)
+        assertEquals("₱12,000.00", parsed.tuitionBalance)
+        assertEquals(4, parsed.fees.size)
+        assertEquals(1, parsed.payments.size)
+    }
 }

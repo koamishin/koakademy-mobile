@@ -136,6 +136,14 @@ actual suspend fun fetchStudentPortalFromServer(
         )
     }
 
+    if (res.code == 404) {
+        return@withContext fetchStudentPortalFromLegacyEndpoints(
+            cleanBase = cleanBase,
+            token = token,
+            fallbackAccount = fallbackAccount,
+        )
+    }
+
     if (res.code !in 200..299 || res.body.isBlank()) {
         return@withContext KoPortalSyncResult.Failure(
             message = res.error ?: extractApiErrorMessage(res.body) ?: "Server returned HTTP ${res.code}",
@@ -176,6 +184,427 @@ actual suspend fun fetchStudentPortalFromServer(
         etag = res.etag,
     )
 }
+
+/**
+ * Fallback composer for KoAkademy servers that do not yet expose the unified
+ * `/api/v1/student/portal` route. Assembles the exact same canonical student portal snapshot from
+ * `/api/v1/profile/me`, `/api/enrollments`, `/api/enrollments/{id}/schedule`,
+ * `/api/enrollments/{id}/assessment`, and `/api/class-enrollments`.
+ */
+private fun fetchStudentPortalFromLegacyEndpoints(
+    cleanBase: String,
+    token: String,
+    fallbackAccount: PortalAccount,
+): KoPortalSyncResult<StudentPortalData> {
+    val profileRes = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/me",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (profileRes.code == 401 || profileRes.code == 403) {
+        return KoPortalSyncResult.Failure(
+            message = extractApiErrorMessage(profileRes.body) ?: "Session expired. Please sign in again.",
+            isUnauthorized = profileRes.code == 401,
+        )
+    }
+
+    var enrollmentsRes = executeApiRequest(
+        endpoint = "$cleanBase/api/enrollments?current_period=1&per_page=10",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (enrollmentsRes.code == 401) {
+        return KoPortalSyncResult.Failure(
+            message = extractApiErrorMessage(enrollmentsRes.body) ?: "Session expired. Please sign in again.",
+            isUnauthorized = true,
+        )
+    }
+    var enrollmentsRoot = parseKoJson(enrollmentsRes.body) as? KoJson.Obj
+    if (enrollmentsRes.code !in 200..299 || enrollmentsRoot?.arr("data").orEmpty().isEmpty()) {
+        val allRes = executeApiRequest(
+            endpoint = "$cleanBase/api/enrollments?per_page=10",
+            method = "GET",
+            bearerToken = token,
+        )
+        if (allRes.code in 200..299 && allRes.body.isNotBlank()) {
+            enrollmentsRes = allRes
+            enrollmentsRoot = parseKoJson(allRes.body) as? KoJson.Obj
+        }
+    }
+
+    val profileRoot = parseKoJson(profileRes.body) as? KoJson.Obj
+    if (profileRes.code !in 200..299 && enrollmentsRes.code !in 200..299) {
+        return KoPortalSyncResult.Failure(
+            message = enrollmentsRes.error
+                ?: profileRes.error
+                ?: extractApiErrorMessage(enrollmentsRes.body)
+                ?: extractApiErrorMessage(profileRes.body)
+                ?: "Could not load student portal data from server.",
+        )
+    }
+
+    val classEnrollmentsRes = executeApiRequest(
+        endpoint = "$cleanBase/api/class-enrollments?per_page=50",
+        method = "GET",
+        bearerToken = token,
+    )
+    val classEnrollmentsRoot = if (classEnrollmentsRes.code in 200..299) {
+        parseKoJson(classEnrollmentsRes.body) as? KoJson.Obj
+    } else {
+        null
+    }
+
+    val primaryEnrollment = enrollmentsRoot
+        ?.arr("data")
+        ?.filterIsInstance<KoJson.Obj>()
+        ?.firstOrNull()
+    val enrollmentId = primaryEnrollment?.int("id", -1) ?: -1
+
+    val hasInlineSchedules = primaryEnrollment
+        ?.arr("subjects_enrolled")
+        ?.filterIsInstance<KoJson.Obj>()
+        ?.any { it.obj("class")?.arr("schedule").orEmpty().isNotEmpty() } == true
+
+    val scheduleRoot = if (enrollmentId > 0 && !hasInlineSchedules) {
+        val schedRes = executeApiRequest(
+            endpoint = "$cleanBase/api/enrollments/$enrollmentId/schedule",
+            method = "GET",
+            bearerToken = token,
+        )
+        if (schedRes.code in 200..299) parseKoJson(schedRes.body) as? KoJson.Obj else null
+    } else {
+        null
+    }
+
+    val assessmentRoot = if (enrollmentId > 0 && primaryEnrollment?.obj("tuition") == null) {
+        val assessRes = executeApiRequest(
+            endpoint = "$cleanBase/api/enrollments/$enrollmentId/assessment",
+            method = "GET",
+            bearerToken = token,
+        )
+        if (assessRes.code in 200..299) parseKoJson(assessRes.body) as? KoJson.Obj else null
+    } else {
+        null
+    }
+
+    val syncedAt = currentTimestampLabel()
+    val snapshot = buildStudentPortalSnapshotFromLegacy(
+        profileRoot = profileRoot,
+        enrollmentsRoot = enrollmentsRoot,
+        classEnrollmentsRoot = classEnrollmentsRoot,
+        scheduleRoot = scheduleRoot,
+        assessmentRoot = assessmentRoot,
+        fallbackAccount = fallbackAccount,
+        syncedAt = syncedAt,
+    )
+    val rawJson = snapshot.toJsonText()
+    val parsed = parseStudentPortalFromObj(snapshot)
+        ?: return KoPortalSyncResult.Failure("Could not decode student portal data.")
+
+    val studentObj = snapshot.obj("data")?.obj("student")
+    val updatedAccount = if (studentObj != null) {
+        val program = studentObj.str("program")?.trim().orEmpty()
+        val yearLevel = studentObj.str("year_level")?.trim().orEmpty()
+        val section = studentObj.str("section")?.trim().orEmpty()
+        val affiliationParts = listOf(program, yearLevel, section).filter { it.isNotEmpty() }
+        fallbackAccount.copy(
+            id = studentObj.str("student_id")?.trim()?.ifEmpty { fallbackAccount.id } ?: fallbackAccount.id,
+            name = studentObj.str("full_name")?.trim()?.ifEmpty { fallbackAccount.name } ?: fallbackAccount.name,
+            role = PortalRole.Student,
+            affiliation = if (affiliationParts.isNotEmpty()) {
+                affiliationParts.joinToString(" · ")
+            } else {
+                fallbackAccount.affiliation
+            },
+        )
+    } else {
+        fallbackAccount
+    }
+
+    return KoPortalSyncResult.Success(
+        data = parsed,
+        account = updatedAccount,
+        rawJson = rawJson,
+        syncedAt = syncedAt,
+        etag = null,
+    )
+}
+
+internal fun buildStudentPortalSnapshotFromLegacy(
+    profileRoot: KoJson.Obj?,
+    enrollmentsRoot: KoJson.Obj?,
+    classEnrollmentsRoot: KoJson.Obj?,
+    scheduleRoot: KoJson.Obj?,
+    assessmentRoot: KoJson.Obj?,
+    fallbackAccount: PortalAccount,
+    syncedAt: String,
+): KoJson.Obj {
+    val profileData = profileRoot?.obj("data") ?: profileRoot
+    val profileUser = profileData?.obj("user")
+    val profileStudent = profileData?.obj("student")
+
+    val enrollment = enrollmentsRoot
+        ?.arr("data")
+        ?.filterIsInstance<KoJson.Obj>()
+        ?.firstOrNull()
+    val enrollmentStudent = enrollment?.obj("student")
+    val enrollmentCourse = enrollment?.obj("course") ?: enrollmentStudent?.obj("course") ?: profileStudent?.obj("course")
+
+    val classEnrollments = classEnrollmentsRoot
+        ?.arr("data")
+        ?.filterIsInstance<KoJson.Obj>()
+        .orEmpty()
+    val gradesByClassId = buildMap<Int, KoJson.Obj> {
+        classEnrollments.forEach { ce ->
+            val cid = ce.int("class_id", -1)
+            if (cid > 0) put(cid, ce)
+        }
+    }
+    val gradesBySubjectCode = buildMap<String, KoJson.Obj> {
+        classEnrollments.forEach { ce ->
+            val code = ce.obj("class")?.str("subject_code")?.trim()?.uppercase()
+            if (!code.isNullOrEmpty()) put(code, ce)
+        }
+    }
+
+    val externalSchedulesByCode = buildMap<String, MutableList<KoJson.Obj>> {
+        scheduleRoot?.arr("schedule")?.filterIsInstance<KoJson.Obj>().orEmpty().forEach { entry ->
+            val code = entry.obj("subject")?.str("code")?.trim()?.uppercase().orEmpty()
+            if (code.isNotEmpty()) {
+                getOrPut(code) { mutableListOf() }.add(entry)
+            }
+        }
+    }
+
+    val subjectsEnrolled = enrollment?.arr("subjects_enrolled")?.filterIsInstance<KoJson.Obj>().orEmpty()
+    var firstSection = ""
+    val coursesJson = if (subjectsEnrolled.isNotEmpty()) {
+        subjectsEnrolled.map { item ->
+            val subj = item.obj("subject")
+            val cls = item.obj("class")
+            val code = subj?.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE"
+            val title = subj?.str("title")?.trim()?.ifEmpty { code } ?: code
+            val classId = item.int("class_id", cls?.int("id", -1) ?: -1)
+            val section = cls?.str("section")?.trim().orEmpty()
+            if (firstSection.isEmpty() && section.isNotEmpty()) firstSection = section
+
+            val lecUnits = item.int("enrolled_lecture_units", subj?.int("lecture", 0) ?: 0)
+            val labUnits = item.int("enrolled_laboratory_units", subj?.int("laboratory", 0) ?: 0)
+            val units = (lecUnits + labUnits).takeIf { it > 0 } ?: subj?.int("units", 3) ?: 3
+
+            val gradeRow = gradesByClassId[classId] ?: gradesBySubjectCode[code.uppercase()]
+            val instructor = cls?.obj("faculty")?.str("full_name")?.trim()?.ifEmpty { null }
+                ?: gradeRow?.obj("class")?.str("faculty")?.trim()?.ifEmpty { null }
+                ?: externalSchedulesByCode[code.uppercase()]?.firstOrNull()?.obj("class")?.str("faculty")?.trim()?.ifEmpty { null }
+                ?: "TBA"
+
+            val inlineSessions = cls?.arr("schedule")?.filterIsInstance<KoJson.Obj>().orEmpty().map { s ->
+                KoJson.Obj(
+                    mapOf(
+                        "day" to KoJson.Str(s.str("day_of_week") ?: "Mon"),
+                        "start" to KoJson.Str(s.str("start_time") ?: "08:00"),
+                        "end" to KoJson.Str(s.str("end_time") ?: "09:00"),
+                        "room" to KoJson.Str(s.obj("room")?.str("name")?.trim()?.ifEmpty { "TBA" } ?: "TBA"),
+                    ),
+                )
+            }
+            val sessions = if (inlineSessions.isNotEmpty()) {
+                inlineSessions
+            } else {
+                externalSchedulesByCode[code.uppercase()].orEmpty().map { s ->
+                    KoJson.Obj(
+                        mapOf(
+                            "day" to KoJson.Str(s.str("day_of_week") ?: "Mon"),
+                            "start" to KoJson.Str(s.str("start_time") ?: "08:00"),
+                            "end" to KoJson.Str(s.str("end_time") ?: "09:00"),
+                            "room" to KoJson.Str(s.str("room")?.trim()?.ifEmpty { "TBA" } ?: "TBA"),
+                        ),
+                    )
+                }
+            }
+
+            val midterm = gradeRow?.let { optNumericString(it, "midterm_grade") }
+            val finals = gradeRow?.let { optNumericString(it, "finals_grade") }
+            val finalGrade = gradeRow?.let {
+                optNumericString(it, "grade_point")
+                    ?: optNumericString(it, "total_average")
+                    ?: it.str("grade_symbol")?.trim()?.takeIf { sym -> sym.isNotEmpty() && !sym.equals("null", ignoreCase = true) }
+            }
+
+            KoJson.Obj(
+                mapOf(
+                    "code" to KoJson.Str(code),
+                    "title" to KoJson.Str(title),
+                    "units" to KoJson.Num(units.toString()),
+                    "instructor" to KoJson.Str(instructor),
+                    "sessions" to KoJson.Arr(sessions),
+                    "midterm_rating" to (midterm?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "final_rating" to (finals?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "final_grade" to (finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "attendance_percent" to KoJson.Num("100"),
+                ),
+            )
+        }
+    } else {
+        classEnrollments.map { ce ->
+            val cls = ce.obj("class")
+            val code = cls?.str("subject_code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE"
+            val title = cls?.str("subject_title")?.trim()?.ifEmpty { code } ?: code
+            val section = cls?.str("section")?.trim().orEmpty()
+            if (firstSection.isEmpty() && section.isNotEmpty()) firstSection = section
+            val instructor = cls?.str("faculty")?.trim()?.ifEmpty { "TBA" } ?: "TBA"
+            val midterm = optNumericString(ce, "midterm_grade")
+            val finals = optNumericString(ce, "finals_grade")
+            val finalGrade = optNumericString(ce, "grade_point")
+                ?: optNumericString(ce, "total_average")
+                ?: ce.str("grade_symbol")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+            KoJson.Obj(
+                mapOf(
+                    "code" to KoJson.Str(code),
+                    "title" to KoJson.Str(title),
+                    "units" to KoJson.Num("3"),
+                    "instructor" to KoJson.Str(instructor),
+                    "sessions" to KoJson.Arr(emptyList()),
+                    "midterm_rating" to (midterm?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "final_rating" to (finals?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "final_grade" to (finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null),
+                    "attendance_percent" to KoJson.Num("100"),
+                ),
+            )
+        }
+    }
+
+    val tuitionObj = enrollment?.obj("tuition") ?: assessmentRoot?.obj("tuition")
+    val overallTuition = tuitionObj?.double("overall_tuition", 0.0)
+        ?.takeIf { it > 0.0 }
+        ?: tuitionObj?.double("total_tuition", 0.0)
+        ?: 0.0
+    val totalBalance = tuitionObj?.double("total_balance", 0.0) ?: 0.0
+    val downpayment = tuitionObj?.double("downpayment", 0.0) ?: 0.0
+    val tuitionPaid = (overallTuition - totalBalance).coerceAtLeast(downpayment).coerceAtLeast(0.0)
+
+    val feesJson = buildList<KoJson.Obj> {
+        val lecFee = tuitionObj?.double("total_lectures", 0.0) ?: 0.0
+        val labFee = tuitionObj?.double("total_laboratory", 0.0) ?: 0.0
+        val miscFee = tuitionObj?.double("total_miscelaneous_fees", 0.0) ?: 0.0
+        val discount = tuitionObj?.double("discount", 0.0) ?: 0.0
+        if (lecFee > 0.0) add(KoJson.Obj(mapOf("label" to KoJson.Str("Tuition / Lecture fees"), "amount" to KoJson.Str(formatPeso(lecFee)))))
+        if (labFee > 0.0) add(KoJson.Obj(mapOf("label" to KoJson.Str("Laboratory fees"), "amount" to KoJson.Str(formatPeso(labFee)))))
+        if (miscFee > 0.0) add(KoJson.Obj(mapOf("label" to KoJson.Str("Miscellaneous fees"), "amount" to KoJson.Str(formatPeso(miscFee)))))
+
+        val additionalItems = enrollment?.obj("additional_fees")?.arr("items")?.filterIsInstance<KoJson.Obj>()
+            ?: assessmentRoot?.arr("additional_fees")?.filterIsInstance<KoJson.Obj>()
+            ?: emptyList()
+        additionalItems.forEach { fee ->
+            val label = fee.str("fee_name")?.trim()?.ifEmpty { "Additional fee" } ?: "Additional fee"
+            val amount = fee.double("amount", 0.0)
+            if (amount > 0.0) {
+                add(KoJson.Obj(mapOf("label" to KoJson.Str(label), "amount" to KoJson.Str(formatPeso(amount)))))
+            }
+        }
+        if (discount > 0.0) {
+            add(KoJson.Obj(mapOf("label" to KoJson.Str("Discount / Scholarship"), "amount" to KoJson.Str("-${formatPeso(discount)}"))))
+        }
+    }
+
+    val transactions = enrollment?.arr("transactions")?.filterIsInstance<KoJson.Obj>().orEmpty()
+    val paymentsJson = if (transactions.isNotEmpty()) {
+        transactions.map { tx ->
+            val ref = tx.str("invoicenumber")?.trim()?.ifEmpty { null }
+                ?: tx.str("transaction_number")?.trim()?.ifEmpty { null }
+                ?: "Payment"
+            val amount = tx.double("total_amount", 0.0)
+            KoJson.Obj(
+                mapOf(
+                    "date" to KoJson.Str(tx.str("transaction_date")?.trim()?.ifEmpty { "Recorded" } ?: "Recorded"),
+                    "method" to KoJson.Str(tx.str("description")?.trim()?.ifEmpty { "Cashier" } ?: "Cashier"),
+                    "reference" to KoJson.Str(ref),
+                    "amount" to KoJson.Str(formatPeso(amount)),
+                ),
+            )
+        }
+    } else if (downpayment > 0.0) {
+        listOf(
+            KoJson.Obj(
+                mapOf(
+                    "date" to KoJson.Str("Enrollment"),
+                    "method" to KoJson.Str("Downpayment"),
+                    "reference" to KoJson.Str("Assessed"),
+                    "amount" to KoJson.Str(formatPeso(downpayment)),
+                ),
+            ),
+        )
+    } else {
+        emptyList()
+    }
+
+    val semesterInt = enrollment?.int("semester", 1) ?: 1
+    val schoolYear = enrollment?.str("school_year")?.trim()?.ifEmpty { null }
+    val termShort = when (semesterInt) {
+        1 -> "First Semester"
+        2 -> "Second Semester"
+        3 -> "Summer Term"
+        else -> "Semester $semesterInt"
+    }
+    val termFull = if (schoolYear != null) "$termShort · A.Y. $schoolYear" else termShort
+
+    val fullName = enrollmentStudent?.str("full_name")?.trim()?.ifEmpty { null }
+        ?: listOf(profileStudent?.str("first_name"), profileStudent?.str("last_name"))
+            .mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .joinToString(" ")
+            .ifEmpty { null }
+        ?: profileUser?.str("name")?.trim()?.ifEmpty { null }
+        ?: fallbackAccount.name
+        ?: "Student"
+
+    val studentId = profileStudent?.str("student_id")?.trim()?.ifEmpty { null }
+        ?: fallbackAccount.id
+    val program = enrollmentCourse?.str("title")?.trim()?.ifEmpty { null }
+        ?: enrollmentCourse?.str("code")?.trim()?.ifEmpty { null }
+        ?: "Enrolled Program"
+    val yearLevel = enrollmentStudent?.str("formatted_academic_year")?.trim()?.ifEmpty { null }
+        ?: profileStudent?.str("formatted_academic_year")?.trim()?.ifEmpty { null }
+        ?: enrollment?.str("academic_year")?.trim()?.ifEmpty { null }
+        ?: "Student"
+
+    return KoJson.Obj(
+        mapOf(
+            "data" to KoJson.Obj(
+                mapOf(
+                    "student" to KoJson.Obj(
+                        mapOf(
+                            "student_id" to KoJson.Str(studentId),
+                            "full_name" to KoJson.Str(fullName),
+                            "program" to KoJson.Str(program),
+                            "year_level" to KoJson.Str(yearLevel),
+                            "section" to KoJson.Str(firstSection.ifEmpty { enrollmentCourse?.str("code")?.trim().orEmpty().ifEmpty { "Enrolled" } }),
+                        ),
+                    ),
+                    "term" to KoJson.Str(termFull),
+                    "term_short" to KoJson.Str(termShort),
+                    "courses" to KoJson.Arr(coursesJson),
+                    "finance" to KoJson.Obj(
+                        mapOf(
+                            "currency" to KoJson.Str("₱"),
+                            "tuition_total" to KoJson.Num(String.format(Locale.US, "%.2f", overallTuition)),
+                            "tuition_paid" to KoJson.Num(String.format(Locale.US, "%.2f", tuitionPaid)),
+                            "tuition_balance" to KoJson.Str(formatPeso(totalBalance)),
+                            "tuition_due" to KoJson.Str(if (totalBalance <= 0.0) "Settled" else "Balance due"),
+                            "fees" to KoJson.Arr(feesJson),
+                            "payments" to KoJson.Arr(paymentsJson),
+                        ),
+                    ),
+                    "announcements" to KoJson.Arr(emptyList()),
+                    "synced_at" to KoJson.Str(syncedAt),
+                ),
+            ),
+        ),
+    )
+}
+
+private fun formatPeso(amount: Double): String =
+    "₱" + String.format(Locale.US, "%,.2f", amount)
 
 actual suspend fun fetchFacultyPortalFromServer(
     serverUrl: String,
