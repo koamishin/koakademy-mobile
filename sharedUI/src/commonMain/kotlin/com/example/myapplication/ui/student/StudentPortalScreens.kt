@@ -325,7 +325,7 @@ fun StudentHomeScreen(
                                 valueText = gpa?.let(::formatRating) ?: "—",
                                 caption = data.academicStanding,
                                 color = bento.mintAccent,
-                                trackColor = bento.mintEdge,
+                                trackColor = colors.onSurface.copy(alpha = 0.12f),
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
@@ -363,7 +363,7 @@ fun StudentHomeScreen(
                                     diameter = 46.dp,
                                     strokeWidth = 5.5.dp,
                                     color = bento.coralAccent,
-                                    trackColor = bento.coralEdge,
+                                    trackColor = colors.onSurface.copy(alpha = 0.12f),
                                     accessibilityLabel = "Tuition $paidPercent percent paid",
                                 ) {
                                     Text(
@@ -398,9 +398,8 @@ fun StudentHomeScreen(
                     }
 
                     KoBentoTile(
-                        tone = BentoTone.Butter,
+                        tone = BentoTone.Lavender,
                         shape = RoundedCornerShape(24.dp),
-                        ledgeDepth = 4.dp,
                         onClick = { showSearch = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -411,20 +410,20 @@ fun StudentHomeScreen(
                             IconBadge(
                                 icon = Icons.Outlined.Search,
                                 size = 34.dp,
-                                containerColor = bento.butterAccent.copy(alpha = 0.20f),
-                                contentColor = bento.butterContent,
+                                containerColor = bento.lavenderAccent.copy(alpha = 0.20f),
+                                contentColor = bento.lavenderAccent,
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Quick find",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = bento.butterContent,
+                                    color = bento.lavenderContent,
                                 )
                                 Text(
                                     text = "Courses & notices",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = bento.butterContent.copy(alpha = 0.78f),
+                                    color = bento.lavenderContent.copy(alpha = 0.78f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

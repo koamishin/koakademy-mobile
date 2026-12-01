@@ -13,7 +13,7 @@ enum class ThemePreference(val label: String) {
  */
 enum class AppTheme(val label: String, val description: String) {
     Material("Material", "Google's baseline Material 3 palette"),
-    KoAkademy("KoAkademy", "Playful cobalt bento studio"),
+    KoAkademy("KoAkademy", "Obsidian aurora & glass"),
     Ocean("Ocean", "Cool blue palette"),
     Forest("Forest", "Calm green palette"),
     Sunset("Sunset", "Warm amber palette"),
@@ -118,7 +118,7 @@ interface AppPreferences {
 class InMemoryAppPreferences(
     override var hasCompletedOnboarding: Boolean = false,
     override var signedInAccount: String? = null,
-    override var themePreference: ThemePreference = ThemePreference.System,
+    override var themePreference: ThemePreference = ThemePreference.Dark,
     override var appTheme: AppTheme = AppTheme.KoAkademy,
     override var notifyGrades: Boolean = true,
     override var notifyAnnouncements: Boolean = true,

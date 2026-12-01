@@ -247,29 +247,63 @@ fun pressScale(interactionSource: InteractionSource, pressedScale: Float = 0.97f
 fun ColorScheme.isDarkSurface(): Boolean = surface.luminance() < 0.5f
 
 /**
- * Adaptive hero wash: vibrant Playful Bento Studio cobalt-to-violet gradient in light mode,
- * rich tonal studio depth in dark mode.
+ * Adaptive hero wash: luminous deep aurora glass gradient in dark mode, high-contrast
+ * architectural midnight ink gradient in light mode.
  */
 fun ColorScheme.heroGradient(): Brush = if (isDarkSurface()) {
     Brush.linearGradient(
-        colors = listOf(primaryContainer, lerp(primaryContainer, tertiaryContainer, 0.32f)),
+        colors = listOf(
+            lerp(surfaceContainerHigh, primary, 0.26f),
+            lerp(surfaceContainer, secondary, 0.24f),
+            lerp(surfaceContainerLow, tertiary, 0.16f),
+        ),
         start = Offset.Zero,
         end = Offset.Infinite,
     )
 } else {
     Brush.linearGradient(
-        colors = listOf(primary, lerp(primary, Color(0xFF6741D9), 0.34f)),
+        colors = listOf(
+            lerp(Color(0xFF0B1120), primary, 0.34f),
+            lerp(Color(0xFF131B2E), secondary, 0.30f),
+        ),
         start = Offset.Zero,
         end = Offset.Infinite,
     )
 }
 
 /** Matching foreground color for text and icons placed on [heroGradient]. */
-fun ColorScheme.onHero(): Color = if (isDarkSurface()) onPrimaryContainer else onPrimary
+fun ColorScheme.onHero(): Color = if (isDarkSurface()) onSurface else Color(0xFFF8FAFC)
 
-/** Subtle hairline border for dark-mode hero cards to define elevation cleanly. */
-fun ColorScheme.heroBorder(): BorderStroke? =
-    if (isDarkSurface()) BorderStroke(1.dp, primary.copy(alpha = 0.24f)) else null
+/** Subtle luminous glass rim border for hero cards. */
+fun ColorScheme.heroBorder(): BorderStroke = if (isDarkSurface()) {
+    BorderStroke(1.dp, glassRimBrush(primary.copy(alpha = 0.45f)))
+} else {
+    BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+}
+
+/** Vertical specular glass rim brush: bright top catchlight tapering to a delicate bottom edge. */
+fun ColorScheme.glassRimBrush(tint: Color? = null): Brush = if (isDarkSurface()) {
+    Brush.verticalGradient(
+        colors = listOf(
+            tint ?: Color.White.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.08f),
+            Color.White.copy(alpha = 0.03f),
+        ),
+    )
+} else {
+    Brush.verticalGradient(
+        colors = listOf(
+            tint ?: outlineVariant.copy(alpha = 0.85f),
+            outlineVariant.copy(alpha = 0.45f),
+        ),
+    )
+}
+
+/** Subtle frosted glass surface border. */
+fun ColorScheme.glassBorder(tint: Color? = null): BorderStroke = BorderStroke(
+    width = 1.dp,
+    brush = glassRimBrush(tint),
+)
 
 /** Clean background wash matching the top app bar for seamless scrolling. */
 fun ColorScheme.pageGradient(): Brush = SolidColor(background)
@@ -306,7 +340,56 @@ fun HeroOrbits(
 }
 
 /**
- * Subtle studio dot-matrix texture drawn behind playful bento illustrations and hero tiles.
+ * Atmospheric multi-radial aurora nebula mesh drawn behind Obsidian Glass canvases.
+ */
+@Composable
+fun AuroraMeshBackdrop(
+    modifier: Modifier = Modifier,
+    primaryGlow: Color = MaterialTheme.colorScheme.primary,
+    secondaryGlow: Color = MaterialTheme.colorScheme.secondary,
+    tertiaryGlow: Color = MaterialTheme.colorScheme.tertiary,
+    intensity: Float = if (MaterialTheme.colorScheme.isDarkSurface()) 1f else 0.35f,
+    shiftFraction: Float = 0f,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val r1 = w * 0.88f
+        val r2 = w * 0.78f
+        val r3 = w * 0.65f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(primaryGlow.copy(alpha = 0.28f * intensity), Color.Transparent),
+                center = Offset(w * (0.18f + shiftFraction * 0.08f), h * 0.12f),
+                radius = r1,
+            ),
+            radius = r1,
+            center = Offset(w * (0.18f + shiftFraction * 0.08f), h * 0.12f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(secondaryGlow.copy(alpha = 0.24f * intensity), Color.Transparent),
+                center = Offset(w * (0.88f - shiftFraction * 0.08f), h * 0.24f),
+                radius = r2,
+            ),
+            radius = r2,
+            center = Offset(w * (0.88f - shiftFraction * 0.08f), h * 0.24f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(tertiaryGlow.copy(alpha = 0.16f * intensity), Color.Transparent),
+                center = Offset(w * 0.52f, h * 0.42f),
+                radius = r3,
+            ),
+            radius = r3,
+            center = Offset(w * 0.52f, h * 0.42f),
+        )
+    }
+}
+
+/**
+ * Subtle studio dot-matrix texture kept available for callers that opt into it.
  */
 @Composable
 fun BentoDotBackdrop(
