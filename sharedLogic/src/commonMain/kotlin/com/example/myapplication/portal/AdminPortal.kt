@@ -194,6 +194,41 @@ data class AdminUpcomingEvent(
     val maxAttendees: Int = 0,
 )
 
+/** Active administrative or financial hold attached to a student dossier. */
+data class AdminStudentHoldBadge(
+    val id: String,
+    val title: String,
+    val office: String,
+    val severity: String = "blocking",
+)
+
+/** Searchable student dossier summary for on-the-go registrar & bursar lookup. */
+data class AdminStudentDossier(
+    val id: String,
+    val studentId: String,
+    val fullName: String,
+    val email: String,
+    val program: String,
+    val status: String,
+    val overallTuition: Double = 0.0,
+    val balance: Double = 0.0,
+    val isCleared: Boolean = true,
+    val activeHolds: List<AdminStudentHoldBadge> = emptyList(),
+)
+
+/** Searchable active class offering with live enrollment capacity. */
+data class AdminClassSnapshot(
+    val id: String,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val facultyName: String,
+    val roomName: String,
+    val scheduleSummary: String,
+    val enrolledCount: Int = 0,
+    val capacity: Int = 40,
+)
+
 enum class AdminTicketStatus(val label: String, val apiValue: String) {
     Open("Open", "open"),
     InProgress("In Progress", "in_progress"),

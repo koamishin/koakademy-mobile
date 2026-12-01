@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Share
@@ -126,6 +127,7 @@ import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.replyAdminTicket
 import com.example.myapplication.ui.retryAdminFailedJobs
 import com.example.myapplication.ui.sendAdminBroadcast
+import com.example.myapplication.ui.submitAdminIncidentReport
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
@@ -1470,6 +1472,7 @@ fun AdminOpsScreen(
     var scanIdInput by remember { mutableStateOf("") }
     var scanEmailInput by remember { mutableStateOf("") }
     var showIncidentSheet by remember { mutableStateOf(false) }
+    var showDirectorySheet by remember { mutableStateOf(false) }
     var incidentLoc by remember { mutableStateOf("") }
     var incidentNotes by remember { mutableStateOf("") }
     var incidentPhoto by remember { mutableStateOf<String?>(null) }
@@ -1669,6 +1672,13 @@ fun AdminOpsScreen(
         ) {
             Column {
                 SimpleToolRow(
+                    icon = Icons.Outlined.School,
+                    title = "Students & Classes Directory",
+                    subtitle = "Search dossiers, place holds & check class capacity",
+                    onClick = { showDirectorySheet = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SimpleToolRow(
                     icon = Icons.Outlined.PhotoCamera,
                     title = "Snap & Report Issue",
                     subtitle = if (portalState.adminIncidents.isEmpty()) "Camera photo + voice note" else "${portalState.adminIncidents.size} logged today",
@@ -1856,13 +1866,32 @@ fun AdminOpsScreen(
                         onClick = {
                             if (incidentNotes.isBlank()) return@KoButton
                             val loc = incidentLoc.trim().ifEmpty { "Campus" }
-                            portalState.addAdminIncident(FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", incidentNotes.trim(), incidentPhoto, "Just now"))
+                            val notesClean = incidentNotes.trim()
+                            val photoCopy = incidentPhoto
+                            val localFallback = FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", notesClean, photoCopy, "Just now")
                             platformActions.performHapticFeedback(HapticPattern.Success)
-                            statusNote = "Logged report at $loc"
                             incidentLoc = ""
                             incidentNotes = ""
                             incidentPhoto = null
                             showIncidentSheet = false
+
+                            val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+                            if (isLive) {
+                                scope.launch {
+                                    submitAdminIncidentReport(institution.serverUrl, authToken.orEmpty(), loc, notesClean, "Field Inspection")
+                                        .onSuccess { saved ->
+                                            portalState.addAdminIncident(saved.copy(photoPath = photoCopy))
+                                            statusNote = "Synced report ${saved.id} to Help Desk."
+                                        }
+                                        .onFailure { err ->
+                                            portalState.addAdminIncident(localFallback)
+                                            statusNote = "Saved locally (server: ${err.message})"
+                                        }
+                                }
+                            } else {
+                                portalState.addAdminIncident(localFallback)
+                                statusNote = "Logged report at $loc"
+                            }
                         },
                         variant = KoButtonVariant.Primary,
                         size = KoButtonSize.Medium,
@@ -1893,6 +1922,30 @@ fun AdminOpsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showDirectorySheet) {
+        KoBottomSheet(onDismissRequest = { showDirectorySheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Students & Classes",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminStudentsAndClassesSection(
+                    offlineRoster = data.offlineRoster,
+                    institution = institution,
+                    authToken = authToken,
+                )
             }
         }
     }

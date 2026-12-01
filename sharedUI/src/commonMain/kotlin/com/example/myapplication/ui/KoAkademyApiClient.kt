@@ -1,9 +1,13 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminClassSnapshot
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminStudentDossier
+import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.FacultyPortalData
+import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.StudentPortalData
@@ -200,6 +204,40 @@ expect suspend fun updateAdminAcademicTerm(
     token: String,
     semester: Int,
 ): Result<String>
+
+/** Searches student dossiers via `GET /api/v1/admin/students`. */
+expect suspend fun searchAdminStudents(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<AdminStudentDossier>>
+
+/** Places an administrative or financial hold via `POST /api/v1/admin/students/{studentId}/holds`. */
+expect suspend fun placeAdminStudentHold(
+    serverUrl: String,
+    token: String,
+    studentDbId: String,
+    office: String,
+    title: String,
+    reason: String,
+    severity: String = "blocking",
+): Result<AdminStudentHoldBadge>
+
+/** Searches active classes & enrollment capacities via `GET /api/v1/admin/classes`. */
+expect suspend fun searchAdminClasses(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<AdminClassSnapshot>>
+
+/** Persists a field inspection incident report via `POST /api/v1/admin/incidents`. */
+expect suspend fun submitAdminIncidentReport(
+    serverUrl: String,
+    token: String,
+    location: String,
+    notes: String,
+    category: String = "Field Inspection",
+): Result<FieldIncidentReport>
 
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)

@@ -7,6 +7,7 @@ import com.example.myapplication.portal.AdminAuditLogItem
 import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminCampusRoom
 import com.example.myapplication.portal.AdminChartPoint
+import com.example.myapplication.portal.AdminClassSnapshot
 import com.example.myapplication.portal.AdminDeskHighlight
 import com.example.myapplication.portal.AdminDeskSummary
 import com.example.myapplication.portal.AdminFeatureToggle
@@ -16,6 +17,8 @@ import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
+import com.example.myapplication.portal.AdminStudentDossier
+import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.AdminTermContext
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
@@ -29,6 +32,7 @@ import com.example.myapplication.portal.Course
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.FeeItem
+import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
@@ -1383,6 +1387,154 @@ actual suspend fun updateAdminAcademicTerm(
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Updated academic term."
     Result.success(msg)
+}
+
+actual suspend fun searchAdminStudents(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<AdminStudentDossier>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/students?q=$encodedQ",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val students = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, s ->
+        val holds = s.arr("active_holds").filterIsInstance<KoJson.Obj>().mapIndexed { hIdx, h ->
+            AdminStudentHoldBadge(
+                id = h.str("id")?.trim()?.ifEmpty { "HOLD-${hIdx + 1}" } ?: "HOLD-${hIdx + 1}",
+                title = h.str("title")?.trim()?.ifEmpty { "Student Hold" } ?: "Student Hold",
+                office = h.str("office")?.trim()?.ifEmpty { "Registrar" } ?: "Registrar",
+                severity = h.str("severity")?.trim()?.ifEmpty { "blocking" } ?: "blocking",
+            )
+        }
+        AdminStudentDossier(
+            id = s.str("id")?.trim()?.ifEmpty { "${idx + 1}" } ?: "${idx + 1}",
+            studentId = s.str("student_id")?.trim()?.ifEmpty { "—" } ?: "—",
+            fullName = s.str("full_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
+            email = s.str("email")?.trim().orEmpty(),
+            program = s.str("program")?.trim()?.ifEmpty { "Student" } ?: "Student",
+            status = s.str("status")?.trim()?.ifEmpty { "Active" } ?: "Active",
+            overallTuition = s.double("overall_tuition", 0.0),
+            balance = s.double("balance", 0.0),
+            isCleared = s.bool("is_cleared", true),
+            activeHolds = holds,
+        )
+    }.orEmpty()
+    Result.success(students)
+}
+
+actual suspend fun placeAdminStudentHold(
+    serverUrl: String,
+    token: String,
+    studentDbId: String,
+    office: String,
+    title: String,
+    reason: String,
+    severity: String,
+): Result<AdminStudentHoldBadge> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(
+        mapOf(
+            "office" to KoJson.Str(office.trim().lowercase()),
+            "title" to KoJson.Str(title.trim()),
+            "reason" to KoJson.Str(reason.trim().ifEmpty { "Placed via mobile admin" }),
+            "severity" to KoJson.Str(severity),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/students/$studentDbId/holds",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    Result.success(
+        AdminStudentHoldBadge(
+            id = data?.str("id")?.trim()?.ifEmpty { "HOLD-LIVE" } ?: "HOLD-LIVE",
+            title = data?.str("title")?.trim()?.ifEmpty { title.trim() } ?: title.trim(),
+            office = data?.str("office")?.trim()?.ifEmpty { office } ?: office,
+            severity = data?.str("severity")?.trim()?.ifEmpty { severity } ?: severity,
+        ),
+    )
+}
+
+actual suspend fun searchAdminClasses(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<AdminClassSnapshot>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/classes?q=$encodedQ",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val classes = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, c ->
+        AdminClassSnapshot(
+            id = c.str("id")?.trim()?.ifEmpty { "${idx + 1}" } ?: "${idx + 1}",
+            subjectCode = c.str("subject_code")?.trim()?.ifEmpty { "CLASS" } ?: "CLASS",
+            subjectTitle = c.str("subject_title")?.trim()?.ifEmpty { "Class" } ?: "Class",
+            section = c.str("section")?.trim()?.ifEmpty { "Section A" } ?: "Section A",
+            facultyName = c.str("faculty_name")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            roomName = c.str("room_name")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            scheduleSummary = c.str("schedule_summary")?.trim()?.ifEmpty { "Schedule TBA" } ?: "Schedule TBA",
+            enrolledCount = c.int("enrolled_count", 0),
+            capacity = c.int("capacity", 40),
+        )
+    }.orEmpty()
+    Result.success(classes)
+}
+
+actual suspend fun submitAdminIncidentReport(
+    serverUrl: String,
+    token: String,
+    location: String,
+    notes: String,
+    category: String,
+): Result<FieldIncidentReport> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(
+        mapOf(
+            "location" to KoJson.Str(location.trim()),
+            "notes" to KoJson.Str(notes.trim()),
+            "category" to KoJson.Str(category.trim()),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/incidents",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    Result.success(
+        FieldIncidentReport(
+            id = data?.str("id")?.trim()?.ifEmpty { "INC-LIVE" } ?: "INC-LIVE",
+            location = data?.str("location")?.trim()?.ifEmpty { location.trim() } ?: location.trim(),
+            category = category,
+            notes = data?.str("notes")?.trim()?.ifEmpty { notes.trim() } ?: notes.trim(),
+            photoPath = null,
+            timestamp = data?.str("timestamp")?.trim()?.ifEmpty { "Just now" } ?: "Just now",
+        ),
+    )
 }
 
 actual suspend fun logoutFromKoAkademy(serverUrl: String, token: String) {
