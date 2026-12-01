@@ -35,12 +35,9 @@ import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-<<<<<<< HEAD
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
-=======
-import java.net.URLEncoder
->>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

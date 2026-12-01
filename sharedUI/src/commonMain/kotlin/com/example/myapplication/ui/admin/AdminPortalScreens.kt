@@ -531,25 +531,7 @@ fun AdminOverviewScreen(
                     onClick = {
                         val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
                         val body = broadcastBody.trim()
-<<<<<<< HEAD
                         if (body.isEmpty()) return@KoButton
-                        portalState.addAdminBroadcast(
-                            AdminBroadcastItem(
-                                id = "BC-${910 + portalState.adminBroadcasts.size}",
-                                title = title,
-                                message = body,
-                                audience = broadcastAudience,
-                                urgent = broadcastUrgent,
-                                sentAt = "Just now",
-                            ),
-                        )
-                        platformActions.sendSampleReminder(
-                            title = "${if (broadcastUrgent) "[URGENT] " else ""}$title",
-                            body = "$broadcastAudience: $body",
-                            channelId = "ko_announcements",
-                            onStatus = { statusBanner = it },
-=======
-                        if (body.isEmpty()) return@Button
                         val audience = broadcastAudience
                         val urgent = broadcastUrgent
                         val localFallback = AdminBroadcastItem(
@@ -559,7 +541,6 @@ fun AdminOverviewScreen(
                             audience = audience,
                             urgent = urgent,
                             sentAt = "Just now",
->>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
                         )
                         platformActions.performHapticFeedback(HapticPattern.Success)
                         broadcastTitle = ""
@@ -1176,9 +1157,8 @@ fun AdminApprovalsScreen(
     }
 
     if (showAllTicketsSheet) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { showAllTicketsSheet = false },
-            containerColor = colors.background,
         ) {
             Column(
                 modifier = Modifier
