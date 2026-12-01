@@ -1,8 +1,13 @@
 package com.example.myapplication.ui.profile
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,21 +26,34 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContactEmergency
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +82,10 @@ import com.example.myapplication.ui.ActiveDeviceToken
 import com.example.myapplication.ui.FacultyProfileDetails
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.PlatformActions
+import com.example.myapplication.ui.StudentPersonalUpdatePayload
+import com.example.myapplication.ui.StudentProfileDetails
+import com.example.myapplication.ui.UserProfileSnapshot
+import com.example.myapplication.ui.UserProfileUpdatePayload
 import com.example.myapplication.ui.UserTermPreferences
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
@@ -80,15 +103,789 @@ import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.revokeDeviceToken
 import com.example.myapplication.ui.updateFacultyProfile
+import com.example.myapplication.ui.updateStudentProfile
+import com.example.myapplication.ui.updateUserProfile
 import com.example.myapplication.ui.updateUserTermPreferences
 import kotlinx.coroutines.launch
 
 internal enum class ProfileDialog { Password, Support, Privacy, About }
 
+internal enum class StudentPersonalEditSection(val label: String) {
+    Details("Details"),
+    Emergency("Emergency"),
+    Education("Education"),
+}
+
+/**
+ * Computes Material 3 Expressive segmented list item shape (Android 16 expressive card rhythm):
+ * large 24.dp outer corners and subtle 6.dp inner joints separated by surface breathing gaps.
+ */
+internal fun expressiveSegmentedShape(index: Int, count: Int): Shape = when {
+    count <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    else -> RoundedCornerShape(6.dp)
+}
+
+/**
+ * Pure Material 3 Expressive Universal Account & Contact editor for all KoAkademy users
+ * (Students, Faculty, and Administrators).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun EditAccountProfileSheet(
+    profile: UserProfileSnapshot,
+    isLive: Boolean,
+    serverUrl: String,
+    bearerToken: String?,
+    onSaved: (updated: UserProfileSnapshot, message: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    var name by remember(profile.name) { mutableStateOf(profile.name) }
+    var email by remember(profile.email) { mutableStateOf(profile.email) }
+    var phone by remember(profile.phone, profile.student?.phone, profile.faculty?.phoneNumber) {
+        mutableStateOf(profile.phone ?: profile.student?.phone ?: profile.faculty?.phoneNumber.orEmpty())
+    }
+    var bio by remember(profile.bio) { mutableStateOf(profile.bio.orEmpty()) }
+    var address by remember(profile.address, profile.student?.address, profile.faculty?.addressLine1) {
+        mutableStateOf(profile.address ?: profile.student?.address ?: profile.faculty?.addressLine1.orEmpty())
+    }
+    var city by remember(profile.city) { mutableStateOf(profile.city.orEmpty()) }
+    var state by remember(profile.state) { mutableStateOf(profile.state.orEmpty()) }
+    var country by remember(profile.country) { mutableStateOf(profile.country.orEmpty()) }
+    var postalCode by remember(profile.postalCode) { mutableStateOf(profile.postalCode.orEmpty()) }
+    var website by remember(profile.website) { mutableStateOf(profile.website.orEmpty()) }
+
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    KoBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(50.dp),
+                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Edit account & contact",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Keep your display name, contact details, and bio up to date.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SheetSubheading("IDENTITY")
+            KoTextField(
+                value = name,
+                onValueChange = { name = it; error = null },
+                label = "Full name",
+                placeholder = "Ada Santos",
+                leadingIcon = Icons.Outlined.Person,
+                singleLine = true,
+                cornerRadius = 18.dp,
+            )
+            KoTextField(
+                value = email,
+                onValueChange = { email = it; error = null },
+                label = "Email address",
+                placeholder = "name@school.edu.ph",
+                leadingIcon = Icons.Outlined.MailOutline,
+                singleLine = true,
+                cornerRadius = 18.dp,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            KoTextField(
+                value = bio,
+                onValueChange = { bio = it; error = null },
+                label = "Short bio",
+                placeholder = "A sentence about your focus, program, or office…",
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                cornerRadius = 18.dp,
+            )
+
+            SheetSubheading("CONTACT & LOCATION")
+            KoTextField(
+                value = phone,
+                onValueChange = { phone = it; error = null },
+                label = "Phone number",
+                placeholder = "+63 917 482 1034",
+                leadingIcon = Icons.Outlined.Phone,
+                singleLine = true,
+                cornerRadius = 18.dp,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+            KoTextField(
+                value = address,
+                onValueChange = { address = it; error = null },
+                label = "Street address",
+                placeholder = "42 Katipunan Ave",
+                leadingIcon = Icons.Outlined.LocationOn,
+                singleLine = true,
+                cornerRadius = 18.dp,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                KoTextField(
+                    value = city,
+                    onValueChange = { city = it; error = null },
+                    label = "City",
+                    placeholder = "Quezon City",
+                    singleLine = true,
+                    cornerRadius = 18.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                KoTextField(
+                    value = state,
+                    onValueChange = { state = it; error = null },
+                    label = "State / Province",
+                    placeholder = "Metro Manila",
+                    singleLine = true,
+                    cornerRadius = 18.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                KoTextField(
+                    value = country,
+                    onValueChange = { country = it; error = null },
+                    label = "Country",
+                    placeholder = "Philippines",
+                    singleLine = true,
+                    cornerRadius = 18.dp,
+                    modifier = Modifier.weight(1.3f),
+                )
+                KoTextField(
+                    value = postalCode,
+                    onValueChange = { postalCode = it; error = null },
+                    label = "Postal code",
+                    placeholder = "1108",
+                    singleLine = true,
+                    cornerRadius = 18.dp,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.9f),
+                )
+            }
+            KoTextField(
+                value = website,
+                onValueChange = { website = it; error = null },
+                label = "Website or portfolio (optional)",
+                placeholder = "https://portal.koakademy.edu.ph",
+                leadingIcon = Icons.Outlined.Language,
+                singleLine = true,
+                cornerRadius = 18.dp,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+
+            if (!error.isNullOrBlank()) {
+                SheetFeedbackBanner(text = error!!, isError = true)
+            }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = {
+                        val trimmedName = name.trim()
+                        val trimmedEmail = email.trim()
+                        if (trimmedName.isEmpty()) {
+                            error = "Please enter your full name."
+                            return@Button
+                        }
+                        if (trimmedEmail.isEmpty() || !trimmedEmail.contains("@")) {
+                            error = "Please enter a valid email address."
+                            return@Button
+                        }
+                        val payload = UserProfileUpdatePayload(
+                            name = trimmedName,
+                            email = trimmedEmail,
+                            phone = phone,
+                            address = address,
+                            city = city,
+                            state = state,
+                            country = country,
+                            postalCode = postalCode,
+                            bio = bio,
+                            website = website,
+                        )
+                        val locallyUpdated = profile.withAccountUpdate(payload)
+                        if (!isLive || bearerToken.isNullOrBlank()) {
+                            onSaved(locallyUpdated, "Account & contact details updated.")
+                            onDismiss()
+                        } else {
+                            saving = true
+                            error = null
+                            scope.launch {
+                                when (val res = updateUserProfile(serverUrl, bearerToken, payload)) {
+                                    is KoApiResult.Success -> {
+                                        onSaved(
+                                            res.value ?: locallyUpdated,
+                                            "Saved to your KoAkademy account.",
+                                        )
+                                        onDismiss()
+                                    }
+                                    is KoApiResult.Failure -> {
+                                        if (res.unsupported) {
+                                            onSaved(
+                                                locallyUpdated,
+                                                "Updated on this device · Server profile sync activates when your campus enables PUT /api/v1/profile/me.",
+                                            )
+                                            onDismiss()
+                                        } else {
+                                            error = res.message
+                                        }
+                                    }
+                                }
+                                saving = false
+                            }
+                        }
+                    },
+                    enabled = !saving,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    modifier = Modifier.weight(1.35f),
+                ) {
+                    if (saving) {
+                        LoadingIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = colors.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…", style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save changes", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pure Material 3 Expressive Student Personal, Emergency & Family, and Education editor with an
+ * expressive connected 3-section switcher so forms stay focused and uncluttered.
+ */
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class,
+)
+@Composable
+internal fun EditStudentPersonalSheet(
+    profile: UserProfileSnapshot,
+    student: StudentProfileDetails,
+    initialSection: StudentPersonalEditSection = StudentPersonalEditSection.Details,
+    isLive: Boolean,
+    serverUrl: String,
+    bearerToken: String?,
+    onSaved: (updated: UserProfileSnapshot, message: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
+
+    var birthDate by remember(student.birthDate) { mutableStateOf(student.birthDate.orEmpty()) }
+    var gender by remember(student.gender) { mutableStateOf(student.gender.orEmpty()) }
+    var civilStatus by remember(student.civilStatus) { mutableStateOf(student.civilStatus.orEmpty()) }
+    var nationality by remember(student.nationality) { mutableStateOf(student.nationality.orEmpty()) }
+    var religion by remember(student.religion) { mutableStateOf(student.religion.orEmpty()) }
+
+    var emergencyName by remember(student.emergencyContactName) { mutableStateOf(student.emergencyContactName.orEmpty()) }
+    var emergencyRel by remember(student.emergencyContactRelationship) { mutableStateOf(student.emergencyContactRelationship.orEmpty()) }
+    var emergencyPhone by remember(student.emergencyContactPhone) { mutableStateOf(student.emergencyContactPhone.orEmpty()) }
+    var fatherName by remember(student.fatherName) { mutableStateOf(student.fatherName.orEmpty()) }
+    var motherName by remember(student.motherName) { mutableStateOf(student.motherName.orEmpty()) }
+    var personalContact by remember(student.personalContact) { mutableStateOf(student.personalContact.orEmpty()) }
+    var facebook by remember(student.facebook) { mutableStateOf(student.facebook.orEmpty()) }
+
+    var shsSchool by remember(student.seniorHighSchool) { mutableStateOf(student.seniorHighSchool.orEmpty()) }
+    var shsYear by remember(student.seniorHighYear) { mutableStateOf(student.seniorHighYear.orEmpty()) }
+    var hsSchool by remember(student.highSchool) { mutableStateOf(student.highSchool.orEmpty()) }
+    var hsYear by remember(student.highSchoolYear) { mutableStateOf(student.highSchoolYear.orEmpty()) }
+    var elemSchool by remember(student.elementarySchool) { mutableStateOf(student.elementarySchool.orEmpty()) }
+    var elemYear by remember(student.elementaryYear) { mutableStateOf(student.elementaryYear.orEmpty()) }
+
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    KoBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(50.dp),
+                    shape = MaterialShapes.Clover4Leaf.toShape(),
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val headerIcon = when (section) {
+                            StudentPersonalEditSection.Details -> Icons.Outlined.Person
+                            StudentPersonalEditSection.Emergency -> Icons.Outlined.ContactEmergency
+                            StudentPersonalEditSection.Education -> Icons.Outlined.School
+                        }
+                        Icon(headerIcon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Personal information",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Update personal details, emergency contacts, and school history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            KoSegmentedTrack(
+                items = StudentPersonalEditSection.entries,
+                selected = section,
+                onSelect = { section = it },
+                label = { it.label },
+            )
+
+            AnimatedContent(targetState = section, label = "studentPersonalEditSection") { current ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (current) {
+                        StudentPersonalEditSection.Details -> {
+                            KoTextField(
+                                value = birthDate,
+                                onValueChange = { birthDate = it; error = null },
+                                label = "Birth date",
+                                placeholder = "YYYY-MM-DD (e.g. 2005-08-14)",
+                                leadingIcon = Icons.Outlined.CalendarMonth,
+                                singleLine = true,
+                                cornerRadius = 18.dp,
+                            )
+
+                            SheetSubheading("GENDER")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf("Female", "Male", "Non-binary", "Prefer not to say").forEach { option ->
+                                    val selected = gender.equals(option, ignoreCase = true)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { gender = option },
+                                        label = { Text(option) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = colors.primaryContainer,
+                                            selectedLabelColor = colors.onPrimaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            SheetSubheading("CIVIL STATUS")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf("Single", "Married", "Widowed", "Separated").forEach { option ->
+                                    val selected = civilStatus.equals(option, ignoreCase = true)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { civilStatus = option },
+                                        label = { Text(option) },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = colors.secondaryContainer,
+                                            selectedLabelColor = colors.onSecondaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = nationality,
+                                    onValueChange = { nationality = it; error = null },
+                                    label = "Nationality",
+                                    placeholder = "Filipino",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                KoTextField(
+                                    value = religion,
+                                    onValueChange = { religion = it; error = null },
+                                    label = "Religion",
+                                    placeholder = "Optional",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        StudentPersonalEditSection.Emergency -> {
+                            SheetSubheading("EMERGENCY CONTACT")
+                            KoTextField(
+                                value = emergencyName,
+                                onValueChange = { emergencyName = it; error = null },
+                                label = "Contact name",
+                                placeholder = "Elena Santos",
+                                leadingIcon = Icons.Outlined.ContactEmergency,
+                                singleLine = true,
+                                cornerRadius = 18.dp,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf("Mother", "Father", "Guardian", "Sibling", "Spouse").forEach { rel ->
+                                    val selected = emergencyRel.equals(rel, ignoreCase = true)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { emergencyRel = rel },
+                                        label = { Text(rel) },
+                                        shape = CircleShape,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = emergencyRel,
+                                    onValueChange = { emergencyRel = it; error = null },
+                                    label = "Relationship",
+                                    placeholder = "Mother",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(0.95f),
+                                )
+                                KoTextField(
+                                    value = emergencyPhone,
+                                    onValueChange = { emergencyPhone = it; error = null },
+                                    label = "Emergency phone",
+                                    placeholder = "+63 917 555 0198",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = Modifier.weight(1.25f),
+                                )
+                            }
+
+                            SheetSubheading("FAMILY & PERSONAL CONTACTS")
+                            KoTextField(
+                                value = fatherName,
+                                onValueChange = { fatherName = it; error = null },
+                                label = "Father's full name",
+                                placeholder = "Roberto Santos",
+                                singleLine = true,
+                                cornerRadius = 18.dp,
+                            )
+                            KoTextField(
+                                value = motherName,
+                                onValueChange = { motherName = it; error = null },
+                                label = "Mother's full name",
+                                placeholder = "Elena Santos",
+                                singleLine = true,
+                                cornerRadius = 18.dp,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = personalContact,
+                                    onValueChange = { personalContact = it; error = null },
+                                    label = "Alternate phone",
+                                    placeholder = "Optional",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                KoTextField(
+                                    value = facebook,
+                                    onValueChange = { facebook = it; error = null },
+                                    label = "Messenger / FB",
+                                    placeholder = "Optional",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        StudentPersonalEditSection.Education -> {
+                            SheetSubheading("SENIOR HIGH SCHOOL")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = shsSchool,
+                                    onValueChange = { shsSchool = it; error = null },
+                                    label = "School & strand",
+                                    placeholder = "QC Science High — STEM",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1.6f),
+                                )
+                                KoTextField(
+                                    value = shsYear,
+                                    onValueChange = { shsYear = it; error = null },
+                                    label = "Year",
+                                    placeholder = "2024",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.75f),
+                                )
+                            }
+
+                            SheetSubheading("JUNIOR HIGH SCHOOL")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = hsSchool,
+                                    onValueChange = { hsSchool = it; error = null },
+                                    label = "High school",
+                                    placeholder = "QC Science High School",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1.6f),
+                                )
+                                KoTextField(
+                                    value = hsYear,
+                                    onValueChange = { hsYear = it; error = null },
+                                    label = "Year",
+                                    placeholder = "2022",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.75f),
+                                )
+                            }
+
+                            SheetSubheading("ELEMENTARY SCHOOL")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                KoTextField(
+                                    value = elemSchool,
+                                    onValueChange = { elemSchool = it; error = null },
+                                    label = "Elementary school",
+                                    placeholder = "Ateneo Grade School",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    modifier = Modifier.weight(1.6f),
+                                )
+                                KoTextField(
+                                    value = elemYear,
+                                    onValueChange = { elemYear = it; error = null },
+                                    label = "Year",
+                                    placeholder = "2018",
+                                    singleLine = true,
+                                    cornerRadius = 18.dp,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.75f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!error.isNullOrBlank()) {
+                SheetFeedbackBanner(text = error!!, isError = true)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = {
+                        val payload = StudentPersonalUpdatePayload(
+                            birthDate = birthDate,
+                            gender = gender,
+                            civilStatus = civilStatus,
+                            nationality = nationality,
+                            religion = religion,
+                            emergencyContactName = emergencyName,
+                            emergencyContactPhone = emergencyPhone,
+                            emergencyContactRelationship = emergencyRel,
+                            personalContact = personalContact,
+                            facebook = facebook,
+                            fatherName = fatherName,
+                            motherName = motherName,
+                            seniorHighSchool = shsSchool,
+                            seniorHighYear = shsYear,
+                            highSchool = hsSchool,
+                            highSchoolYear = hsYear,
+                            elementarySchool = elemSchool,
+                            elementaryYear = elemYear,
+                        )
+                        val locallyUpdated = profile.withStudentPersonalUpdate(payload)
+                        if (!isLive || bearerToken.isNullOrBlank()) {
+                            onSaved(locallyUpdated, "Personal information updated.")
+                            onDismiss()
+                        } else {
+                            saving = true
+                            error = null
+                            scope.launch {
+                                when (val res = updateStudentProfile(serverUrl, bearerToken, payload)) {
+                                    is KoApiResult.Success -> {
+                                        onSaved(
+                                            res.value ?: locallyUpdated,
+                                            "Personal details saved to KoAkademy.",
+                                        )
+                                        onDismiss()
+                                    }
+                                    is KoApiResult.Failure -> {
+                                        if (res.unsupported) {
+                                            onSaved(
+                                                locallyUpdated,
+                                                "Updated on this device · Server sync activates when your campus enables student profile updates via API.",
+                                            )
+                                            onDismiss()
+                                        } else {
+                                            error = res.message
+                                        }
+                                    }
+                                }
+                                saving = false
+                            }
+                        }
+                    },
+                    enabled = !saving,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    modifier = Modifier.weight(1.35f),
+                ) {
+                    if (saving) {
+                        LoadingIndicator(modifier = Modifier.size(18.dp), color = colors.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…", style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save details", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetSubheading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+@Composable
+private fun SheetFeedbackBanner(text: String, isError: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isError) colors.errorContainer else colors.tertiaryContainer,
+        contentColor = if (isError) colors.onErrorContainer else colors.onTertiaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    }
+}
+
 /**
  * Pure Material 3 Expressive Academic Term & School Year Preferences card wired to
  * `GET`/`PATCH /api/settings/user/preferences`. Works for Students, Faculty, and Administrators.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AcademicTermPreferencesCard(
     termPrefs: UserTermPreferences,
@@ -107,7 +904,11 @@ internal fun AcademicTermPreferencesCard(
 
     val dirty = semester != termPrefs.currentSemester || yearStart != termPrefs.schoolYearStart
 
-    GroupedCard {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerLow,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -115,20 +916,25 @@ internal fun AcademicTermPreferencesCard(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(
-                    icon = Icons.Outlined.CalendarMonth,
-                    size = 40.dp,
-                    containerColor = colors.primaryContainer,
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = MaterialShapes.SoftBurst.toShape(),
+                    color = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
-                )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Academic term & school year",
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Controls which semester's classes, grades & records appear",
+                        text = "Chooses which semester's classes, grades & records appear",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -146,14 +952,14 @@ internal fun AcademicTermPreferencesCard(
             )
 
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = colors.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -166,60 +972,47 @@ internal fun AcademicTermPreferencesCard(
                         Text(
                             text = "A.Y. $yearStart–${yearStart + 1}",
                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.surfaceContainerLowest,
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                yearStart = (yearStart - 1).coerceAtLeast(2020)
+                                feedback = null
+                            },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerLowest,
+                                contentColor = colors.onSurface,
+                            ),
+                            modifier = Modifier.size(38.dp),
                         ) {
-                            IconButton(
-                                onClick = {
-                                    yearStart = (yearStart - 1).coerceAtLeast(2020)
-                                    feedback = null
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(Icons.Outlined.Remove, contentDescription = "Previous year", modifier = Modifier.size(18.dp))
-                            }
+                            Icon(Icons.Outlined.Remove, contentDescription = "Previous year", modifier = Modifier.size(18.dp))
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.surfaceContainerLowest,
+                        FilledTonalIconButton(
+                            onClick = {
+                                yearStart = (yearStart + 1).coerceAtMost(2035)
+                                feedback = null
+                            },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerLowest,
+                                contentColor = colors.onSurface,
+                            ),
+                            modifier = Modifier.size(38.dp),
                         ) {
-                            IconButton(
-                                onClick = {
-                                    yearStart = (yearStart + 1).coerceAtMost(2035)
-                                    feedback = null
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = "Next year", modifier = Modifier.size(18.dp))
-                            }
+                            Icon(Icons.Outlined.Add, contentDescription = "Next year", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
 
             if (!feedback.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isError) colors.errorContainer else colors.tertiaryContainer,
-                    contentColor = if (isError) colors.onErrorContainer else colors.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = feedback!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                SheetFeedbackBanner(text = feedback!!, isError = isError)
             }
 
             if (dirty) {
-                KoButton(
-                    text = "Apply term & refresh",
+                Button(
                     onClick = {
                         if (serverUrl.isNullOrBlank() || bearerToken.isNullOrBlank()) {
                             val updated = UserTermPreferences(
@@ -251,12 +1044,19 @@ internal fun AcademicTermPreferencesCard(
                             }
                         }
                     },
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    loading = saving,
-                    loadingText = "Saving…",
+                    enabled = !saving,
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
                     modifier = Modifier.fillMaxWidth(),
-                )
+                ) {
+                    if (saving) {
+                        LoadingIndicator(modifier = Modifier.size(18.dp), color = colors.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…")
+                    } else {
+                        Text("Apply term & refresh")
+                    }
+                }
             }
         }
     }
@@ -297,7 +1097,7 @@ internal fun ActiveDevicesSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(50.dp),
                     shape = MaterialShapes.Cookie7Sided.toShape(),
                     color = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
@@ -308,7 +1108,11 @@ internal fun ActiveDevicesSheet(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Active devices & sessions", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Active devices & sessions",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         text = if (isLive) {
                             "Signed-in Sanctum tokens linked to your KoAkademy account."
@@ -330,7 +1134,7 @@ internal fun ActiveDevicesSheet(
                 }
             } else if (tokens.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = colors.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -342,84 +1146,93 @@ internal fun ActiveDevicesSheet(
                     )
                 }
             } else {
-                GroupedCard {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     tokens.forEachIndexed { idx, device ->
-                        if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = expressiveSegmentedShape(idx, tokens.size),
+                            color = colors.surfaceContainerLow,
                         ) {
-                            IconBadge(
-                                icon = Icons.Outlined.Devices,
-                                size = 40.dp,
-                                containerColor = if (idx == 0) colors.primaryContainer else colors.surfaceContainerHigh,
-                                contentColor = if (idx == 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(40.dp),
+                                    shape = CircleShape,
+                                    color = if (idx == 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                                    contentColor = if (idx == 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
                                 ) {
-                                    Text(
-                                        text = device.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (idx == 0) {
-                                        StatusPill(text = "Latest", tone = StatusTone.Success)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Devices, contentDescription = null, modifier = Modifier.size(20.dp))
                                     }
                                 }
-                                val metaParts = listOfNotNull(
-                                    device.lastUsedAt?.let { "Used $it" },
-                                    device.createdAt?.let { "Added $it" },
-                                )
-                                Text(
-                                    text = metaParts.joinToString(" · ").ifEmpty { "Active mobile token" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (revokingId == device.id) {
-                                LoadingIndicator(modifier = Modifier.size(24.dp), color = colors.error)
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        if (!isLive || bearerToken.isNullOrBlank()) {
-                                            onTokensChanged(tokens.filterNot { it.id == device.id })
-                                            feedback = "Removed ${device.name} (preview)."
-                                            isError = false
-                                        } else {
-                                            revokingId = device.id
-                                            feedback = null
-                                            scope.launch {
-                                                when (val res = revokeDeviceToken(serverUrl, bearerToken, device.id)) {
-                                                    is KoApiResult.Success -> {
-                                                        onTokensChanged(tokens.filterNot { it.id == device.id })
-                                                        feedback = res.value
-                                                        isError = false
-                                                    }
-                                                    is KoApiResult.Failure -> {
-                                                        feedback = res.message
-                                                        isError = true
-                                                    }
-                                                }
-                                                revokingId = null
-                                            }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = device.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (idx == 0) {
+                                            StatusPill(text = "Latest", tone = StatusTone.Success)
                                         }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Revoke device",
-                                        tint = colors.error,
+                                    }
+                                    val metaParts = listOfNotNull(
+                                        device.lastUsedAt?.let { "Used $it" },
+                                        device.createdAt?.let { "Added $it" },
                                     )
+                                    Text(
+                                        text = metaParts.joinToString(" · ").ifEmpty { "Active mobile token" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (revokingId == device.id) {
+                                    LoadingIndicator(modifier = Modifier.size(24.dp), color = colors.error)
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            if (!isLive || bearerToken.isNullOrBlank()) {
+                                                onTokensChanged(tokens.filterNot { it.id == device.id })
+                                                feedback = "Removed ${device.name} (preview)."
+                                                isError = false
+                                            } else {
+                                                revokingId = device.id
+                                                feedback = null
+                                                scope.launch {
+                                                    when (val res = revokeDeviceToken(serverUrl, bearerToken, device.id)) {
+                                                        is KoApiResult.Success -> {
+                                                            onTokensChanged(tokens.filterNot { it.id == device.id })
+                                                            feedback = res.value
+                                                            isError = false
+                                                        }
+                                                        is KoApiResult.Failure -> {
+                                                            feedback = res.message
+                                                            isError = true
+                                                        }
+                                                    }
+                                                    revokingId = null
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Revoke device",
+                                            tint = colors.error,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -428,18 +1241,7 @@ internal fun ActiveDevicesSheet(
             }
 
             if (!feedback.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isError) colors.errorContainer else colors.tertiaryContainer,
-                    contentColor = if (isError) colors.onErrorContainer else colors.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = feedback!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                SheetFeedbackBanner(text = feedback!!, isError = isError)
             }
 
             Row(
@@ -480,13 +1282,14 @@ internal fun ActiveDevicesSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                KoButton(
-                    text = "Done",
+                Button(
                     onClick = onDismiss,
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
                     modifier = Modifier.weight(1f),
-                )
+                ) {
+                    Text("Done")
+                }
             }
         }
     }
@@ -526,7 +1329,7 @@ internal fun EditFacultyProfileSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(50.dp),
                     shape = MaterialShapes.Clover4Leaf.toShape(),
                     color = colors.tertiaryContainer,
                     contentColor = colors.onTertiaryContainer,
@@ -537,7 +1340,11 @@ internal fun EditFacultyProfileSheet(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Edit faculty profile", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Edit faculty dossier",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         text = "Visible to students and department staff on your campus portal.",
                         style = MaterialTheme.typography.bodySmall,
@@ -553,7 +1360,7 @@ internal fun EditFacultyProfileSheet(
                 placeholder = "+63 918 320 4419",
                 leadingIcon = Icons.Outlined.Phone,
                 singleLine = true,
-                cornerRadius = 16.dp,
+                cornerRadius = 18.dp,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             )
 
@@ -565,7 +1372,7 @@ internal fun EditFacultyProfileSheet(
                 singleLine = false,
                 minLines = 2,
                 maxLines = 3,
-                cornerRadius = 16.dp,
+                cornerRadius = 18.dp,
             )
 
             KoTextField(
@@ -576,37 +1383,26 @@ internal fun EditFacultyProfileSheet(
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5,
-                cornerRadius = 16.dp,
+                cornerRadius = 18.dp,
             )
 
             if (!error.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = error!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                SheetFeedbackBanner(text = error!!, isError = true)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                KoButton(
-                    text = "Cancel",
+                FilledTonalButton(
                     onClick = onDismiss,
-                    variant = KoButtonVariant.Subtle,
-                    size = KoButtonSize.Medium,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
                     modifier = Modifier.weight(1f),
-                )
-                KoButton(
-                    text = "Save changes",
+                ) {
+                    Text("Cancel")
+                }
+                Button(
                     onClick = {
                         val cleanPhone = phone.trim().ifEmpty { null }
                         val cleanHours = officeHours.trim().ifEmpty { null }
@@ -631,12 +1427,21 @@ internal fun EditFacultyProfileSheet(
                             }
                         }
                     },
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    loading = saving,
-                    loadingText = "Saving…",
-                    modifier = Modifier.weight(1f),
-                )
+                    enabled = !saving,
+                    shapes = ButtonDefaults.shapesFor(48.dp),
+                    contentPadding = PaddingValues(vertical = 13.dp),
+                    modifier = Modifier.weight(1.35f),
+                ) {
+                    if (saving) {
+                        LoadingIndicator(modifier = Modifier.size(18.dp), color = colors.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving…")
+                    } else {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save changes")
+                    }
+                }
             }
         }
     }
@@ -702,13 +1507,13 @@ internal fun ProfileInfoSheet(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(text = title, style = MaterialTheme.typography.headlineSmall)
+                Text(text = title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = colors.surfaceContainer,
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow,
             ) {
                 Text(
                     text = body,
@@ -755,12 +1560,14 @@ internal fun ProfileInfoSheet(
                 }
             }
 
-            KoButton(
-                text = "Done",
+            Button(
                 onClick = onClose,
-                size = KoButtonSize.Medium,
+                shapes = ButtonDefaults.shapesFor(46.dp),
+                contentPadding = PaddingValues(vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Text("Done")
+            }
         }
     }
 }
@@ -787,7 +1594,7 @@ internal fun SignOutConfirmSheet(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SelfHostedPushSheet(
     preferences: AppPreferences,
@@ -813,10 +1620,23 @@ internal fun SelfHostedPushSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(icon = Icons.Outlined.Sync, size = 46.dp)
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = MaterialShapes.SoftBurst.toShape(),
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Self-hosted push & sync", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Self-hosted push & sync",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         text = "Deliver campus alerts without central vendor lock-in.",
                         style = MaterialTheme.typography.bodySmall,
@@ -825,7 +1645,11 @@ internal fun SelfHostedPushSheet(
                 }
             }
 
-            GroupedCard {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 KoSwitchRow(
                     icon = Icons.Outlined.Sync,
                     title = "Background portal sync",
@@ -845,11 +1669,7 @@ internal fun SelfHostedPushSheet(
                 )
             }
 
-            Text(
-                text = "STAGE 2 · SELF-HOSTED NTFY / UNIFIEDPUSH",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-            )
+            SheetSubheading("STAGE 2 · SELF-HOSTED NTFY / UNIFIEDPUSH")
 
             KoTextField(
                 value = ntfyUrl,
@@ -857,6 +1677,7 @@ internal fun SelfHostedPushSheet(
                 label = "ntfy server URL",
                 placeholder = "https://ntfy.myschool.edu.ph",
                 singleLine = true,
+                cornerRadius = 18.dp,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             KoTextField(
@@ -865,29 +1686,18 @@ internal fun SelfHostedPushSheet(
                 label = "Topic name",
                 placeholder = "koakademy-2024-00123",
                 singleLine = true,
+                cornerRadius = 18.dp,
             )
 
             if (!status.isNullOrBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                ) {
-                    Text(
-                        text = status!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                SheetFeedbackBanner(text = status!!, isError = false)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                KoButton(
-                    text = "Test ntfy",
+                FilledTonalButton(
                     onClick = {
                         preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
                         preferences.ntfyTopic = ntfyTopic.trim().ifBlank { null }
@@ -899,12 +1709,13 @@ internal fun SelfHostedPushSheet(
                             )
                         }
                     },
-                    variant = KoButtonVariant.Tonal,
-                    size = KoButtonSize.Medium,
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
                     modifier = Modifier.weight(1f),
-                )
-                KoButton(
-                    text = "Save & done",
+                ) {
+                    Text("Test ntfy")
+                }
+                Button(
                     onClick = {
                         preferences.backgroundPollingEnabled = pollingEnabled
                         preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
@@ -918,10 +1729,12 @@ internal fun SelfHostedPushSheet(
                         )
                         onDismiss()
                     },
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    modifier = Modifier.weight(1f),
-                )
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    modifier = Modifier.weight(1.2f),
+                ) {
+                    Text("Save & done")
+                }
             }
 
             PushDeliveryStage.entries.forEach { stage ->

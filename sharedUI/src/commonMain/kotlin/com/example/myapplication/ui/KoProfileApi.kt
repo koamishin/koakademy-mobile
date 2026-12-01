@@ -33,7 +33,128 @@ data class UserProfileSnapshot(
             state?.takeIf { it.isNotBlank() },
             country?.takeIf { it.isNotBlank() },
         ).joinToString(", ").takeIf { it.isNotBlank() }
+
+    /** Computes profile completeness (0..100) and human-readable missing items. */
+    fun completeness(): Pair<Int, List<String>> {
+        val checks = buildList {
+            add("Phone number" to (!phone.isNullOrBlank() || !student?.phone.isNullOrBlank() || !faculty?.phoneNumber.isNullOrBlank()))
+            add("Address" to (!fullLocation.isNullOrBlank() || !student?.address.isNullOrBlank() || !faculty?.addressLine1.isNullOrBlank()))
+            add("Bio" to (!bio.isNullOrBlank() || !faculty?.biography.isNullOrBlank()))
+            if (student != null) {
+                add("Emergency contact" to (!student.emergencyContactName.isNullOrBlank() && !student.emergencyContactPhone.isNullOrBlank()))
+                add("Birth date" to !student.birthDate.isNullOrBlank())
+            } else if (faculty != null) {
+                add("Office hours" to !faculty.officeHours.isNullOrBlank())
+            }
+        }
+        if (checks.isEmpty()) return 100 to emptyList()
+        val done = checks.count { it.second }
+        val pct = ((done * 100) / checks.size).coerceIn(0, 100)
+        return pct to checks.filterNot { it.second }.map { it.first }
+    }
+
+    fun withAccountUpdate(update: UserProfileUpdatePayload): UserProfileSnapshot {
+        val cleanName = update.name.trim().ifEmpty { name }
+        val cleanEmail = update.email.trim().ifEmpty { email }
+        val cleanPhone = update.phone?.trim()?.ifEmpty { null }
+        val cleanAddress = update.address?.trim()?.ifEmpty { null }
+        val cleanCity = update.city?.trim()?.ifEmpty { null }
+        val cleanState = update.state?.trim()?.ifEmpty { null }
+        val cleanCountry = update.country?.trim()?.ifEmpty { null }
+        val cleanPostal = update.postalCode?.trim()?.ifEmpty { null }
+        val cleanBio = update.bio?.trim()?.ifEmpty { null }
+        val cleanWebsite = update.website?.trim()?.ifEmpty { null }
+        val joinedAddress = listOfNotNull(cleanAddress, cleanCity, cleanState, cleanCountry)
+            .joinToString(", ")
+            .ifBlank { null }
+        return copy(
+            name = cleanName,
+            email = cleanEmail,
+            phone = cleanPhone,
+            address = cleanAddress,
+            city = cleanCity,
+            state = cleanState,
+            country = cleanCountry,
+            postalCode = cleanPostal,
+            bio = cleanBio,
+            website = cleanWebsite,
+            student = student?.copy(
+                fullName = cleanName,
+                email = cleanEmail,
+                phone = cleanPhone ?: student.phone,
+                address = joinedAddress ?: student.address,
+            ),
+            faculty = faculty?.copy(
+                fullName = cleanName,
+                email = cleanEmail,
+                phoneNumber = cleanPhone ?: faculty.phoneNumber,
+                addressLine1 = cleanAddress ?: faculty.addressLine1,
+            ),
+        )
+    }
+
+    fun withStudentPersonalUpdate(update: StudentPersonalUpdatePayload): UserProfileSnapshot {
+        val current = student ?: return this
+        return copy(
+            student = current.copy(
+                birthDate = update.birthDate?.trim()?.ifEmpty { null },
+                gender = update.gender?.trim()?.ifEmpty { null },
+                civilStatus = update.civilStatus?.trim()?.ifEmpty { null },
+                nationality = update.nationality?.trim()?.ifEmpty { null },
+                religion = update.religion?.trim()?.ifEmpty { null },
+                emergencyContactName = update.emergencyContactName?.trim()?.ifEmpty { null },
+                emergencyContactPhone = update.emergencyContactPhone?.trim()?.ifEmpty { null },
+                emergencyContactRelationship = update.emergencyContactRelationship?.trim()?.ifEmpty { null },
+                personalContact = update.personalContact?.trim()?.ifEmpty { null },
+                facebook = update.facebook?.trim()?.ifEmpty { null },
+                fatherName = update.fatherName?.trim()?.ifEmpty { null },
+                motherName = update.motherName?.trim()?.ifEmpty { null },
+                seniorHighSchool = update.seniorHighSchool?.trim()?.ifEmpty { null },
+                seniorHighYear = update.seniorHighYear?.trim()?.ifEmpty { null },
+                highSchool = update.highSchool?.trim()?.ifEmpty { null },
+                highSchoolYear = update.highSchoolYear?.trim()?.ifEmpty { null },
+                elementarySchool = update.elementarySchool?.trim()?.ifEmpty { null },
+                elementaryYear = update.elementaryYear?.trim()?.ifEmpty { null },
+            ),
+        )
+    }
 }
+
+/** Editable universal account & contact fields aligned with KoAkademy's `ProfileController::updateUser`. */
+data class UserProfileUpdatePayload(
+    val name: String,
+    val email: String,
+    val phone: String? = null,
+    val address: String? = null,
+    val city: String? = null,
+    val state: String? = null,
+    val country: String? = null,
+    val postalCode: String? = null,
+    val bio: String? = null,
+    val website: String? = null,
+)
+
+/** Editable student personal, emergency, family & education fields aligned with KoAkademy's `updateStudent`. */
+data class StudentPersonalUpdatePayload(
+    val birthDate: String? = null,
+    val gender: String? = null,
+    val civilStatus: String? = null,
+    val nationality: String? = null,
+    val religion: String? = null,
+    val emergencyContactName: String? = null,
+    val emergencyContactPhone: String? = null,
+    val emergencyContactRelationship: String? = null,
+    val personalContact: String? = null,
+    val facebook: String? = null,
+    val fatherName: String? = null,
+    val motherName: String? = null,
+    val seniorHighSchool: String? = null,
+    val seniorHighYear: String? = null,
+    val highSchool: String? = null,
+    val highSchoolYear: String? = null,
+    val elementarySchool: String? = null,
+    val elementaryYear: String? = null,
+)
 
 /** Detailed student dossier nested inside `GET /api/v1/profile/me`. */
 data class StudentProfileDetails(
@@ -204,6 +325,20 @@ expect suspend fun fetchUserProfile(
     serverUrl: String,
     bearerToken: String,
 ): KoApiResult<UserProfileSnapshot>
+
+/** `PUT /api/v1/profile/me` (with `PATCH` fallback) — updates universal account & contact details. */
+expect suspend fun updateUserProfile(
+    serverUrl: String,
+    bearerToken: String,
+    payload: UserProfileUpdatePayload,
+): KoApiResult<UserProfileSnapshot?>
+
+/** `PUT /api/v1/profile/student` (with `PATCH` fallback) — updates student personal, emergency & education details. */
+expect suspend fun updateStudentProfile(
+    serverUrl: String,
+    bearerToken: String,
+    payload: StudentPersonalUpdatePayload,
+): KoApiResult<UserProfileSnapshot?>
 
 /** `PUT /api/faculty/profile` — updates editable faculty contact, office hours, and biography. */
 expect suspend fun updateFacultyProfile(

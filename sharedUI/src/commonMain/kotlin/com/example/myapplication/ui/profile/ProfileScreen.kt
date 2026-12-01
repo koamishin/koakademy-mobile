@@ -1,14 +1,21 @@
 package com.example.myapplication.ui.profile
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,18 +24,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContactEmergency
 import androidx.compose.material.icons.outlined.DarkMode
@@ -57,17 +69,25 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TonalToggleButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,8 +100,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -109,49 +132,41 @@ import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
 import com.example.myapplication.ui.auth.ChangePasswordSheet
 import com.example.myapplication.ui.auth.PasskeyManagementSheet
-import com.example.myapplication.ui.components.KoButton
-import com.example.myapplication.ui.components.KoButtonSize
-import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoSegmentedTrack
-import com.example.myapplication.ui.components.KoSubScreenHeader
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.fetchActiveDeviceTokens
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.fetchUserTermPreferences
-import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.DigitalCampusIdSheet
-import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.IconBadge
-import com.example.myapplication.ui.portal.SectionTitle
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
-import com.example.myapplication.ui.portal.TicketHeroCard
 import com.example.myapplication.ui.portal.rememberDeviceAuthCapability
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.sampleActiveDeviceTokens
 import com.example.myapplication.ui.sampleUserProfileFor
 import com.example.myapplication.ui.theme.AppTheme
-import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.themePalette
 import com.example.myapplication.auth.AppTheme as AppColorTheme
 
 private enum class ProfileTab(val label: String, val icon: ImageVector) {
-    Overview("Overview", Icons.Outlined.Person),
+    Personal("Personal", Icons.Outlined.Person),
     Security("Security", Icons.Outlined.Security),
     Settings("Settings", Icons.Outlined.Settings),
 }
 
 /**
  * Pure Material 3 Expressive Universal Profile Page for all KoAkademy users (Students, Faculty,
- * and Administrators):
- * - **Overview**: Live identity & role-specific dossier from `GET /api/v1/profile/me` (Student
- *   academic/personal/emergency contacts/education, Faculty office hours/bio/courses + live edit
- *   via `PUT /api/faculty/profile`, Admin office & governance details) + Academic Term switcher
- *   (`GET`/`PATCH /api/settings/user/preferences`).
- * - **Security**: Active Devices & Sanctum Token manager (`GET /api/v1/auth/tokens`, individual
- *   revoke, `logout-all`), Change Password, Passkeys, Biometric & Device Lock, and Campus Server /
- *   Offline Sync controls.
- * - **Settings**: Appearance (Theme mode & school palette), Notifications & Self-hosted Push,
+ * and Administrators), centered on user-friendly readability and direct self-service editing:
+ * - **Editorial Portrait Stage**: Organic `MaterialShapes` avatar with floating edit badge,
+ *   centered identity typography, role & ID chips, expressive morphing `Edit profile` & `Campus ID`
+ *   actions, and a gentle `LinearWavyProgressIndicator` completeness strip when fields are missing.
+ * - **Personal**: Segmented M3 Expressive tiles for Account & Contact (editable for all roles),
+ *   role-tailored dossiers (Student personal/emergency/education with dedicated tabbed editor,
+ *   Faculty dossier with `PUT /api/faculty/profile` editor, Admin office scope), and Academic Term.
+ * - **Security**: Active Devices & Sanctum Tokens, Change Password, Passkeys, Biometric Lock,
+ *   and Campus Server / Offline Sync controls.
+ * - **Preferences**: Theme Mode, Colour Theme palettes, Notifications & Self-hosted Push,
  *   Support, Privacy, App Updates, About, and Sign Out.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -188,7 +203,7 @@ fun ProfileScreen(
     val isLive = liveToken != null
     val isFaculty = account.role == PortalRole.Faculty
 
-    var selectedTab by rememberSaveable { mutableStateOf(ProfileTab.Overview) }
+    var selectedTab by rememberSaveable { mutableStateOf(ProfileTab.Personal) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var profile by remember(account.id, isLive) {
         mutableStateOf(
@@ -204,6 +219,7 @@ fun ProfileScreen(
     }
     var profileLoading by remember { mutableStateOf(isLive) }
     var profileError by remember { mutableStateOf<String?>(null) }
+    var saveBanner by remember { mutableStateOf<String?>(null) }
 
     var termPrefs by remember { mutableStateOf(UserTermPreferences()) }
     var deviceTokens by remember(isLive) {
@@ -218,6 +234,8 @@ fun ProfileScreen(
     var reminderStatus by remember { mutableStateOf<String?>(null) }
 
     var showCampusId by rememberSaveable { mutableStateOf(false) }
+    var showEditAccountSheet by rememberSaveable { mutableStateOf(false) }
+    var studentPersonalEditSection by rememberSaveable { mutableStateOf<StudentPersonalEditSection?>(null) }
     var showEditFacultySheet by rememberSaveable { mutableStateOf(false) }
     var showActiveDevicesSheet by rememberSaveable { mutableStateOf(false) }
     var showPushSheet by rememberSaveable { mutableStateOf(false) }
@@ -281,26 +299,13 @@ fun ProfileScreen(
     Scaffold(
         containerColor = colors.surface,
         topBar = {
-            KoSubScreenHeader(
-                title = "Profile",
-                subtitle = "${account.role.portalName} · ${institution.name}",
+            ProfileExpressiveTopBar(
+                campusName = institution.name,
+                isLive = isLive,
+                loading = profileLoading,
                 onBack = onBack,
-                trailing = if (isLive) {
-                    {
-                        IconButton(
-                            onClick = { refreshNonce++ },
-                            enabled = !profileLoading,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Refresh profile",
-                                tint = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
+                onRefresh = { refreshNonce++ },
+                onOpenCampusId = { showCampusId = true },
             )
         },
     ) { innerPadding ->
@@ -310,7 +315,7 @@ fun ProfileScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(top = 6.dp, bottom = 32.dp),
+                .padding(top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (profileLoading) {
@@ -321,121 +326,181 @@ fun ProfileScreen(
                 )
             }
 
-            ProfileIdentityHero(
+            if (!profileError.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = profileError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalButton(
+                            onClick = { refreshNonce++ },
+                            shapes = ButtonDefaults.shapesFor(36.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Text("Retry", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
+            // Elegant Centered Material 3 Expressive Portrait Stage
+            ProfileEditorialHeader(
                 account = account,
                 profile = profile,
-                canEditFaculty = profile.faculty != null || account.role == PortalRole.Faculty,
-                onOpenDigitalId = { showCampusId = true },
-                onEditProfile = { showEditFacultySheet = true },
+                onEditAccount = { showEditAccountSheet = true },
+                onOpenCampusId = { showCampusId = true },
             )
 
-            KoSegmentedTrack(
-                items = ProfileTab.entries,
+            // Calm Confirmation Banner when account or personal info was just updated
+            AnimatedVisibility(
+                visible = !saveBanner.isNullOrBlank(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                saveBanner?.let { bannerText ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = bannerText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { saveBanner = null },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gentle M3 Expressive Profile Completeness Cue (only shown when fields are missing)
+            val (completenessPct, missingFields) = remember(profile) { profile.completeness() }
+            if (completenessPct < 100 && missingFields.isNotEmpty()) {
+                ProfileCompletenessBanner(
+                    percentage = completenessPct,
+                    missingFields = missingFields,
+                    onCompleteClick = { showEditAccountSheet = true },
+                )
+            }
+
+            // Genuine Material 3 Expressive Connected Toggle Button Group
+            ProfileExpressiveTabBar(
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
-                label = { it.label },
-                icon = { it.icon },
             )
 
             AnimatedContent(
                 targetState = selectedTab,
-                label = "profileTabSwitch",
+                label = "profileExpressiveTabContent",
             ) { tab ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     when (tab) {
-                        ProfileTab.Overview -> ProfileOverviewSection(
+                        ProfileTab.Personal -> PersonalTabContent(
                             account = account,
                             profile = profile,
-                            profileError = profileError,
                             institution = institution,
                             termPrefs = termPrefs,
                             liveToken = liveToken,
                             platformActions = platformActions,
+                            onEditAccount = { showEditAccountSheet = true },
+                            onEditStudentPersonal = { section -> studentPersonalEditSection = section },
                             onEditFaculty = { showEditFacultySheet = true },
-                            onTermPrefsUpdated = { termPrefs = it },
-                            onSyncPortal = onSyncNow,
+                            onTermUpdated = { termPrefs = it },
+                            onSyncNow = onSyncNow,
                         )
 
-                        ProfileTab.Security -> ProfileSecuritySection(
+                        ProfileTab.Security -> SecurityTabContent(
                             account = account,
                             institution = institution,
-                            canChangeServer = canChangeServer,
-                            liveToken = liveToken,
-                            deviceTokenCount = deviceTokens.size,
+                            isLive = isLive,
+                            activeDeviceCount = deviceTokens.size,
                             biometricLockEnabled = biometricLockEnabled,
                             onBiometricLockChange = onBiometricLockChange,
                             offlineOnlyMode = offlineOnlyMode,
                             onOfflineModeChange = onOfflineModeChange,
                             lastSyncedAt = lastSyncedAt,
+                            canChangeServer = canChangeServer,
                             platformActions = platformActions,
-                            onOpenActiveDevices = { showActiveDevicesSheet = true },
+                            onOpenDevices = { showActiveDevicesSheet = true },
                             onOpenChangePassword = {
-                                if (liveToken != null) showChangePasswordSheet = true else dialog = ProfileDialog.Password
+                                if (isLive) showChangePasswordSheet = true else dialog = ProfileDialog.Password
                             },
                             onOpenPasskeys = { showPasskeySheet = true },
                             onOpenServerConnect = onOpenServerConnect,
                             onSyncNow = onSyncNow,
                         )
 
-                        ProfileTab.Settings -> ProfileSettingsSection(
-                            account = account,
-                            preferences = preferences,
+                        ProfileTab.Settings -> PreferencesTabContent(
+                            isFaculty = isFaculty,
+                            institution = institution,
                             themePreference = themePreference,
                             onThemePreferenceChange = onThemePreferenceChange,
                             appTheme = appTheme,
                             onAppThemeChange = onAppThemeChange,
-                            institution = institution,
-                            isFaculty = isFaculty,
                             notifyClasses = notifyClasses,
                             onNotifyClassesChange = {
                                 notifyClasses = it
                                 preferences.notifyClasses = it
-                                syncAllNotifications(requestPermission = it)
+                                syncAllNotifications()
                             },
                             notifyGrades = notifyGrades,
                             onNotifyGradesChange = {
                                 notifyGrades = it
                                 preferences.notifyGrades = it
-                                syncAllNotifications(requestPermission = it)
+                                syncAllNotifications()
                             },
                             notifyAnnouncements = notifyAnnouncements,
                             onNotifyAnnouncementsChange = {
                                 notifyAnnouncements = it
                                 preferences.notifyAnnouncements = it
-                                syncAllNotifications(requestPermission = it)
+                                syncAllNotifications()
                             },
                             notifyDues = notifyDues,
                             onNotifyDuesChange = {
                                 notifyDues = it
                                 preferences.notifyDues = it
-                                syncAllNotifications(requestPermission = it)
+                                syncAllNotifications()
                             },
                             reminderStatus = reminderStatus,
-                            onSendTestReminder = {
-                                val title = if (isFaculty) {
-                                    "Next class in 15 min · CS 201"
-                                } else {
-                                    "Next class in 15 min · MATH 102"
-                                }
-                                val body = if (isFaculty) {
-                                    "Data Structures starts at 10:00 AM in Room 304."
-                                } else {
-                                    "Discrete Mathematics starts at 8:00 AM in Room 201."
-                                }
-                                platformActions.sendSampleReminder(
-                                    title = title,
-                                    body = body,
-                                    onStatus = { status -> reminderStatus = status },
-                                )
-                            },
-                            onOpenPushSheet = { showPushSheet = true },
-                            onOpenDialog = { dialog = it },
+                            preferences = preferences,
                             appVersionName = appVersionName,
+                            updateRepo = updateRepo,
                             onCheckForUpdates = onCheckForUpdates,
-                            onRequestSignOut = { confirmSignOut = true },
+                            onOpenPush = { showPushSheet = true },
+                            onOpenDialog = { dialog = it },
+                            onSignOutRequest = { confirmSignOut = true },
                         )
                     }
                 }
@@ -443,21 +508,64 @@ fun ProfileScreen(
         }
     }
 
-    ProfileInfoSheet(
-        dialog = dialog,
-        account = account,
-        institution = institution,
-        platformActions = platformActions,
-        appVersionName = appVersionName,
-        onClose = { dialog = null },
-    )
-
+    // ── Bottom Sheets & Modals ────────────────────────────────────────────────
     if (showCampusId) {
         DigitalCampusIdSheet(
-            account = account,
-            institutionName = institution.name,
+            account = account.copy(name = profile.name.ifBlank { account.name }),
             institution = institution,
             onDismiss = { showCampusId = false },
+        )
+    }
+
+    if (showEditAccountSheet) {
+        EditAccountProfileSheet(
+            profile = profile,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onSaved = { updated, message ->
+                profile = updated
+                saveBanner = message
+            },
+            onDismiss = { showEditAccountSheet = false },
+        )
+    }
+
+    val activeStudentSection = studentPersonalEditSection
+    if (activeStudentSection != null && profile.student != null) {
+        EditStudentPersonalSheet(
+            profile = profile,
+            student = profile.student!!,
+            initialSection = activeStudentSection,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onSaved = { updated, message ->
+                profile = updated
+                saveBanner = message
+            },
+            onDismiss = { studentPersonalEditSection = null },
+        )
+    }
+
+    if (showEditFacultySheet && profile.faculty != null) {
+        EditFacultyProfileSheet(
+            faculty = profile.faculty!!,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onSaved = { updatedPhone, updatedHours, updatedBio ->
+                profile = profile.copy(
+                    phone = updatedPhone ?: profile.phone,
+                    faculty = profile.faculty?.copy(
+                        phoneNumber = updatedPhone,
+                        officeHours = updatedHours,
+                        biography = updatedBio,
+                    ),
+                )
+                saveBanner = "Faculty dossier updated."
+            },
+            onDismiss = { showEditFacultySheet = false },
         )
     }
 
@@ -474,27 +582,14 @@ fun ProfileScreen(
         )
     }
 
-    if (showEditFacultySheet) {
-        val currentFaculty = profile.faculty ?: sampleUserProfileFor(account.copy(role = PortalRole.Faculty)).faculty!!
-        EditFacultyProfileSheet(
-            faculty = currentFaculty,
-            isLive = isLive,
-            serverUrl = institution.serverUrl,
-            bearerToken = liveToken,
-            onSaved = { phone, hours, bio ->
-                profile = profile.copy(
-                    phone = phone ?: profile.phone,
-                    bio = bio ?: profile.bio,
-                    faculty = currentFaculty.copy(
-                        phoneNumber = phone,
-                        officeHours = hours,
-                        biography = bio,
-                    ),
-                )
-            },
-            onDismiss = { showEditFacultySheet = false },
-        )
-    }
+    ProfileInfoSheet(
+        dialog = dialog,
+        account = account,
+        institution = institution,
+        platformActions = platformActions,
+        appVersionName = appVersionName,
+        onClose = { dialog = null },
+    )
 
     if (showPushSheet) {
         SelfHostedPushSheet(
@@ -533,285 +628,794 @@ fun ProfileScreen(
     }
 }
 
+// ── Top Bar ───────────────────────────────────────────────────────────────────
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileIdentityHero(
+private fun ProfileExpressiveTopBar(
+    campusName: String,
+    isLive: Boolean,
+    loading: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenCampusId: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalIconButton(
+            onClick = onBack,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+            ),
+            modifier = Modifier.size(42.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = "Back",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Profile",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = campusName,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isLive) {
+            FilledTonalIconButton(
+                onClick = onRefresh,
+                enabled = !loading,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                ),
+                modifier = Modifier.size(42.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "Refresh profile",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        FilledTonalIconButton(
+            onClick = onOpenCampusId,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+            ),
+            modifier = Modifier.size(42.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Badge,
+                contentDescription = "Campus ID",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+// ── Editorial Portrait Stage ──────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ProfileEditorialHeader(
     account: PortalAccount,
     profile: UserProfileSnapshot,
-    canEditFaculty: Boolean,
-    onOpenDigitalId: () -> Unit,
-    onEditProfile: () -> Unit,
+    onEditAccount: () -> Unit,
+    onOpenCampusId: () -> Unit,
 ) {
-    val onHero = MaterialTheme.colorScheme.onHero()
+    val colors = MaterialTheme.colorScheme
     val avatarShape = when (account.role) {
         PortalRole.Student -> MaterialShapes.Cookie9Sided.toShape()
         PortalRole.Faculty -> MaterialShapes.Clover4Leaf.toShape()
         PortalRole.Admin -> MaterialShapes.SoftBurst.toShape()
     }
     val displayName = profile.name.ifBlank { account.name ?: "Institutional account" }
-    val subtitleLine = listOfNotNull(
-        profile.position?.takeIf { it.isNotBlank() } ?: profile.student?.courseTitle,
-        profile.department?.takeIf { it.isNotBlank() } ?: profile.student?.academicYear,
-    ).joinToString(" · ").ifEmpty { account.affiliation }
+    val primarySubtitle = when (account.role) {
+        PortalRole.Student -> listOfNotNull(
+            profile.student?.courseTitle?.takeIf { it.isNotBlank() },
+            profile.student?.academicYear?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifEmpty { profile.department?.takeIf { it.isNotBlank() } ?: account.affiliation ?: "Student" }
 
-    TicketHeroCard(
-        onClick = onOpenDigitalId,
-        topContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        PortalRole.Faculty -> listOfNotNull(
+            profile.position?.takeIf { it.isNotBlank() },
+            profile.faculty?.department?.takeIf { it.isNotBlank() } ?: profile.department?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifEmpty { account.affiliation ?: "Faculty member" }
+
+        PortalRole.Admin -> listOfNotNull(
+            profile.position?.takeIf { it.isNotBlank() },
+            profile.department?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifEmpty { account.affiliation ?: "Campus administrator" }
+    }
+    val roleLabel = when (account.role) {
+        PortalRole.Student -> "Student"
+        PortalRole.Faculty -> "Faculty"
+        PortalRole.Admin -> "Administrator"
+    }
+    val idLabel = profile.student?.studentId?.takeIf { it.isNotBlank() }
+        ?: profile.faculty?.facultyIdNumber?.takeIf { it.isNotBlank() }
+        ?: account.id
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(32.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Sculptural M3 Expressive Organic Avatar with floating edit pill
+            Box(
+                modifier = Modifier
+                    .size(114.dp)
+                    .clickable(onClick = onEditAccount),
+                contentAlignment = Alignment.Center,
+            ) {
                 Surface(
-                    modifier = Modifier.size(64.dp),
+                    modifier = Modifier.size(112.dp),
                     shape = avatarShape,
-                    color = onHero.copy(alpha = 0.16f),
-                    contentColor = onHero,
+                    color = colors.primaryContainer.copy(alpha = 0.35f),
+                ) {}
+                Surface(
+                    modifier = Modifier.size(98.dp),
+                    shape = avatarShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = account.avatarLabel(),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            text = account.copy(name = displayName).avatarLabel(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
                         )
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = onHero,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitleLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onHero.copy(alpha = 0.84f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (profile.email.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = profile.email,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = onHero.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        },
-        bottomContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatusPill(text = account.role.portalName, tone = StatusTone.OnHero)
-                Text(
-                    text = profile.student?.studentId?.ifBlank { null }
-                        ?: profile.faculty?.facultyIdNumber?.ifBlank { null }
-                        ?: account.id,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = onHero.copy(alpha = 0.90f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (canEditFaculty) {
-                    Surface(
-                        onClick = onEditProfile,
-                        shape = CircleShape,
-                        color = onHero.copy(alpha = 0.18f),
-                        contentColor = onHero,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Edit", style = MaterialTheme.typography.labelSmall)
-                        }
                     }
                 }
                 Surface(
-                    onClick = onOpenDigitalId,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(34.dp)
+                        .border(2.5.dp, colors.surfaceContainerLow, CircleShape),
                     shape = CircleShape,
-                    color = onHero.copy(alpha = 0.18f),
-                    contentColor = onHero,
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Campus ID", style = MaterialTheme.typography.labelSmall)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit profile",
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             }
-        },
-    )
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                text = primarySubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Text(
+                        text = roleLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                ) {
+                    Text(
+                        text = idLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = bio,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Expressive Morphing Primary Action Pair
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onEditAccount,
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.weight(1.15f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Edit profile", style = MaterialTheme.typography.labelLarge)
+                }
+                FilledTonalButton(
+                    onClick = onOpenCampusId,
+                    shapes = ButtonDefaults.shapesFor(46.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Badge,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Campus ID", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileOverviewSection(
+private fun ProfileCompletenessBanner(
+    percentage: Int,
+    missingFields: List<String>,
+    onCompleteClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onCompleteClick),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.secondaryContainer.copy(alpha = 0.55f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Complete your profile",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSecondaryContainer,
+                    )
+                    Text(
+                        text = "Missing: ${missingFields.take(2).joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSecondaryContainer.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
+                ) {
+                    Text(
+                        text = "$percentage%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            LinearWavyProgressIndicator(
+                progress = { (percentage / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.primary,
+                trackColor = colors.surfaceContainerHighest,
+            )
+        }
+    }
+}
+
+// ── Genuine Material 3 Expressive Connected Toggle Button Group ──────────────
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ProfileExpressiveTabBar(
+    selected: ProfileTab,
+    onSelect: (ProfileTab) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tabs = ProfileTab.entries
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        tabs.forEachIndexed { idx, tab ->
+            val checked = tab == selected
+            val shapes = when (idx) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+            TonalToggleButton(
+                checked = checked,
+                onCheckedChange = { if (it) onSelect(tab) },
+                shapes = shapes,
+                colors = ToggleButtonDefaults.tonalToggleButtonColors(
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    checkedContainerColor = colors.primary,
+                    checkedContentColor = colors.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+// ── Personal Tab ──────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PersonalTabContent(
     account: PortalAccount,
     profile: UserProfileSnapshot,
-    profileError: String?,
     institution: InstitutionBrandConfig,
     termPrefs: UserTermPreferences,
     liveToken: String?,
     platformActions: PlatformActions,
+    onEditAccount: () -> Unit,
+    onEditStudentPersonal: (StudentPersonalEditSection) -> Unit,
     onEditFaculty: () -> Unit,
-    onTermPrefsUpdated: (UserTermPreferences) -> Unit,
-    onSyncPortal: () -> Unit,
+    onTermUpdated: (UserTermPreferences) -> Unit,
+    onSyncNow: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
 
-    if (!profileError.isNullOrBlank()) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = colors.secondaryContainer,
-            contentColor = colors.onSecondaryContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = "Showing saved account summary ($profileError)",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-        }
-    }
-
-    // 1. Contact & Personal Summary (All Roles)
+    // 1. Account & Contact — Editable for every user role
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Contact & identity")
-        GroupedCard {
-            val email = profile.email.ifBlank { "${account.id}@${institution.subtitle}" }
-            ProfileActionRow(
-                icon = Icons.Outlined.MailOutline,
-                title = "Institutional email",
-                subtitle = email,
-                onClick = {
-                    platformActions.openEmail(email = email, subject = "")
-                },
-            )
-            profile.phone?.takeIf { it.isNotBlank() }?.let { phone ->
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                ProfileActionRow(
-                    icon = Icons.Outlined.Phone,
-                    title = "Phone",
-                    subtitle = phone,
-                    onClick = { platformActions.openDialer(phone) },
-                )
-            }
-            profile.fullLocation?.let { loc ->
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                ProfileActionRow(
-                    icon = Icons.Outlined.LocationOn,
-                    title = "Address",
-                    subtitle = loc,
-                )
-            }
-            profile.website?.takeIf { it.isNotBlank() }?.let { site ->
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                ProfileActionRow(
-                    icon = Icons.Outlined.Language,
-                    title = "Portal / website",
-                    subtitle = site,
-                )
-            }
-            profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(
-                        text = "Bio",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
+        ExpressiveSectionHeader(
+            title = "Account & contact",
+            actionLabel = "Edit",
+            onAction = onEditAccount,
+        )
+
+        val email = profile.email.ifBlank { "${account.id}@${institution.subtitle}" }
+        val phone = profile.phone?.takeIf { it.isNotBlank() }
+            ?: profile.student?.phone?.takeIf { it.isNotBlank() }
+            ?: profile.faculty?.phoneNumber?.takeIf { it.isNotBlank() }
+        val location = profile.fullLocation
+            ?: profile.student?.address?.takeIf { it.isNotBlank() }
+            ?: profile.faculty?.addressLine1?.takeIf { it.isNotBlank() }
+        val website = profile.website?.takeIf { it.isNotBlank() }
+
+        val contactItems = buildList {
+            add("email")
+            add("phone")
+            add("address")
+            if (website != null) add("website")
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            contactItems.forEachIndexed { idx, key ->
+                val tileShape = expressiveSegmentedShape(idx, contactItems.size)
+                when (key) {
+                    "email" -> ExpressiveInfoTile(
+                        shape = tileShape,
+                        icon = Icons.Outlined.MailOutline,
+                        iconContainer = colors.primaryContainer,
+                        iconTint = colors.onPrimaryContainer,
+                        caption = "Email address",
+                        value = email,
+                        onClick = { platformActions.openEmail(email = email, subject = "") },
+                        trailing = {
+                            ExpressiveMiniActionPill(
+                                text = "Email",
+                                containerColor = colors.secondaryContainer,
+                                contentColor = colors.onSecondaryContainer,
+                                onClick = { platformActions.openEmail(email = email, subject = "") },
+                            )
+                        },
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurface,
+
+                    "phone" -> ExpressiveInfoTile(
+                        shape = tileShape,
+                        icon = Icons.Outlined.Phone,
+                        iconContainer = colors.secondaryContainer,
+                        iconTint = colors.onSecondaryContainer,
+                        caption = "Phone number",
+                        value = phone ?: "Not added yet · Tap to add",
+                        mutedValue = phone == null,
+                        onClick = {
+                            if (phone != null) platformActions.openDialer(phone) else onEditAccount()
+                        },
+                        trailing = if (phone != null) {
+                            {
+                                ExpressiveMiniActionPill(
+                                    text = "Call",
+                                    containerColor = colors.tertiaryContainer,
+                                    contentColor = colors.onTertiaryContainer,
+                                    onClick = { platformActions.openDialer(phone) },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+
+                    "address" -> ExpressiveInfoTile(
+                        shape = tileShape,
+                        icon = Icons.Outlined.LocationOn,
+                        iconContainer = colors.surfaceContainerHigh,
+                        iconTint = colors.onSurfaceVariant,
+                        caption = "Home / campus address",
+                        value = location ?: "Add your address",
+                        mutedValue = location == null,
+                        onClick = onEditAccount,
+                    )
+
+                    "website" -> ExpressiveInfoTile(
+                        shape = tileShape,
+                        icon = Icons.Outlined.Language,
+                        iconContainer = colors.surfaceContainerHigh,
+                        iconTint = colors.onSurfaceVariant,
+                        caption = "Website / portfolio",
+                        value = website!!,
+                        onClick = onEditAccount,
                     )
                 }
             }
         }
     }
 
-    // 2. Role-Specific KoAkademy Dossier
+    // 2. Role-Specific Personal Dossier
     profile.student?.let { student ->
+        // Student Personal Details — clean 2-column expressive mini-cards for instant scannability!
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(text = "Student record")
-            GroupedCard {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    DetailRow("Student ID", student.studentId.ifBlank { account.id }, emphasize = true)
-                    student.courseTitle?.let { DetailRow("Program", it) }
-                    student.academicYear?.let { DetailRow("Year level", it) }
-                    student.birthDate?.let { DetailRow("Birth date", it) }
-                    student.gender?.let { DetailRow("Gender", it) }
-                    student.civilStatus?.let { DetailRow("Civil status", it) }
-                    student.nationality?.let { DetailRow("Nationality", it) }
-                    student.religion?.let { DetailRow("Religion", it) }
+            ExpressiveSectionHeader(
+                title = "Personal details",
+                actionLabel = "Edit",
+                onAction = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // Academic Program Highlight Tile (Top)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(expressiveSegmentedShape(0, 3))
+                        .clickable { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                    shape = expressiveSegmentedShape(0, 3),
+                    color = colors.primaryContainer.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = MaterialShapes.Cookie7Sided.toShape(),
+                            color = colors.primary,
+                            contentColor = colors.onPrimary,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "PROGRAM & STANDING",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                            )
+                            Text(
+                                text = student.courseTitle ?: "Enrolled student",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    student.studentId.takeIf { it.isNotBlank() }?.let { "ID $it" },
+                                    student.academicYear?.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // 2-Column Personal Attributes Grid (Middle + Bottom)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ExpressiveMetricTile(
+                        caption = "Birth date",
+                        value = student.birthDate ?: "Not set",
+                        muted = student.birthDate.isNullOrBlank(),
+                        shape = RoundedCornerShape(6.dp),
+                        onClick = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExpressiveMetricTile(
+                        caption = "Gender",
+                        value = student.gender ?: "Not set",
+                        muted = student.gender.isNullOrBlank(),
+                        shape = RoundedCornerShape(6.dp),
+                        onClick = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                val hasReligion = !student.religion.isNullOrBlank()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ExpressiveMetricTile(
+                        caption = "Civil status",
+                        value = student.civilStatus ?: "Not set",
+                        muted = student.civilStatus.isNullOrBlank(),
+                        shape = if (hasReligion) {
+                            RoundedCornerShape(6.dp)
+                        } else {
+                            RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 6.dp)
+                        },
+                        onClick = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExpressiveMetricTile(
+                        caption = "Nationality",
+                        value = student.nationality ?: "Not set",
+                        muted = student.nationality.isNullOrBlank(),
+                        shape = if (hasReligion) {
+                            RoundedCornerShape(6.dp)
+                        } else {
+                            RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 24.dp)
+                        },
+                        onClick = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (hasReligion) {
+                    ExpressiveMetricTile(
+                        caption = "Religion",
+                        value = student.religion.orEmpty(),
+                        muted = false,
+                        shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
+                        onClick = { onEditStudentPersonal(StudentPersonalEditSection.Details) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
 
-        val hasEmergency = !student.emergencyContactName.isNullOrBlank() ||
-            !student.emergencyContactPhone.isNullOrBlank() ||
-            !student.fatherName.isNullOrBlank() ||
-            !student.motherName.isNullOrBlank()
-        if (hasEmergency) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle(text = "Emergency & family")
-                GroupedCard {
-                    if (!student.emergencyContactName.isNullOrBlank() || !student.emergencyContactPhone.isNullOrBlank()) {
-                        val rel = student.emergencyContactRelationship?.let { " ($it)" }.orEmpty()
-                        ProfileActionRow(
-                            icon = Icons.Outlined.ContactEmergency,
-                            title = "${student.emergencyContactName ?: "Emergency contact"}$rel",
-                            subtitle = student.emergencyContactPhone ?: "No phone recorded",
-                            onClick = student.emergencyContactPhone?.let { phone ->
-                                { platformActions.openDialer(phone) }
-                            },
-                            trailing = if (!student.emergencyContactPhone.isNullOrBlank()) {
-                                { StatusPill(text = "Call", tone = StatusTone.Success) }
-                            } else {
-                                null
-                            },
+        // Emergency & Family — Prominent 1-tap Call card + Family tiles
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ExpressiveSectionHeader(
+                title = "Emergency & family",
+                actionLabel = "Edit",
+                onAction = { onEditStudentPersonal(StudentPersonalEditSection.Emergency) },
+            )
+
+            val hasParents = !student.fatherName.isNullOrBlank() || !student.motherName.isNullOrBlank()
+            val hasEmergency = !student.emergencyContactName.isNullOrBlank() || !student.emergencyContactPhone.isNullOrBlank()
+            val topShape = if (hasParents) {
+                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+            } else {
+                RoundedCornerShape(24.dp)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                ExpressiveInfoTile(
+                    shape = topShape,
+                    icon = Icons.Outlined.ContactEmergency,
+                    iconContainer = if (hasEmergency) colors.tertiaryContainer else colors.surfaceContainerHigh,
+                    iconTint = if (hasEmergency) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                    caption = student.emergencyContactRelationship?.let { "Emergency · $it" } ?: "Emergency contact",
+                    value = if (hasEmergency) {
+                        listOfNotNull(
+                            student.emergencyContactName?.takeIf { it.isNotBlank() },
+                            student.emergencyContactPhone?.takeIf { it.isNotBlank() },
+                        ).joinToString("\n")
+                    } else {
+                        "Add an emergency contact"
+                    },
+                    mutedValue = !hasEmergency,
+                    onClick = {
+                        student.emergencyContactPhone?.takeIf { it.isNotBlank() }?.let { phone ->
+                            platformActions.openDialer(phone)
+                        } ?: onEditStudentPersonal(StudentPersonalEditSection.Emergency)
+                    },
+                    trailing = student.emergencyContactPhone?.takeIf { it.isNotBlank() }?.let { phone ->
+                        {
+                            FilledTonalButton(
+                                onClick = { platformActions.openDialer(phone) },
+                                shapes = ButtonDefaults.shapesFor(36.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Call", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    },
+                )
+
+                if (hasParents) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        ExpressiveMetricTile(
+                            caption = "Father",
+                            value = student.fatherName ?: "Not set",
+                            muted = student.fatherName.isNullOrBlank(),
+                            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 6.dp),
+                            onClick = { onEditStudentPersonal(StudentPersonalEditSection.Emergency) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ExpressiveMetricTile(
+                            caption = "Mother",
+                            value = student.motherName ?: "Not set",
+                            muted = student.motherName.isNullOrBlank(),
+                            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 24.dp),
+                            onClick = { onEditStudentPersonal(StudentPersonalEditSection.Emergency) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    if (!student.fatherName.isNullOrBlank() || !student.motherName.isNullOrBlank()) {
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            student.fatherName?.let { DetailRow("Father", it) }
-                            student.motherName?.let { DetailRow("Mother", it) }
-                        }
-                    }
                 }
             }
         }
 
-        val hasEdu = !student.seniorHighSchool.isNullOrBlank() ||
-            !student.highSchool.isNullOrBlank() ||
-            !student.elementarySchool.isNullOrBlank()
-        if (hasEdu) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle(text = "Educational background")
-                GroupedCard {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        student.seniorHighSchool?.let {
-                            DetailRow("Senior High", listOfNotNull(it, student.seniorHighYear).joinToString(" · "))
-                        }
-                        student.highSchool?.let {
-                            DetailRow("High School", listOfNotNull(it, student.highSchoolYear).joinToString(" · "))
-                        }
-                        student.elementarySchool?.let {
-                            DetailRow("Elementary", listOfNotNull(it, student.elementaryYear).joinToString(" · "))
-                        }
+        // Educational Background — Clean Timeline Cards with Year Pills (never crushes labels!)
+        val eduItems = buildList {
+            student.seniorHighSchool?.takeIf { it.isNotBlank() }?.let {
+                add(Triple("Senior High School", it, student.seniorHighYear))
+            }
+            student.highSchool?.takeIf { it.isNotBlank() }?.let {
+                add(Triple("Junior High School", it, student.highSchoolYear))
+            }
+            student.elementarySchool?.takeIf { it.isNotBlank() }?.let {
+                add(Triple("Elementary School", it, student.elementaryYear))
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ExpressiveSectionHeader(
+                title = "Educational background",
+                actionLabel = "Edit",
+                onAction = { onEditStudentPersonal(StudentPersonalEditSection.Education) },
+            )
+            if (eduItems.isEmpty()) {
+                ExpressiveInfoTile(
+                    shape = RoundedCornerShape(24.dp),
+                    icon = Icons.Outlined.School,
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
+                    caption = "School history",
+                    value = "Add your previous schools",
+                    mutedValue = true,
+                    onClick = { onEditStudentPersonal(StudentPersonalEditSection.Education) },
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    eduItems.forEachIndexed { idx, (level, school, year) ->
+                        ExpressiveInfoTile(
+                            shape = expressiveSegmentedShape(idx, eduItems.size),
+                            icon = Icons.Outlined.School,
+                            iconContainer = if (idx == 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                            iconTint = if (idx == 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            caption = level,
+                            value = school,
+                            onClick = { onEditStudentPersonal(StudentPersonalEditSection.Education) },
+                            trailing = year?.takeIf { it.isNotBlank() }?.let { y ->
+                                {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.secondaryContainer,
+                                        contentColor = colors.onSecondaryContainer,
+                                    ) {
+                                        Text(
+                                            text = y,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -820,58 +1424,103 @@ private fun ProfileOverviewSection(
 
     profile.faculty?.let { faculty ->
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(text = "Faculty dossier")
-            GroupedCard {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    DetailRow("Faculty ID", faculty.facultyIdNumber.ifBlank { account.id }, emphasize = true)
-                    faculty.department?.let { DetailRow("Department", it) }
-                    faculty.education?.let { DetailRow("Education", it) }
-                    faculty.officeHours?.let { hours ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.tertiaryContainer,
-                            contentColor = colors.onTertiaryContainer,
+            ExpressiveSectionHeader(
+                title = "Faculty dossier",
+                actionLabel = "Edit",
+                onAction = onEditFaculty,
+            )
+
+            val facRows = buildList {
+                add("officeHours")
+                if (!faculty.department.isNullOrBlank()) add("department")
+                if (!faculty.education.isNullOrBlank()) add("education")
+                if (!faculty.biography.isNullOrBlank()) add("biography")
+                if (faculty.coursesTaught.isNotEmpty()) add("courses")
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                facRows.forEachIndexed { idx, key ->
+                    val shape = expressiveSegmentedShape(idx, facRows.size)
+                    when (key) {
+                        "officeHours" -> ExpressiveInfoTile(
+                            shape = shape,
+                            icon = Icons.Outlined.Schedule,
+                            iconContainer = colors.primaryContainer,
+                            iconTint = colors.onPrimaryContainer,
+                            caption = "Consultation & office hours",
+                            value = faculty.officeHours ?: "Add your office hours",
+                            mutedValue = faculty.officeHours.isNullOrBlank(),
+                            onClick = onEditFaculty,
+                        )
+
+                        "department" -> ExpressiveInfoTile(
+                            shape = shape,
+                            icon = Icons.Outlined.School,
+                            iconContainer = colors.secondaryContainer,
+                            iconTint = colors.onSecondaryContainer,
+                            caption = "Department · ID ${faculty.facultyIdNumber.ifBlank { account.id }}",
+                            value = faculty.department!!,
+                            onClick = onEditFaculty,
+                        )
+
+                        "education" -> ExpressiveInfoTile(
+                            shape = shape,
+                            icon = Icons.Outlined.Badge,
+                            iconContainer = colors.surfaceContainerHigh,
+                            iconTint = colors.onSurfaceVariant,
+                            caption = "Academic credentials",
+                            value = faculty.education!!,
+                            onClick = onEditFaculty,
+                        )
+
+                        "biography" -> ExpressiveInfoTile(
+                            shape = shape,
+                            icon = Icons.Outlined.Person,
+                            iconContainer = colors.surfaceContainerHigh,
+                            iconTint = colors.onSurfaceVariant,
+                            caption = "Biography",
+                            value = faculty.biography!!,
+                            onClick = onEditFaculty,
+                        )
+
+                        "courses" -> Surface(
                             modifier = Modifier.fillMaxWidth(),
+                            shape = shape,
+                            color = colors.surfaceContainerLow,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Consultation & office hours", style = MaterialTheme.typography.labelSmall)
-                                    Text(hours, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "COURSES TAUGHT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    faculty.coursesTaught.forEach { course ->
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.secondaryContainer,
+                                            contentColor = colors.onSecondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = course,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    if (faculty.coursesTaught.isNotEmpty()) {
-                        Text(
-                            text = "Courses taught",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            faculty.coursesTaught.forEach { courseCode ->
-                                StatusPill(text = courseCode, tone = StatusTone.Primary)
-                            }
-                        }
-                    }
-                    KoButton(
-                        text = "Edit phone, hours & bio",
-                        onClick = onEditFaculty,
-                        variant = KoButtonVariant.Tonal,
-                        size = KoButtonSize.Medium,
-                        leadingIcon = Icons.Outlined.Edit,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -879,101 +1528,144 @@ private fun ProfileOverviewSection(
 
     if (account.role == PortalRole.Admin && profile.student == null && profile.faculty == null) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(text = "Administration profile")
-            GroupedCard {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    DetailRow("Account ID", account.id, emphasize = true)
-                    profile.position?.let { DetailRow("Position", it) }
-                    profile.department?.let { DetailRow("Office", it) }
-                    DetailRow("Role scope", profile.role.ifBlank { "Administrator" }.replace('_', ' ').replaceFirstChar { it.uppercase() })
-                    DetailRow("Campus server", institution.subtitle)
-                    DetailRow("Enabled modules", "${institution.capabilities.size} capabilities")
+            ExpressiveSectionHeader(title = "Administrative office")
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                ExpressiveInfoTile(
+                    shape = expressiveSegmentedShape(0, 3),
+                    icon = Icons.Outlined.AdminPanelSettings,
+                    iconContainer = colors.primaryContainer,
+                    iconTint = colors.onPrimaryContainer,
+                    caption = "Position & office",
+                    value = listOfNotNull(
+                        profile.position?.takeIf { it.isNotBlank() },
+                        profile.department?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifEmpty { "Portal Administrator" },
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    ExpressiveMetricTile(
+                        caption = "Account ID",
+                        value = account.id,
+                        muted = false,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExpressiveMetricTile(
+                        caption = "Role scope",
+                        value = profile.role.ifBlank { "Administrator" }
+                            .replace('_', ' ')
+                            .replaceFirstChar { it.uppercase() },
+                        muted = false,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
+                ExpressiveInfoTile(
+                    shape = expressiveSegmentedShape(2, 3),
+                    icon = Icons.Outlined.Dns,
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
+                    caption = "Campus server",
+                    value = "${institution.subtitle} · ${institution.capabilities.size} enabled modules",
+                )
             }
         }
     }
 
-    // 3. Academic Term & School Year Switcher (All Roles)
+    // 3. Academic Term & School Year Preferences
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Academic period")
+        ExpressiveSectionHeader(title = "Academic period")
         AcademicTermPreferencesCard(
             termPrefs = termPrefs,
             serverUrl = institution.serverUrl.takeIf { !institution.isDemo },
             bearerToken = liveToken,
-            onUpdated = onTermPrefsUpdated,
-            onSyncPortal = onSyncPortal,
+            onUpdated = onTermUpdated,
+            onSyncPortal = onSyncNow,
         )
     }
 }
 
+// ── Security Tab ──────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileSecuritySection(
+private fun SecurityTabContent(
     account: PortalAccount,
     institution: InstitutionBrandConfig,
-    canChangeServer: Boolean,
-    liveToken: String?,
-    deviceTokenCount: Int,
+    isLive: Boolean,
+    activeDeviceCount: Int,
     biometricLockEnabled: Boolean,
     onBiometricLockChange: (Boolean) -> Unit,
     offlineOnlyMode: Boolean,
     onOfflineModeChange: (Boolean) -> Unit,
     lastSyncedAt: String?,
+    canChangeServer: Boolean,
     platformActions: PlatformActions,
-    onOpenActiveDevices: () -> Unit,
+    onOpenDevices: () -> Unit,
     onOpenChangePassword: () -> Unit,
     onOpenPasskeys: () -> Unit,
     onOpenServerConnect: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val authCapability = rememberDeviceAuthCapability(platformActions)
+    val authCap = rememberDeviceAuthCapability(platformActions)
     var lockTestMessage by remember { mutableStateOf<String?>(null) }
-
-    val lockSubtitle = when (authCapability) {
-        DeviceAuthCapability.BiometricAndDeviceLock ->
-            "Fingerprint, face, or device screen lock · hides Recents"
-        DeviceAuthCapability.DeviceLockOnly ->
-            "Built-in device screen lock (PIN/pattern) · hides Recents"
-        DeviceAuthCapability.NotEnrolled ->
-            "No screen lock set on this device yet — set up below"
-    }
+    val hasPasskeys = isLive && institution.supports(KoCapabilities.AUTH_PASSKEYS)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Sessions & credentials")
-        GroupedCard {
-            ProfileActionRow(
+        ExpressiveSectionHeader(title = "Sessions & credentials")
+        val secCount = if (hasPasskeys) 3 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(0, secCount),
                 icon = Icons.Outlined.Devices,
+                iconContainer = colors.primaryContainer,
+                iconTint = colors.onPrimaryContainer,
                 title = "Active devices & sessions",
-                subtitle = if (deviceTokenCount > 0) {
-                    "$deviceTokenCount active session(s) · inspect or revoke tokens"
+                subtitle = if (activeDeviceCount > 0) {
+                    "$activeDeviceCount active session(s) · inspect or revoke tokens"
                 } else {
-                    "Manage signed-in mobile devices for ${account.id}"
+                    "Review mobile & API tokens signed in to your account"
                 },
-                onClick = onOpenActiveDevices,
+                onClick = onOpenDevices,
                 trailing = {
-                    StatusPill(
-                        text = if (deviceTokenCount > 0) "$deviceTokenCount" else "Manage",
-                        tone = StatusTone.Primary,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = activeDeviceCount.toString(),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 },
             )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            ProfileActionRow(
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(1, secCount),
                 icon = Icons.Outlined.Lock,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
                 title = "Change password",
-                subtitle = if (liveToken != null) {
-                    "Update your password and revoke other sessions"
+                subtitle = if (isLive) {
+                    "Update your ${institution.name} password"
                 } else {
                     "Managed by your registrar or IT office"
                 },
                 onClick = onOpenChangePassword,
             )
-            if (liveToken != null && institution.supports(KoCapabilities.AUTH_PASSKEYS)) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                ProfileActionRow(
+            if (hasPasskeys) {
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(2, secCount),
                     icon = Icons.Outlined.Key,
+                    iconContainer = colors.tertiaryContainer,
+                    iconTint = colors.onTertiaryContainer,
                     title = "Passkeys",
-                    subtitle = "Add or remove passkeys for passwordless sign-in",
+                    subtitle = "Passwordless sign-in with fingerprint or security key",
                     onClick = onOpenPasskeys,
                 )
             }
@@ -981,26 +1673,44 @@ private fun ProfileSecuritySection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Device protection")
-        GroupedCard {
-            KoSwitchRow(
-                icon = Icons.Outlined.Fingerprint,
-                title = "Biometric & device lock",
-                subtitle = lockSubtitle,
-                checked = biometricLockEnabled,
-                onCheckedChange = onBiometricLockChange,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            if (authCapability == DeviceAuthCapability.NotEnrolled) {
-                ProfileActionRow(
+        ExpressiveSectionHeader(title = "Device protection")
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(0, 2),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Fingerprint,
+                    title = "Biometric & device lock",
+                    subtitle = when (authCap) {
+                        DeviceAuthCapability.BiometricAndDeviceLock ->
+                            "Fingerprint, face, or device screen lock · hides Recents"
+                        DeviceAuthCapability.DeviceLockOnly ->
+                            "Built-in device screen lock (PIN/pattern) · hides Recents"
+                        DeviceAuthCapability.NotEnrolled ->
+                            "No screen lock set on this device yet — set up below"
+                    },
+                    checked = biometricLockEnabled,
+                    onCheckedChange = onBiometricLockChange,
+                )
+            }
+            if (authCap == DeviceAuthCapability.NotEnrolled) {
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(1, 2),
                     icon = Icons.Outlined.Lock,
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
                     title = "Set up biometrics or screen lock",
                     subtitle = "Open Android security settings to add a PIN or fingerprint",
                     onClick = { platformActions.openDeviceLockSetup() },
                 )
             } else {
-                ProfileActionRow(
-                    icon = Icons.Outlined.Fingerprint,
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(1, 2),
+                    icon = Icons.Outlined.Security,
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
                     title = "Test device unlock",
                     subtitle = lockTestMessage ?: "Verify biometric or device screen lock now",
                     onClick = {
@@ -1017,60 +1727,78 @@ private fun ProfileSecuritySection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Campus server & offline sync")
-        GroupedCard {
-            ProfileActionRow(
+        ExpressiveSectionHeader(title = "Campus server & offline sync")
+        val showSyncRows = !institution.isDemo
+        val serverCount = if (showSyncRows) 3 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(0, serverCount),
                 icon = Icons.Outlined.Dns,
+                iconContainer = colors.secondaryContainer,
+                iconTint = colors.onSecondaryContainer,
                 title = institution.name,
-                subtitle = if (canChangeServer) {
-                    "${institution.subtitle} · ${institution.capabilities.size} capabilities"
+                subtitle = if (institution.isDemo) {
+                    "Built-in preview campus · ${institution.capabilities.size} capabilities"
                 } else {
-                    "${institution.subtitle} · White-label build"
+                    "${institution.subtitle} · ${institution.capabilities.size} capabilities"
                 },
                 onClick = if (canChangeServer) onOpenServerConnect else null,
-                trailing = {
-                    StatusPill(
-                        text = if (canChangeServer) "Switch" else "Locked",
-                        tone = if (canChangeServer) StatusTone.Primary else StatusTone.Neutral,
-                    )
+                trailing = if (canChangeServer) {
+                    {
+                        ExpressiveMiniActionPill(
+                            text = "Switch",
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            onClick = onOpenServerConnect,
+                        )
+                    }
+                } else {
+                    null
                 },
             )
-            if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                KoSwitchRow(
-                    icon = Icons.Outlined.CloudOff,
-                    title = "Work offline (manual sync only)",
-                    subtitle = "Use saved schedule, grades & tuition offline until you tap Sync",
-                    checked = offlineOnlyMode,
-                    onCheckedChange = onOfflineModeChange,
-                )
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                ProfileActionRow(
+            if (showSyncRows) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSegmentedShape(1, serverCount),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    KoSwitchRow(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "Offline-only mode",
+                        subtitle = if (offlineOnlyMode) {
+                            "Serving cached records only — network calls paused"
+                        } else {
+                            "Use cached data without contacting ${institution.subtitle}"
+                        },
+                        checked = offlineOnlyMode,
+                        onCheckedChange = onOfflineModeChange,
+                    )
+                }
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(2, serverCount),
                     icon = Icons.Outlined.Sync,
-                    title = "Fetch latest changes",
-                    subtitle = if (!lastSyncedAt.isNullOrBlank()) {
-                        "Last synced: $lastSyncedAt"
-                    } else {
-                        "Tap while online to refresh your campus records"
-                    },
-                    onClick = onSyncNow,
-                    trailing = { StatusPill(text = "Sync", tone = StatusTone.Primary) },
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
+                    title = "Sync campus data now",
+                    subtitle = lastSyncedAt?.let { "Last synced: $it" } ?: "Tap to refresh records for offline use",
+                    onClick = if (!offlineOnlyMode) onSyncNow else null,
                 )
             }
         }
     }
 }
 
+// ── Preferences Tab ───────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileSettingsSection(
-    account: PortalAccount,
-    preferences: AppPreferences,
+private fun PreferencesTabContent(
+    isFaculty: Boolean,
+    institution: InstitutionBrandConfig,
     themePreference: ThemePreference,
     onThemePreferenceChange: (ThemePreference) -> Unit,
     appTheme: AppColorTheme,
     onAppThemeChange: (AppColorTheme) -> Unit,
-    institution: InstitutionBrandConfig,
-    isFaculty: Boolean,
     notifyClasses: Boolean,
     onNotifyClassesChange: (Boolean) -> Unit,
     notifyGrades: Boolean,
@@ -1080,231 +1808,317 @@ private fun ProfileSettingsSection(
     notifyDues: Boolean,
     onNotifyDuesChange: (Boolean) -> Unit,
     reminderStatus: String?,
-    onSendTestReminder: () -> Unit,
-    onOpenPushSheet: () -> Unit,
-    onOpenDialog: (ProfileDialog) -> Unit,
+    preferences: AppPreferences,
     appVersionName: String,
+    updateRepo: String,
     onCheckForUpdates: (() -> Unit)?,
-    onRequestSignOut: () -> Unit,
+    onOpenPush: () -> Unit,
+    onOpenDialog: (ProfileDialog) -> Unit,
+    onSignOutRequest: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Appearance")
-        AppearanceCard(
-            themePreference = themePreference,
-            onThemePreferenceChange = onThemePreferenceChange,
-            appTheme = appTheme,
-            onAppThemeChange = onAppThemeChange,
-            schoolBrandName = institution.name,
-            schoolBrandHex = institution.primaryColorHex,
-        )
+        ExpressiveSectionHeader(title = "Appearance")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.SettingsBrightness,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Theme mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    KoSegmentedTrack(
+                        items = ThemePreference.entries,
+                        selected = themePreference,
+                        onSelect = onThemePreferenceChange,
+                        label = { it.label },
+                        icon = {
+                            when (it) {
+                                ThemePreference.System -> Icons.Outlined.SettingsBrightness
+                                ThemePreference.Light -> Icons.Outlined.LightMode
+                                ThemePreference.Dark -> Icons.Outlined.DarkMode
+                            }
+                        },
+                    )
+                    Text(
+                        text = when (themePreference) {
+                            ThemePreference.System -> "Following your device setting."
+                            ThemePreference.Light -> "Always light."
+                            ThemePreference.Dark -> "Always dark."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Palette,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Colour palette",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (appTheme == AppColorTheme.KoAkademy && !institution.isDemo) {
+                                institution.name
+                            } else {
+                                appTheme.label
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    AppColorTheme.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            pair.forEach { option ->
+                                ThemeSwatchCard(
+                                    theme = option,
+                                    selected = appTheme == option,
+                                    schoolBrandName = if (option == AppColorTheme.KoAkademy && !institution.isDemo) {
+                                        institution.name
+                                    } else {
+                                        null
+                                    },
+                                    schoolBrandHex = institution.primaryColorHex,
+                                    onSelect = { onAppThemeChange(option) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Notifications")
-        GroupedCard {
-            KoSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = "Class reminders (15 min)",
-                subtitle = "Alert before scheduled sessions start",
-                checked = notifyClasses,
-                onCheckedChange = onNotifyClassesChange,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            KoSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = if (isFaculty) "Submissions & grading" else "Grades posted",
-                subtitle = if (isFaculty) {
-                    "New student work and encoding deadlines"
-                } else {
-                    "When an instructor releases a rating"
-                },
-                checked = notifyGrades,
-                onCheckedChange = onNotifyGradesChange,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            KoSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = if (isFaculty) "Dean & registrar memos" else "Announcements",
-                subtitle = if (isFaculty) {
-                    "Department meetings and calendar updates"
-                } else {
-                    "Registrar and college notices"
-                },
-                checked = notifyAnnouncements,
-                onCheckedChange = onNotifyAnnouncementsChange,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            KoSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = if (isFaculty) "Inbox messages" else "Payment reminders",
-                subtitle = if (isFaculty) {
-                    "Student requests and office correspondence"
-                } else {
-                    "Tuition due dates and balances"
-                },
-                checked = notifyDues,
-                onCheckedChange = onNotifyDuesChange,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            ProfileActionRow(
+        ExpressiveSectionHeader(title = "Notifications & alerts")
+        val notifRows = if (isFaculty) 4 else 5
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(0, notifRows),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = if (isFaculty) "Teaching schedule reminders" else "Class reminders",
+                    subtitle = "15 minutes before each session",
+                    checked = notifyClasses,
+                    onCheckedChange = onNotifyClassesChange,
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(1, notifRows),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = if (isFaculty) "Grade submission reminders" else "Grade releases",
+                    subtitle = if (isFaculty) "Deadlines and pending class rosters" else "Alert as soon as grades are posted",
+                    checked = notifyGrades,
+                    onCheckedChange = onNotifyGradesChange,
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(2, notifRows),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "Campus announcements",
+                    subtitle = "Registrar and department bulletins",
+                    checked = notifyAnnouncements,
+                    onCheckedChange = onNotifyAnnouncementsChange,
+                )
+            }
+            if (!isFaculty) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSegmentedShape(3, notifRows),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    KoSwitchRow(
+                        icon = Icons.Outlined.Notifications,
+                        title = "Tuition due alerts",
+                        subtitle = "Reminders before payment deadlines",
+                        checked = notifyDues,
+                        onCheckedChange = onNotifyDuesChange,
+                    )
+                }
+            }
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(notifRows - 1, notifRows),
                 icon = Icons.Outlined.NotificationsActive,
-                title = "Send test reminder",
-                subtitle = reminderStatus ?: "Preview a live Android notification now",
-                onClick = onSendTestReminder,
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            ProfileActionRow(
-                icon = Icons.Outlined.Sync,
+                iconContainer = colors.tertiaryContainer,
+                iconTint = colors.onTertiaryContainer,
                 title = "Self-hosted push & sync",
-                subtitle = if (preferences.backgroundPollingEnabled) {
-                    if (!preferences.ntfyServerUrl.isNullOrBlank()) "Stage 1 polling + Stage 2 ntfy active"
-                    else "Stage 1 periodic background sync active"
-                } else {
-                    "Stage 1 polling · Stage 2 ntfy · zero Google dependency"
+                subtitle = when {
+                    !preferences.ntfyServerUrl.isNullOrBlank() && !preferences.ntfyTopic.isNullOrBlank() ->
+                        "ntfy connected · ${preferences.ntfyTopic}"
+                    preferences.backgroundPollingEnabled -> "Background sync active (every 30 min)"
+                    else -> "Optional background polling & ntfy / UnifiedPush"
                 },
-                onClick = onOpenPushSheet,
+                onClick = onOpenPush,
+            )
+        }
+        reminderStatus?.let { status ->
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(text = "Support & app")
-        GroupedCard {
-            ProfileActionRow(
+        ExpressiveSectionHeader(title = "Support & about")
+        val hasUpdates = onCheckForUpdates != null && updateRepo.isNotBlank()
+        val supportCount = if (hasUpdates) 4 else 3
+        var idx = 0
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
                 icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                title = "Help and support",
-                subtitle = "Registrar, IT helpdesk and enrollment",
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
+                title = "Help & support",
+                subtitle = "Registrar & IT helpdesk contacts",
                 onClick = { onOpenDialog(ProfileDialog.Support) },
             )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            ProfileActionRow(
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
                 icon = Icons.Outlined.PrivacyTip,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
                 title = "Privacy",
-                subtitle = "What this build stores on your device",
+                subtitle = "What stays on this device",
                 onClick = { onOpenDialog(ProfileDialog.Privacy) },
             )
-            if (onCheckForUpdates != null) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                val versionLabel = appVersionName.takeIf { it.isNotBlank() }?.let { "v$it" } ?: "Installed"
-                ProfileActionRow(
+            if (hasUpdates) {
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(idx++, supportCount),
                     icon = Icons.Outlined.SystemUpdate,
+                    iconContainer = colors.primaryContainer,
+                    iconTint = colors.onPrimaryContainer,
                     title = "App updates",
-                    subtitle = "$versionLabel · Check GitHub Releases",
+                    subtitle = "v${appVersionName.ifBlank { "1.0" }} · Check GitHub releases",
                     onClick = onCheckForUpdates,
                 )
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            ProfileActionRow(
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx, supportCount),
                 icon = Icons.Outlined.Info,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
                 title = "About ${institution.name}",
-                subtitle = "Version ${appVersionName.ifBlank { "1.0" }} · self-hosted by your institution",
+                subtitle = "Version ${appVersionName.ifBlank { "1.0" }}",
                 onClick = { onOpenDialog(ProfileDialog.About) },
             )
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        KoButton(
-            text = "Sign out",
-            onClick = onRequestSignOut,
-            variant = KoButtonVariant.Danger,
-            size = KoButtonSize.Large,
-            leadingIcon = Icons.AutoMirrored.Outlined.Logout,
-            modifier = Modifier.fillMaxWidth(),
+    Button(
+        onClick = onSignOutRequest,
+        shapes = ButtonDefaults.shapesFor(52.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.errorContainer,
+            contentColor = colors.onErrorContainer,
+        ),
+        contentPadding = PaddingValues(vertical = 15.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
         )
-        Text(
-            text = "Signed in as ${account.id} · ${account.role.portalName}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
-        )
+        Spacer(Modifier.width(8.dp))
+        Text("Sign out", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
+// ── Reusable Material 3 Expressive Profile Building Blocks ───────────────────
+
 @Composable
-private fun AppearanceCard(
-    themePreference: ThemePreference,
-    onThemePreferenceChange: (ThemePreference) -> Unit,
-    appTheme: AppColorTheme,
-    onAppThemeChange: (AppColorTheme) -> Unit,
-    schoolBrandName: String?,
-    schoolBrandHex: String?,
+private fun ExpressiveSectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    GroupedCard {
-        Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.SettingsBrightness,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(text = "Theme mode", style = MaterialTheme.typography.labelLarge)
-            }
-            Spacer(Modifier.height(10.dp))
-            KoSegmentedTrack(
-                items = ThemePreference.entries,
-                selected = themePreference,
-                onSelect = onThemePreferenceChange,
-                label = { it.label },
-                icon = { option ->
-                    when (option) {
-                        ThemePreference.System -> Icons.Outlined.SettingsBrightness
-                        ThemePreference.Light -> Icons.Outlined.LightMode
-                        ThemePreference.Dark -> Icons.Outlined.DarkMode
-                    }
-                },
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = when (themePreference) {
-                    ThemePreference.System -> "Following your device setting."
-                    ThemePreference.Light -> "Always light, regardless of your device setting."
-                    ThemePreference.Dark -> "Always dark, regardless of your device setting."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(22.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = null,
-                    tint = colors.tertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Colour theme",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = appTheme.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            val themes = AppColorTheme.entries
-            themes.chunked(2).forEachIndexed { rowIndex, row ->
-                if (rowIndex > 0) Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { option ->
-                        ThemeCard(
-                            theme = option,
-                            selected = option == appTheme,
-                            schoolBrandName = schoolBrandName,
-                            schoolBrandHex = schoolBrandHex,
-                            onSelect = { onAppThemeChange(option) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+        )
+        if (actionLabel != null && onAction != null) {
+            Surface(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onAction),
+                shape = CircleShape,
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -1312,11 +2126,203 @@ private fun AppearanceCard(
 }
 
 @Composable
-private fun ThemeCard(
+private fun ExpressiveInfoTile(
+    shape: Shape,
+    icon: ImageVector,
+    iconContainer: Color,
+    iconTint: Color,
+    caption: String,
+    value: String,
+    mutedValue: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = iconContainer,
+                contentColor = iconTint,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (mutedValue) FontWeight.Normal else FontWeight.Medium,
+                    color = if (mutedValue) colors.onSurfaceVariant.copy(alpha = 0.7f) else colors.onSurface,
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(10.dp))
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveMetricTile(
+    caption: String,
+    value: String,
+    muted: Boolean,
+    shape: Shape,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = if (muted) FontWeight.Normal else FontWeight.SemiBold,
+                color = if (muted) colors.onSurfaceVariant.copy(alpha = 0.65f) else colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveActionTile(
+    shape: Shape,
+    icon: ImageVector,
+    iconContainer: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = iconContainer,
+                contentColor = iconTint,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (trailing != null) {
+                trailing()
+            } else if (onClick != null) {
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.outline,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveMiniActionPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ThemeSwatchCard(
     theme: AppColorTheme,
     selected: Boolean,
-    schoolBrandName: String?,
-    schoolBrandHex: String?,
+    schoolBrandName: String? = null,
+    schoolBrandHex: String? = null,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1329,7 +2335,7 @@ private fun ThemeCard(
         !schoolBrandHex.equals("#3B5BDB", ignoreCase = true)
     val labelText = if (customBrandActive) schoolBrandName else theme.label
     val descriptionText = if (customBrandActive) "Connected school brand palette" else theme.description
-    val shape = MaterialTheme.shapes.large
+    val shape = RoundedCornerShape(20.dp)
 
     Surface(
         modifier = modifier.clip(shape).clickable(onClick = onSelect),

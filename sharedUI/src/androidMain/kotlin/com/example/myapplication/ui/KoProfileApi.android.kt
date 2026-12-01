@@ -30,6 +30,132 @@ actual suspend fun fetchUserProfile(
     KoApiResult.Success(parsed)
 }
 
+internal fun buildUserProfileUpdateJson(payload: UserProfileUpdatePayload): String {
+    fun optStr(value: String?): KoJson =
+        value?.trim()?.takeIf { it.isNotEmpty() }?.let { KoJson.Str(it) } ?: KoJson.Null
+
+    return KoJson.Obj(
+        linkedMapOf(
+            "name" to KoJson.Str(payload.name.trim()),
+            "email" to KoJson.Str(payload.email.trim()),
+            "phone" to optStr(payload.phone),
+            "address" to optStr(payload.address),
+            "city" to optStr(payload.city),
+            "state" to optStr(payload.state),
+            "country" to optStr(payload.country),
+            "postal_code" to optStr(payload.postalCode),
+            "bio" to optStr(payload.bio),
+            "website" to optStr(payload.website),
+        ),
+    ).toJsonText()
+}
+
+internal fun buildStudentPersonalUpdateJson(payload: StudentPersonalUpdatePayload): String {
+    fun optStr(value: String?): KoJson =
+        value?.trim()?.takeIf { it.isNotEmpty() }?.let { KoJson.Str(it) } ?: KoJson.Null
+
+    return KoJson.Obj(
+        linkedMapOf(
+            "birth_date" to optStr(payload.birthDate),
+            "gender" to optStr(payload.gender),
+            "civil_status" to optStr(payload.civilStatus),
+            "nationality" to optStr(payload.nationality),
+            "religion" to optStr(payload.religion),
+            "emergency_contact_name" to optStr(payload.emergencyContactName),
+            "emergency_contact_phone" to optStr(payload.emergencyContactPhone),
+            "emergency_contact_relationship" to optStr(payload.emergencyContactRelationship),
+            "personal_contact" to optStr(payload.personalContact),
+            "facebook" to optStr(payload.facebook),
+            "father_name" to optStr(payload.fatherName),
+            "mother_name" to optStr(payload.motherName),
+            "senior_high_school" to optStr(payload.seniorHighSchool),
+            "senior_high_year_graduated" to optStr(payload.seniorHighYear),
+            "high_school" to optStr(payload.highSchool),
+            "high_school_year_graduated" to optStr(payload.highSchoolYear),
+            "elementary_school" to optStr(payload.elementarySchool),
+            "elementary_year_graduated" to optStr(payload.elementaryYear),
+        ),
+    ).toJsonText()
+}
+
+actual suspend fun updateUserProfile(
+    serverUrl: String,
+    bearerToken: String,
+    payload: UserProfileUpdatePayload,
+): KoApiResult<UserProfileSnapshot?> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val json = buildUserProfileUpdateJson(payload)
+    var res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/me",
+        method = "PUT",
+        bearerToken = bearerToken,
+        jsonBody = json,
+    )
+    if (res.code == 405) {
+        res = executeApiRequest(
+            endpoint = "$cleanBase/api/v1/profile/me",
+            method = "PATCH",
+            bearerToken = bearerToken,
+            jsonBody = json,
+        )
+    }
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure(
+            "Your campus server hasn't enabled mobile profile sync yet.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299) {
+        return@withContext KoApiResult.Failure(
+            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update profile (HTTP ${res.code}).",
+        )
+    }
+    KoApiResult.Success(res.body.takeIf { it.isNotBlank() }?.let(::parseUserProfileSnapshot))
+}
+
+actual suspend fun updateStudentProfile(
+    serverUrl: String,
+    bearerToken: String,
+    payload: StudentPersonalUpdatePayload,
+): KoApiResult<UserProfileSnapshot?> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val json = buildStudentPersonalUpdateJson(payload)
+    var res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/student",
+        method = "PUT",
+        bearerToken = bearerToken,
+        jsonBody = json,
+    )
+    if (res.code == 405) {
+        res = executeApiRequest(
+            endpoint = "$cleanBase/api/v1/profile/student",
+            method = "PATCH",
+            bearerToken = bearerToken,
+            jsonBody = json,
+        )
+    }
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure(
+            "Student personal info sync is not enabled on this server yet.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299) {
+        return@withContext KoApiResult.Failure(
+            res.error ?: extractApiErrorMessage(res.body) ?: "Could not update personal details (HTTP ${res.code}).",
+        )
+    }
+    KoApiResult.Success(res.body.takeIf { it.isNotBlank() }?.let(::parseUserProfileSnapshot))
+}
+
 actual suspend fun updateFacultyProfile(
     serverUrl: String,
     bearerToken: String,

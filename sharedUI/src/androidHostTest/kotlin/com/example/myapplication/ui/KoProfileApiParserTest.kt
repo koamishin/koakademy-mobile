@@ -139,4 +139,54 @@ class KoProfileApiParserTest {
         assertEquals(2026, prefs.schoolYearStart)
         assertEquals("2026-2027", prefs.schoolYearLabel)
     }
+
+    @Test
+    fun buildsAccountAndStudentPersonalUpdatePayloadsAndUpdatesSnapshot() {
+        val base = UserProfileSnapshot(
+            id = "101",
+            name = "Ada Santos",
+            email = "ada@school.edu",
+            role = "student",
+            student = StudentProfileDetails(studentId = "2024-00123", fullName = "Ada Santos"),
+        )
+        val (initialPct, initialMissing) = base.completeness()
+        assertEquals(0, initialPct)
+        assertEquals(5, initialMissing.size)
+
+        val accountPayload = UserProfileUpdatePayload(
+            name = "Ada M. Santos",
+            email = "ada.m@school.edu",
+            phone = "+63 917 482 1034",
+            address = "42 Katipunan Ave",
+            city = "Quezon City",
+            country = "Philippines",
+            bio = "CS sophomore",
+        )
+        val accountJson = assertNotNull(parseKoJson(buildUserProfileUpdateJson(accountPayload)) as? KoJson.Obj)
+        assertEquals("Ada M. Santos", accountJson.str("name"))
+        assertEquals("Quezon City", accountJson.str("city"))
+
+        val personalPayload = StudentPersonalUpdatePayload(
+            birthDate = "2005-08-14",
+            gender = "Female",
+            civilStatus = "Single",
+            nationality = "Filipino",
+            emergencyContactName = "Elena Santos",
+            emergencyContactPhone = "+63 917 555 0198",
+            emergencyContactRelationship = "Mother",
+        )
+        val personalJson = assertNotNull(parseKoJson(buildStudentPersonalUpdateJson(personalPayload)) as? KoJson.Obj)
+        assertEquals("2005-08-14", personalJson.str("birth_date"))
+        assertEquals("Elena Santos", personalJson.str("emergency_contact_name"))
+
+        val updated = base
+            .withAccountUpdate(accountPayload)
+            .withStudentPersonalUpdate(personalPayload)
+        assertEquals("Ada M. Santos", updated.name)
+        assertEquals("42 Katipunan Ave, Quezon City, Philippines", updated.fullLocation)
+        assertEquals("Elena Santos", updated.student?.emergencyContactName)
+        val (updatedPct, remainingMissing) = updated.completeness()
+        assertEquals(100, updatedPct)
+        assertEquals(emptyList(), remainingMissing)
+    }
 }
