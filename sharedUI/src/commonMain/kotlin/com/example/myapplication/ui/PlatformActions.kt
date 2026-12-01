@@ -75,6 +75,8 @@ enum class HapticPattern {
 
 /** Platform-native mobile actions behind a KMP expect/actual boundary. */
 interface PlatformActions {
+    fun isNetworkAvailable(): Boolean = true
+
     fun shareText(title: String, body: String)
     fun copyToClipboard(label: String, text: String)
     fun openEmail(email: String, subject: String = "", body: String = "")

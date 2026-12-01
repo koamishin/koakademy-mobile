@@ -30,7 +30,12 @@ sealed interface KoPortalSyncResult<out T> {
         val account: PortalAccount,
         val rawJson: String,
         val syncedAt: String,
+        val etag: String? = null,
     ) : KoPortalSyncResult<T>
+
+    data class NotModified(
+        val syncedAt: String,
+    ) : KoPortalSyncResult<Nothing>
 
     data class Failure(
         val message: String,
@@ -58,6 +63,7 @@ expect suspend fun fetchStudentPortalFromServer(
     serverUrl: String,
     token: String,
     fallbackAccount: PortalAccount,
+    ifNoneMatch: String? = null,
 ): KoPortalSyncResult<StudentPortalData>
 
 /** Fetches live faculty profile, assigned classes, schedules, and student rosters. */
@@ -83,6 +89,7 @@ expect suspend fun fetchAdminPortalFromServer(
     serverUrl: String,
     token: String,
     fallbackAccount: PortalAccount,
+    ifNoneMatch: String? = null,
 ): KoPortalSyncResult<AdminPortalData>
 
 /** Verifies a scanned or typed student ID/email against `$serverUrl/api/students/verify`. */

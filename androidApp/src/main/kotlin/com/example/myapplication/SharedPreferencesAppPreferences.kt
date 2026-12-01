@@ -173,6 +173,18 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_LAST_SYNCED_AT, value).apply()
         }
 
+    override var offlineOnlyMode: Boolean
+        get() = storage.getBoolean(KEY_OFFLINE_ONLY_MODE, false)
+        set(value) {
+            storage.edit().putBoolean(KEY_OFFLINE_ONLY_MODE, value).apply()
+        }
+
+    override var cachedPortalEtag: String?
+        get() = storage.getString(KEY_CACHED_PORTAL_ETAG, null)
+        set(value) {
+            storage.edit().putString(KEY_CACHED_PORTAL_ETAG, value).apply()
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
@@ -200,6 +212,8 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_CACHED_FACULTY_PORTAL_JSON = "cached_faculty_portal_json"
         const val KEY_CACHED_ADMIN_PORTAL_JSON = "cached_admin_portal_json"
         const val KEY_LAST_SYNCED_AT = "last_synced_at"
+        const val KEY_OFFLINE_ONLY_MODE = "offline_only_mode"
+        const val KEY_CACHED_PORTAL_ETAG = "cached_portal_etag"
         const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
     }
 }

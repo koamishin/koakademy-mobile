@@ -104,6 +104,12 @@ interface AppPreferences {
     /** ISO-8601 timestamp or display label of the most recent successful portal sync. */
     var lastSyncedAt: String?
 
+    /** When true, keep using saved offline data and only hit the server on explicit manual refresh. */
+    var offlineOnlyMode: Boolean
+
+    /** Cached HTTP ETag from the most recent portal fetch for lightweight If-None-Match checks. */
+    var cachedPortalEtag: String?
+
     /** App update versionName the user chose to skip (so the prompt does not repeat). */
     var skippedUpdateVersion: String?
 }
@@ -135,5 +141,7 @@ class InMemoryAppPreferences(
     override var cachedFacultyPortalJson: String? = null,
     override var cachedAdminPortalJson: String? = null,
     override var lastSyncedAt: String? = null,
+    override var offlineOnlyMode: Boolean = false,
+    override var cachedPortalEtag: String? = null,
     override var skippedUpdateVersion: String? = null,
 ) : AppPreferences

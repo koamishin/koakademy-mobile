@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -318,6 +319,9 @@ fun PortalScreen(
     adminDataOverride: AdminPortalData? = null,
     authToken: String? = null,
     syncState: PortalSyncState = PortalSyncState.Demo,
+    offlineOnlyMode: Boolean = false,
+    onToggleOfflineMode: (Boolean) -> Unit = {},
+    lastSyncedAt: String? = null,
     onRetrySync: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -427,8 +431,24 @@ fun PortalScreen(
                 actions = {
                     if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
                         IconButton(
+                            onClick = { onToggleOfflineMode(!offlineOnlyMode) },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (offlineOnlyMode) {
+                                    "Offline mode enabled. Tap to go online"
+                                } else {
+                                    "Enable offline mode"
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = if (offlineOnlyMode) Icons.Outlined.CloudOff else Icons.Outlined.CloudDone,
+                                contentDescription = null,
+                                tint = if (offlineOnlyMode) colors.tertiary else colors.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
                             onClick = onRetrySync,
-                            modifier = Modifier.semantics { contentDescription = "Refresh campus data" },
+                            modifier = Modifier.semantics { contentDescription = "Fetch latest campus data" },
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
@@ -482,6 +502,8 @@ fun PortalScreen(
             if (showSyncBanner) {
                 SyncStatusBanner(
                     syncState = syncState,
+                    offlineOnlyMode = offlineOnlyMode,
+                    fallbackSyncedAt = lastSyncedAt,
                     onRetry = onRetrySync,
                     modifier = Modifier.padding(
                         top = innerPadding.calculateTopPadding() + 4.dp,
@@ -564,17 +586,28 @@ private data class SyncBannerStyle(
 @Composable
 private fun SyncStatusBanner(
     syncState: PortalSyncState,
+    offlineOnlyMode: Boolean,
+    fallbackSyncedAt: String?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val style = when (syncState) {
-        is PortalSyncState.OfflineCached -> SyncBannerStyle(
-            bg = colors.tertiaryContainer,
-            fg = colors.onTertiaryContainer,
-            label = "Offline · Showing saved campus data",
-            showRetry = true,
-        )
+        is PortalSyncState.OfflineCached -> {
+            val savedTime = syncState.syncedAt ?: fallbackSyncedAt
+            val prefix = if (offlineOnlyMode) "Offline mode" else "Offline"
+            val label = if (!savedTime.isNullOrBlank()) {
+                "$prefix · Saved $savedTime"
+            } else {
+                "$prefix · Showing saved campus data"
+            }
+            SyncBannerStyle(
+                bg = colors.tertiaryContainer,
+                fg = colors.onTertiaryContainer,
+                label = label,
+                showRetry = true,
+            )
+        }
         is PortalSyncState.Error -> SyncBannerStyle(
             bg = colors.errorContainer,
             fg = colors.onErrorContainer,
@@ -584,7 +617,7 @@ private fun SyncStatusBanner(
         is PortalSyncState.Syncing -> SyncBannerStyle(
             bg = colors.secondaryContainer,
             fg = colors.onSecondaryContainer,
-            label = "Syncing campus records…",
+            label = "Fetching latest campus records…",
             showRetry = false,
         )
         else -> return
@@ -614,7 +647,7 @@ private fun SyncStatusBanner(
             )
             if (style.showRetry) {
                 TextButton(onClick = onRetry) {
-                    Text("Retry")
+                    Text(if (syncState is PortalSyncState.OfflineCached) "Fetch latest" else "Retry")
                 }
             }
         }

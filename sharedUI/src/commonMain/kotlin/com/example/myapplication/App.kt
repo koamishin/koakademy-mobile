@@ -163,13 +163,26 @@ fun App(
     var liveAdminData by remember(preferences) {
         mutableStateOf(parseCachedAdminPortal(preferences.cachedAdminPortalJson))
     }
-    var refreshNonce by remember { mutableIntStateOf(0) }
+    var offlineOnlyMode by remember(preferences) {
+        mutableStateOf(preferences.offlineOnlyMode)
+    }
+    var lastSyncedAt by remember(preferences) {
+        mutableStateOf(preferences.lastSyncedAt)
+    }
+    var manualSyncNonce by remember { mutableIntStateOf(0) }
     var syncState by remember {
         mutableStateOf<PortalSyncState>(
-            if (defaultInstitution.isDemo || defaultInstitution.serverUrl.isBlank()) {
-                PortalSyncState.Demo
-            } else {
-                PortalSyncState.Syncing
+            when {
+                defaultInstitution.isDemo || defaultInstitution.serverUrl.isBlank() -> PortalSyncState.Demo
+                preferences.offlineOnlyMode -> PortalSyncState.OfflineCached(
+                    syncedAt = preferences.lastSyncedAt,
+                    reason = "Offline mode · Tap Fetch latest when online",
+                )
+                !platformActions.isNetworkAvailable() -> PortalSyncState.OfflineCached(
+                    syncedAt = preferences.lastSyncedAt,
+                    reason = "Offline · Showing saved campus data",
+                )
+                else -> PortalSyncState.Syncing
             },
         )
     }
@@ -204,12 +217,14 @@ fun App(
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
             preferences.cachedAdminPortalJson = null
+            preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
             authToken = null
             liveAccount = null
             liveStudentData = null
             liveFacultyData = null
             liveAdminData = null
+            lastSyncedAt = null
             syncState = if (selected.isDemo || selected.serverUrl.isBlank()) {
                 PortalSyncState.Demo
             } else {
@@ -255,7 +270,13 @@ fun App(
         }
         val portalState = remember(activeAccountId) { PortalSessionState() }
 
-        LaunchedEffect(activeAccountId, institution.serverUrl, institution.isDemo, authToken, refreshNonce) {
+        fun hasCachedDataForRole(role: PortalRole): Boolean = when (role) {
+            PortalRole.Student -> liveStudentData != null
+            PortalRole.Faculty -> liveFacultyData != null
+            PortalRole.Admin -> liveAdminData != null
+        }
+
+        LaunchedEffect(activeAccountId, institution.serverUrl, institution.isDemo, authToken, manualSyncNonce, offlineOnlyMode) {
             val currentServer = institution.serverUrl
             val token = authToken
             val signedIn = activeAccountId
@@ -265,22 +286,61 @@ fun App(
                 return@LaunchedEffect
             }
 
-            syncState = PortalSyncState.Syncing
             val fallback = liveAccount ?: PortalDirectory.resolve(signedIn)
+            val hasCache = hasCachedDataForRole(fallback.role)
+            val isManualSync = manualSyncNonce > 0
+
+            if (offlineOnlyMode && hasCache && !isManualSync) {
+                syncState = PortalSyncState.OfflineCached(
+                    syncedAt = lastSyncedAt,
+                    reason = "Offline mode · Tap Fetch latest when online",
+                )
+                return@LaunchedEffect
+            }
+
+            if (!platformActions.isNetworkAvailable()) {
+                syncState = if (hasCache) {
+                    PortalSyncState.OfflineCached(
+                        syncedAt = lastSyncedAt,
+                        reason = "Offline · Showing saved campus data",
+                    )
+                } else {
+                    PortalSyncState.Error("You're offline. Connect to the internet once to download your campus data.")
+                }
+                return@LaunchedEffect
+            }
+
+            syncState = PortalSyncState.Syncing
+            val etagHeader = if (hasCache) preferences.cachedPortalEtag else null
             when (fallback.role) {
                 PortalRole.Student -> {
-                    when (val res = fetchStudentPortalFromServer(currentServer, token, fallback)) {
+                    when (val res = fetchStudentPortalFromServer(currentServer, token, fallback, ifNoneMatch = etagHeader)) {
                         is KoPortalSyncResult.Success -> {
                             liveStudentData = res.data
                             liveAccount = res.account
                             preferences.cachedStudentPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
-                            syncState = PortalSyncState.Synced(res.syncedAt)
+                            lastSyncedAt = res.syncedAt
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
+                        }
+                        is KoPortalSyncResult.NotModified -> {
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Up to date · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveStudentData != null) {
-                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
                             } else {
                                 PortalSyncState.Error(res.message)
                             }
@@ -295,11 +355,21 @@ fun App(
                             preferences.cachedFacultyPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
                             preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
+                        }
+                        is KoPortalSyncResult.NotModified -> {
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
                             syncState = PortalSyncState.Synced(res.syncedAt)
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveFacultyData != null) {
-                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
                             } else {
                                 PortalSyncState.Error(res.message)
                             }
@@ -307,18 +377,33 @@ fun App(
                     }
                 }
                 PortalRole.Admin -> {
-                    when (val res = fetchAdminPortalFromServer(currentServer, token, fallback)) {
+                    when (val res = fetchAdminPortalFromServer(currentServer, token, fallback, ifNoneMatch = etagHeader)) {
                         is KoPortalSyncResult.Success -> {
                             liveAdminData = res.data
                             liveAccount = res.account
                             preferences.cachedAdminPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
-                            syncState = PortalSyncState.Synced(res.syncedAt)
+                            lastSyncedAt = res.syncedAt
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
+                        }
+                        is KoPortalSyncResult.NotModified -> {
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Up to date · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveAdminData != null) {
-                                PortalSyncState.OfflineCached(preferences.lastSyncedAt, res.message)
+                                PortalSyncState.OfflineCached(lastSyncedAt, res.message)
                             } else {
                                 PortalSyncState.Error(res.message)
                             }
@@ -339,12 +424,15 @@ fun App(
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
             preferences.cachedAdminPortalJson = null
+            preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
             authToken = null
             liveAccount = null
             liveStudentData = null
             liveFacultyData = null
             liveAdminData = null
+            lastSyncedAt = null
+            manualSyncNonce = 0
             syncState = PortalSyncState.Demo
             session.signOut()
         }
@@ -400,17 +488,27 @@ fun App(
                         session.signIn(accountId)
                     },
                     onLiveSignIn = { result ->
+                        val previousAccount = preferences.signedInAccount
+                            ?: parseCachedAccount(preferences.cachedAccountJson)?.id
+                        val sameAccount = previousAccount != null &&
+                            previousAccount.equals(result.account.id, ignoreCase = true)
                         preferences.authToken = result.token
                         preferences.cachedAccountJson = result.accountJson
-                        preferences.cachedStudentPortalJson = null
-                        preferences.cachedFacultyPortalJson = null
-                        preferences.lastSyncedAt = null
+                        if (!sameAccount) {
+                            preferences.cachedStudentPortalJson = null
+                            preferences.cachedFacultyPortalJson = null
+                            preferences.cachedAdminPortalJson = null
+                            preferences.cachedPortalEtag = null
+                            preferences.lastSyncedAt = null
+                            liveStudentData = null
+                            liveFacultyData = null
+                            liveAdminData = null
+                            lastSyncedAt = null
+                        }
                         authToken = result.token
                         liveAccount = result.account
-                        liveStudentData = null
-                        liveFacultyData = null
                         syncState = PortalSyncState.Syncing
-                        refreshNonce++
+                        manualSyncNonce++
                         session.signIn(result.account.id)
                     },
                 )
@@ -458,7 +556,22 @@ fun App(
                         adminDataOverride = activeAdminOverride,
                         authToken = authToken,
                         syncState = if (isLiveSession) syncState else PortalSyncState.Demo,
-                        onRetrySync = { refreshNonce++ },
+                        offlineOnlyMode = offlineOnlyMode,
+                        onToggleOfflineMode = { enabled ->
+                            preferences.offlineOnlyMode = enabled
+                            offlineOnlyMode = enabled
+                            if (enabled && hasCachedDataForRole(resolvedAccount.role)) {
+                                manualSyncNonce = 0
+                                syncState = PortalSyncState.OfflineCached(
+                                    syncedAt = lastSyncedAt,
+                                    reason = "Offline mode · Tap Fetch latest when online",
+                                )
+                            } else if (!enabled) {
+                                manualSyncNonce++
+                            }
+                        },
+                        lastSyncedAt = lastSyncedAt,
+                        onRetrySync = { manualSyncNonce++ },
                         onOpenProfile = { session.openProfile(destination.account) },
                     )
                 }
@@ -494,6 +607,18 @@ fun App(
                             biometricLockEnabled = enabled
                             if (!enabled) portalState.sensitiveAreaUnlocked = false
                         },
+                        offlineOnlyMode = offlineOnlyMode,
+                        onOfflineModeChange = { enabled ->
+                            preferences.offlineOnlyMode = enabled
+                            offlineOnlyMode = enabled
+                            if (enabled) {
+                                manualSyncNonce = 0
+                            }
+                        },
+                        lastSyncedAt = lastSyncedAt,
+                        onSyncNow = { manualSyncNonce++ },
+                        studentData = liveStudentData,
+                        facultyData = liveFacultyData,
                         onBack = { session.closeProfile(destination.account) },
                         onSignOut = ::signOutCleanly,
                     )

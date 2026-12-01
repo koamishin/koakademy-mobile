@@ -1,11 +1,15 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class KoAkademyApiParserTest {
 
@@ -121,5 +125,62 @@ class KoAkademyApiParserTest {
         assertEquals("Student, John", section.roster.first().name)
         assertEquals("1.50", section.roster.first().rating)
         assertNull(parseCachedStudentPortal("not json"))
+    }
+
+    @Test
+    fun parsesTermMetadataHoldsPercentageGradesAndOfflinePreferences() {
+        val json = """
+            {
+              "data": {
+                "term": "First Semester · A.Y. 2024–2025",
+                "term_short": "First semester",
+                "term_week": 9,
+                "term_weeks": 18,
+                "month_label": "December",
+                "day_dates": {"Mon": "1", "Tue": "2", "Wed": "3", "Thu": "4", "Fri": "5", "Sat": "6"},
+                "hold_note": "Library Hold: Return overdue book",
+                "student": {
+                  "student_id": "20260001",
+                  "full_name": "John Santos Student",
+                  "program": "BSIT",
+                  "year_level": "3rd Year",
+                  "section": "BSIT-3A"
+                },
+                "courses": [
+                  {
+                    "code": "IT311",
+                    "title": "Networking 2",
+                    "units": 3,
+                    "instructor": "Prof. Cruz",
+                    "sessions": [],
+                    "midterm_rating": "88.00",
+                    "final_rating": "94.00",
+                    "final_grade": "91.50",
+                    "attendance_percent": 95
+                  }
+                ],
+                "finance": {"tuition_total": 10000.0, "tuition_paid": 5000.0, "tuition_balance": "₱5,000.00"},
+                "announcements": []
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedStudentPortal(json))
+        assertEquals(9, parsed.termWeek)
+        assertEquals(18, parsed.termWeeks)
+        assertEquals("December", parsed.monthLabel)
+        assertEquals("1", parsed.dayDates[ClassDay.Mon])
+        assertEquals("Library Hold: Return overdue book", parsed.holdNote)
+        assertEquals("1.75", parsed.courses.first().midtermRating)
+        assertEquals("1.25", parsed.courses.first().finalRating)
+        assertEquals("1.50", parsed.courses.first().finalGrade)
+
+        val prefs = InMemoryAppPreferences()
+        assertFalse(prefs.offlineOnlyMode)
+        assertNull(prefs.cachedPortalEtag)
+        prefs.offlineOnlyMode = true
+        prefs.cachedPortalEtag = "\"abc123\""
+        assertTrue(prefs.offlineOnlyMode)
+        assertEquals("\"abc123\"", prefs.cachedPortalEtag)
     }
 }

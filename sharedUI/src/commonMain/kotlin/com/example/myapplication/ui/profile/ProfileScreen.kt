@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
@@ -83,11 +84,13 @@ import kotlinx.coroutines.launch
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.ThemePreference
+import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.avatarLabel
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
@@ -135,6 +138,12 @@ fun ProfileScreen(
     onOpenServerConnect: () -> Unit = {},
     biometricLockEnabled: Boolean = preferences.biometricLockEnabled,
     onBiometricLockChange: (Boolean) -> Unit = { preferences.biometricLockEnabled = it },
+    offlineOnlyMode: Boolean = preferences.offlineOnlyMode,
+    onOfflineModeChange: (Boolean) -> Unit = { preferences.offlineOnlyMode = it },
+    lastSyncedAt: String? = preferences.lastSyncedAt,
+    onSyncNow: () -> Unit = {},
+    studentData: StudentPortalData? = null,
+    facultyData: FacultyPortalData? = null,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -157,8 +166,10 @@ fun ProfileScreen(
 
     val isFaculty = account.role == PortalRole.Faculty
     fun syncAllNotifications(requestPermission: Boolean = true) {
-        val nextStudent = SampleStudentPortal.sessionsFor(SampleStudentPortal.today).firstOrNull()
-        val nextFaculty = SampleFacultyPortal.sessionsFor(SampleFacultyPortal.today).firstOrNull()
+        val activeStudent = studentData ?: SampleStudentPortal
+        val activeFaculty = facultyData ?: SampleFacultyPortal
+        val nextStudent = activeStudent.sessionsFor(activeStudent.today).firstOrNull()
+        val nextFaculty = activeFaculty.sessionsFor(activeFaculty.today).firstOrNull()
         platformActions.syncNotifications(
             config = NotificationSyncConfig(
                 notifyClasses = notifyClasses,
@@ -173,7 +184,7 @@ fun ProfileScreen(
                 },
                 nextClassRoom = if (isFaculty) nextFaculty?.second?.room else nextStudent?.second?.room,
                 nextClassStart = if (isFaculty) nextFaculty?.second?.start else nextStudent?.second?.start,
-                tuitionDue = SampleStudentPortal.tuitionDue,
+                tuitionDue = activeStudent.tuitionDue,
             ),
             requestPermissionIfNeeded = requestPermission,
             onStatus = { status -> reminderStatus = status },
@@ -250,6 +261,33 @@ fun ProfileScreen(
                         }
                     },
                 )
+                if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SettingsRow(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "Work offline (manual sync only)",
+                        subtitle = "Keep using saved schedule, grades and tuition offline; only connect when you tap Fetch latest",
+                    ) {
+                        Switch(
+                            checked = offlineOnlyMode,
+                            onCheckedChange = onOfflineModeChange,
+                        )
+                    }
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SettingsRow(
+                        icon = Icons.Outlined.Sync,
+                        title = "Fetch latest changes",
+                        subtitle = if (!lastSyncedAt.isNullOrBlank()) {
+                            "Last synced: $lastSyncedAt"
+                        } else {
+                            "Tap while online to save your campus records for offline use"
+                        },
+                        onClick = onSyncNow,
+                        trailing = {
+                            StatusPill(text = "Sync", tone = StatusTone.Primary)
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(24.dp))

@@ -34,6 +34,8 @@ import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,7 +44,11 @@ internal data class ApiHttpResponse(
     val code: Int,
     val body: String = "",
     val error: String? = null,
+    val etag: String? = null,
 )
+
+private fun currentTimestampLabel(): String =
+    SimpleDateFormat("MMM d, h:mm a", Locale.US).format(Date())
 
 private val FACULTY_ROLES = setOf(
     "professor",
@@ -109,13 +115,19 @@ actual suspend fun fetchStudentPortalFromServer(
     serverUrl: String,
     token: String,
     fallbackAccount: PortalAccount,
+    ifNoneMatch: String?,
 ): KoPortalSyncResult<StudentPortalData> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
         endpoint = "$cleanBase/api/v1/student/portal",
         method = "GET",
         bearerToken = token,
+        ifNoneMatch = ifNoneMatch,
     )
+
+    if (res.code == 304) {
+        return@withContext KoPortalSyncResult.NotModified(syncedAt = currentTimestampLabel())
+    }
 
     if (res.code == 401 || res.code == 403) {
         return@withContext KoPortalSyncResult.Failure(
@@ -155,12 +167,13 @@ actual suspend fun fetchStudentPortalFromServer(
     } else {
         fallbackAccount
     }
-    val syncedAt = dataObj.str("synced_at")?.trim()?.ifEmpty { "Just now" } ?: "Just now"
+    val syncedAt = dataObj.str("synced_at")?.trim()?.ifEmpty { null } ?: currentTimestampLabel()
     KoPortalSyncResult.Success(
         data = parsed,
         account = updatedAccount,
         rawJson = res.body,
         syncedAt = syncedAt,
+        etag = res.etag,
     )
 }
 
@@ -231,6 +244,7 @@ actual suspend fun fetchFacultyPortalFromServer(
         .ifEmpty { "Academic Faculty" }
     val facultyIdNumber = profileData?.str("faculty_id_number")?.trim().orEmpty()
 
+    val syncedLabel = currentTimestampLabel()
     val snapshotObj = KoJson.Obj(
         mapOf(
             "term" to KoJson.Str("$termShort · A.Y. $schoolYear"),
@@ -238,7 +252,7 @@ actual suspend fun fetchFacultyPortalFromServer(
             "faculty_name" to KoJson.Str(facultyName),
             "faculty_id_number" to KoJson.Str(facultyIdNumber),
             "classes" to KoJson.Arr(enrichedClasses),
-            "synced_at" to KoJson.Str("Just now"),
+            "synced_at" to KoJson.Str(syncedLabel),
         ),
     )
     val rawSnapshot = snapshotObj.toJsonText()
@@ -256,7 +270,7 @@ actual suspend fun fetchFacultyPortalFromServer(
         data = parsed,
         account = updatedAccount,
         rawJson = rawSnapshot,
-        syncedAt = "Just now",
+        syncedAt = syncedLabel,
     )
 }
 
@@ -264,13 +278,19 @@ actual suspend fun fetchAdminPortalFromServer(
     serverUrl: String,
     token: String,
     fallbackAccount: PortalAccount,
+    ifNoneMatch: String?,
 ): KoPortalSyncResult<AdminPortalData> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
         endpoint = "$cleanBase/api/v1/admin/portal",
         method = "GET",
         bearerToken = token,
+        ifNoneMatch = ifNoneMatch,
     )
+
+    if (res.code == 304) {
+        return@withContext KoPortalSyncResult.NotModified(syncedAt = currentTimestampLabel())
+    }
 
     if (res.code == 401 || res.code == 403) {
         return@withContext KoPortalSyncResult.Failure(
@@ -306,11 +326,13 @@ actual suspend fun fetchAdminPortalFromServer(
         fallbackAccount.copy(role = PortalRole.Admin)
     }
 
+    val syncedAt = data.str("synced_at")?.trim()?.ifEmpty { null } ?: currentTimestampLabel()
     KoPortalSyncResult.Success(
         data = parsed,
         account = updatedAccount,
         rawJson = res.body,
-        syncedAt = "Just now",
+        syncedAt = syncedAt,
+        etag = res.etag,
     )
 }
 
@@ -710,9 +732,9 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             units = c.int("units", 3),
             instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
             sessions = sessions,
-            midtermRating = c.str("midterm_rating")?.trim()?.ifEmpty { "—" } ?: "—",
-            finalRating = c.str("final_rating")?.trim()?.ifEmpty { "—" } ?: "—",
-            finalGrade = c.str("final_grade")?.trim()?.ifEmpty { "—" } ?: "—",
+            midtermRating = normalizeCollegeGradeLabel(c.str("midterm_rating")) ?: "—",
+            finalRating = normalizeCollegeGradeLabel(c.str("final_rating")) ?: "—",
+            finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
             attendancePercent = c.int("attendance_percent", 100),
         )
     }
@@ -739,6 +761,21 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         )
     }
 
+    val dayDatesObj = data.obj("day_dates")
+    val parsedDayDates = if (dayDatesObj != null) {
+        buildMap {
+            ClassDay.entries.forEach { day ->
+                val num = dayDatesObj.str(day.short)?.trim()?.takeIf { it.isNotEmpty() }
+                if (num != null) put(day, num)
+            }
+        }
+    } else {
+        emptyMap()
+    }
+    val holdNote = data.str("hold_note")?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+    }
+
     return StudentPortalData(
         term = data.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         program = student?.str("program")?.trim()?.ifEmpty { "Enrolled Program" } ?: "Enrolled Program",
@@ -753,7 +790,17 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         fees = fees,
         payments = payments,
         announcements = announcements,
+        termWeek = data.int("term_week", 12),
+        termWeeks = data.int("term_weeks", 18),
+        monthLabel = data.str("month_label")?.trim()?.ifEmpty { "October" } ?: "October",
         termShort = data.str("term_short")?.trim()?.ifEmpty { "Current semester" } ?: "Current semester",
+        dayDates = if (parsedDayDates.isNotEmpty()) parsedDayDates else StudentPortalData(
+            term = "", program = "", yearLevel = "", section = "", today = ClassDay.Mon,
+            courses = emptyList(), tuitionTotal = 0.0, tuitionPaid = 0.0,
+            tuitionBalance = "", tuitionDue = "", fees = emptyList(), payments = emptyList(),
+            announcements = emptyList(),
+        ).dayDates,
+        holdNote = holdNote,
     )
 }
 
@@ -891,12 +938,28 @@ private fun formatClockLabel(raw: String): String {
     return String.format(Locale.US, "%d:%02d %s", h12, min, suffix)
 }
 
-private fun optNumericString(obj: KoJson.Obj, key: String): String? {
-    val text = obj.str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+private fun normalizeCollegeGradeLabel(raw: String?): String? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
         ?: return null
     val numeric = text.toDoubleOrNull() ?: return text
-    return String.format(Locale.US, "%.2f", numeric)
+    if (numeric <= 0.0) return null
+    if (numeric <= 5.0) return String.format(Locale.US, "%.2f", numeric)
+    return when {
+        numeric >= 97.0 -> "1.00"
+        numeric >= 94.0 -> "1.25"
+        numeric >= 91.0 -> "1.50"
+        numeric >= 88.0 -> "1.75"
+        numeric >= 85.0 -> "2.00"
+        numeric >= 82.0 -> "2.25"
+        numeric >= 79.0 -> "2.50"
+        numeric >= 76.0 -> "2.75"
+        numeric >= 75.0 -> "3.00"
+        else -> "5.00"
+    }
 }
+
+private fun optNumericString(obj: KoJson.Obj, key: String): String? =
+    normalizeCollegeGradeLabel(obj.str(key))
 
 internal fun extractApiErrorMessage(body: String): String? {
     if (body.isBlank()) return null
@@ -909,6 +972,7 @@ internal fun executeApiRequest(
     method: String,
     bearerToken: String? = null,
     jsonBody: String? = null,
+    ifNoneMatch: String? = null,
 ): ApiHttpResponse {
     var conn: HttpURLConnection? = null
     return try {
@@ -922,6 +986,9 @@ internal fun executeApiRequest(
             if (!bearerToken.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $bearerToken")
             }
+            if (!ifNoneMatch.isNullOrBlank()) {
+                setRequestProperty("If-None-Match", ifNoneMatch)
+            }
             if (jsonBody != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -929,9 +996,13 @@ internal fun executeApiRequest(
             }
         }
         val code = conn.responseCode
+        val etag = conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+        if (code == 304) {
+            return ApiHttpResponse(code = 304, etag = etag ?: ifNoneMatch)
+        }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        ApiHttpResponse(code = code, body = text)
+        ApiHttpResponse(code = code, body = text, etag = etag)
     } catch (e: IOException) {
         ApiHttpResponse(code = -1, error = e.localizedMessage ?: "Connection failed")
     } catch (e: Exception) {
