@@ -1,16 +1,30 @@
 package com.example.myapplication.ui.auth
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,38 +36,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import com.example.myapplication.auth.AuthMethods
-import com.example.myapplication.auth.MagicLinkTarget
-import com.example.myapplication.auth.SocialCallbackTarget
-import com.example.myapplication.auth.advertisedAuthMethods
-import com.example.myapplication.ui.exchangeSocialAuthCode
-import com.example.myapplication.ui.fetchAuthMethods
-import com.example.myapplication.ui.verifyMagicLink
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,10 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -75,28 +81,64 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.auth.AuthMethods
+import com.example.myapplication.auth.MagicLinkTarget
+import com.example.myapplication.auth.SocialCallbackTarget
+import com.example.myapplication.auth.advertisedAuthMethods
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
-import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoLoginResult
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.exchangeSocialAuthCode
+import com.example.myapplication.ui.fetchAuthMethods
 import com.example.myapplication.ui.loginToKoAkademy
-import com.example.myapplication.ui.portal.IconBadge
-import com.example.myapplication.ui.portal.StatusPill
-import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
-import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.heroGradient
-import com.example.myapplication.ui.theme.onHero
+import com.example.myapplication.ui.theme.TicketCutoutShape
+import com.example.myapplication.ui.theme.pressScale
+import com.example.myapplication.ui.verifyMagicLink
 import kotlinx.coroutines.launch
 
+private enum class CredentialKind { Default, StudentId, Faculty, Admin, Email }
+
+private fun senseCredentialKind(input: String): CredentialKind {
+    val trimmed = input.trim()
+    return when {
+        trimmed.isEmpty() -> CredentialKind.Default
+        '@' in trimmed -> CredentialKind.Email
+        trimmed.startsWith("F-", ignoreCase = true) -> CredentialKind.Faculty
+        trimmed.startsWith("A-", ignoreCase = true) -> CredentialKind.Admin
+        trimmed.first().isDigit() -> CredentialKind.StudentId
+        else -> CredentialKind.Default
+    }
+}
+
+private fun compactCampusHost(institution: InstitutionBrandConfig): String {
+    if (institution.isDemo || institution.serverUrl.isBlank()) return "Preview"
+    return institution.serverUrl
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .substringBefore('/')
+        .substringBefore(':')
+        .ifBlank { institution.subtitle }
+}
+
 /**
- * Institutional sign-in behind an expressive brand moment. The form accepts either the student ID
- * or the institutional email, and the preview accounts fill it in for reviewer convenience.
+ * Minimalist Expressive Authentication ("Matriculation Pass"):
+ * - Interactive Campus Pill header (1-tap server switch + Live/Preview indicator)
+ * - Clean typographic hero directly on the canvas so fields stay 100% visible above the keyboard
+ * - Perforated [TicketCutoutShape] credential card with concentric [KoTextField]s, dynamic
+ *   credential-sensing squircle badge (Student ID / Faculty / Admin / Email), and shape-morphing
+ *   [KoButton] below the dashed tear line
+ * - Quiet bottom tonal pills for Passkey / Email code / Social auth (or 1-row Preview Role chips)
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     onSignIn: (String) -> Unit,
@@ -119,14 +161,17 @@ fun LoginScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var showEmailSheet by remember { mutableStateOf(false) }
     var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
+
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
     val passwordFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val useLiveAuth = !institution.isDemo && institution.serverUrl.isNotBlank()
     var authMethods by remember(institution.serverUrl, institution.capabilities) {
         mutableStateOf(institution.advertisedAuthMethods())
     }
+    val credentialKind = remember(account) { senseCredentialKind(account) }
 
     LaunchedEffect(institution.serverUrl, useLiveAuth) {
         if (!useLiveAuth) return@LaunchedEffect
@@ -228,262 +273,145 @@ fun LoginScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            BrandHero(
+            // 1. Interactive Campus Pill + Live/Preview badge
+            CampusSwitcherRow(
                 institution = institution,
+                useLiveAuth = useLiveAuth,
                 canChangeServer = canChangeServer,
                 onChangeServer = onChangeServer,
             )
 
+            // 2. Calm editorial headline directly on the background canvas
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 18.dp, bottom = 28.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Surface(
+                Text(
+                    text = "MATRICULATION & STAFF ACCESS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "Step into\nyour term.",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.onBackground,
+                )
+            }
+
+            // 3. Perforated Credential Card (TicketCutoutShape: 28.dp outer, 14.dp inner fields)
+            PerforatedCredentialCard(
+                account = account,
+                onAccountChange = {
+                    account = it
+                    accountError = null
+                    authError = null
+                },
+                accountError = accountError,
+                credentialKind = credentialKind,
+                password = password,
+                onPasswordChange = {
+                    password = it
+                    passwordError = null
+                    authError = null
+                },
+                passwordVisible = passwordVisible,
+                onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
+                passwordError = passwordError,
+                passwordFocus = passwordFocus,
+                authError = authError,
+                isAuthenticating = isAuthenticating,
+                onForgotPassword = { showResetDialog = true },
+                onSubmit = ::submit,
+            )
+
+            // 4. Quiet bottom tonal pills (Live auth alternatives OR compact 1-row Preview Role chips)
+            if (useLiveAuth) {
+                AlternativeSignInSection(
+                    methods = authMethods,
+                    serverUrl = institution.serverUrl,
+                    accountInput = account,
+                    busy = isAuthenticating,
+                    onBusyChange = { isAuthenticating = it },
+                    onLoginResult = ::handleLoginResult,
+                    onError = { authError = it.ifBlank { null } },
+                    onOpenEmailSheet = { showEmailSheet = true },
+                )
+            } else {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = colors.surfaceContainerLow,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text(
-                            text = "Welcome back",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Sign in with the account issued by your registrar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-
-                        Spacer(Modifier.height(20.dp))
-                        val accountProblem = accountError
-                        OutlinedTextField(
-                            value = account,
-                            onValueChange = {
-                                account = it
-                                accountError = null
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
-                            label = { Text("Institutional ID or email") },
-                            placeholder = { Text("2024-00123, F-2019-004, or email") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = null,
-                                )
-                            },
-                            supportingText = if (accountProblem != null) {
-                                { Text(accountProblem) }
-                            } else {
-                                null
-                            },
-                            isError = accountProblem != null,
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { passwordFocus.requestFocus() },
-                            ),
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-                        val passwordProblem = passwordError
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                passwordError = null
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(passwordFocus),
-                            shape = RoundedCornerShape(18.dp),
-                            label = { Text("Password") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Lock,
-                                    contentDescription = null,
-                                )
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) {
-                                            Icons.Outlined.VisibilityOff
-                                        } else {
-                                            Icons.Outlined.Visibility
-                                        },
-                                        contentDescription = if (passwordVisible) {
-                                            "Hide password"
-                                        } else {
-                                            "Show password"
-                                        },
-                                    )
-                                }
-                            },
-                            supportingText = if (passwordProblem != null) {
-                                { Text(passwordProblem) }
-                            } else {
-                                null
-                            },
-                            isError = passwordProblem != null,
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { submit() }),
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(onClick = { showResetDialog = true }) {
-                                Text("Forgot password?")
-                            }
-                        }
-
-                        if (authError != null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                color = colors.errorContainer,
-                            ) {
-                                Text(
-                                    text = authError.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onErrorContainer,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = ::submit,
-                            enabled = !isAuthenticating,
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                            shape = CircleShape,
-                        ) {
-                            if (isAuthenticating) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = colors.onPrimary,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text("Signing in…", style = MaterialTheme.typography.titleSmall)
-                            } else {
-                                Text("Sign in", style = MaterialTheme.typography.titleSmall)
-                                Spacer(Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
-                        if (useLiveAuth) {
-                            AlternativeSignInSection(
-                                methods = authMethods,
-                                serverUrl = institution.serverUrl,
-                                accountInput = account,
-                                busy = isAuthenticating,
-                                onBusyChange = { isAuthenticating = it },
-                                onLoginResult = ::handleLoginResult,
-                                onError = { authError = it.ifBlank { null } },
-                                onOpenEmailSheet = { showEmailSheet = true },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-                if (useLiveAuth) {
                     Text(
-                        text = "LIVE SERVER CONNECTION",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                        text = "QUICK PREVIEW ROLES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.3.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                         color = colors.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = colors.surfaceContainerLow,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "Authenticating against ${institution.subtitle}. Use the KoAkademy student, faculty, or admin email and password provisioned by your registrar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "PREVIEW ACCOUNTS",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
-                        color = colors.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PreviewAccountCard(
-                            role = "Student",
-                            account = "2024-00123",
-                            icon = Icons.Outlined.Person,
-                            modifier = Modifier.weight(1f),
-                            onPick = {
+                        KoMorphChip(
+                            label = "Student",
+                            selected = account == "2024-00123",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 account = "2024-00123"
                                 password = previewPassword
                                 accountError = null
                                 passwordError = null
+                                authError = null
                             },
-                        )
-                        PreviewAccountCard(
-                            role = "Faculty",
-                            account = "F-2019-004",
-                            icon = Icons.Outlined.School,
+                            icon = Icons.Outlined.Person,
                             modifier = Modifier.weight(1f),
-                            onPick = {
+                        )
+                        KoMorphChip(
+                            label = "Faculty",
+                            selected = account == "F-2019-004",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 account = "F-2019-004"
                                 password = previewPassword
                                 accountError = null
                                 passwordError = null
+                                authError = null
                             },
-                        )
-                        PreviewAccountCard(
-                            role = "Admin",
-                            account = "A-2024-001",
-                            icon = Icons.Outlined.AdminPanelSettings,
+                            icon = Icons.Outlined.School,
                             modifier = Modifier.weight(1f),
-                            onPick = {
+                        )
+                        KoMorphChip(
+                            label = "Admin",
+                            selected = account == "A-2024-001",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 account = "A-2024-001"
                                 password = previewPassword
                                 accountError = null
                                 passwordError = null
+                                authError = null
                             },
+                            icon = Icons.Outlined.AdminPanelSettings,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Preview password for all accounts: $previewPassword",
+                        text = "Tap a role to fill demo credentials ($previewPassword)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.80f),
                     )
                 }
             }
@@ -531,151 +459,337 @@ fun LoginScreen(
 }
 
 @Composable
-private fun BrandHero(
+private fun CampusSwitcherRow(
     institution: InstitutionBrandConfig,
+    useLiveAuth: Boolean,
     canChangeServer: Boolean,
     onChangeServer: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val onHero = colors.onHero()
-    val shape = RoundedCornerShape(bottomStart = 44.dp, bottomEnd = 44.dp)
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val scale = if (canChangeServer) pressScale(interactionSource) else 1f
+    val hostLabel = remember(institution) { compactCampusHost(institution) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Surface(
+            onClick = {
+                if (canChangeServer) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onChangeServer()
+                }
+            },
+            enabled = canChangeServer,
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            shape = CircleShape,
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InstitutionLogoBadge(
+                    institution = institution,
+                    size = 28.dp,
+                )
+                Text(
+                    text = "${institution.name} · $hostLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (canChangeServer) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "Switch campus",
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.width(10.dp))
+
+        // Live / Preview status indicator
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (useLiveAuth) colors.primary else colors.tertiary),
+            )
+            Text(
+                text = if (useLiveAuth) "Live" else "Preview",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PerforatedCredentialCard(
+    account: String,
+    onAccountChange: (String) -> Unit,
+    accountError: String?,
+    credentialKind: CredentialKind,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    passwordVisible: Boolean,
+    onTogglePasswordVisibility: () -> Unit,
+    passwordError: String?,
+    passwordFocus: FocusRequester,
+    authError: String?,
+    isAuthenticating: Boolean,
+    onForgotPassword: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var topHeightPx by remember { mutableIntStateOf(0) }
+    var totalHeightPx by remember { mutableIntStateOf(0) }
+    val cutoutFraction = if (totalHeightPx > 0 && topHeightPx > 0) {
+        (topHeightPx.toFloat() / totalHeightPx).coerceIn(0.48f, 0.86f)
+    } else {
+        0.72f
+    }
+    val cardShape = TicketCutoutShape(
+        cutoutFraction = cutoutFraction,
+        cornerRadius = 28.dp,
+        notchRadius = 9.dp,
+    )
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 256.dp),
-        shape = shape,
-        color = Color.Transparent,
-        contentColor = onHero,
+            .onSizeChanged { totalHeightPx = it.height },
+        shape = cardShape,
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 256.dp)
-                .background(colors.heroGradient()),
-        ) {
-            HeroOrbits(
-                modifier = Modifier.matchParentSize(),
-                color = onHero,
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top credential compartment
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 256.dp)
-                    .statusBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .onSizeChanged { topHeightPx = it.height }
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    InstitutionLogoBadge(
-                        institution = institution,
-                        size = 42.dp,
-                        containerColor = onHero.copy(alpha = 0.18f),
-                        contentColor = onHero,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                KoTextField(
+                    value = account,
+                    onValueChange = onAccountChange,
+                    label = "ID or institutional email",
+                    placeholder = "2024-00123, F-2019-004, or email",
+                    leading = { CredentialSenseBadge(kind = credentialKind) },
+                    supportingText = accountError,
+                    isError = accountError != null,
+                    singleLine = true,
+                    cornerRadius = 14.dp,
+                    tabularFigures = credentialKind == CredentialKind.StudentId,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { passwordFocus.requestFocus() },
+                    ),
+                )
+
+                KoTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    label = "Password",
+                    labelTrailing = {
                         Text(
-                            text = institution.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "Forgot?",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onForgotPassword)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
-                        Text(
-                            text = institution.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = onHero.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (canChangeServer) {
-                        Spacer(Modifier.width(8.dp))
+                    },
+                    placeholder = "••••••••",
+                    leading = {
                         Surface(
-                            shape = CircleShape,
-                            color = onHero.copy(alpha = 0.18f),
-                            contentColor = onHero,
-                            onClick = onChangeServer,
+                            modifier = Modifier.size(34.dp),
+                            shape = SquircleShape,
+                            color = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurfaceVariant,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Dns,
+                                    imageVector = Icons.Outlined.Lock,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = "Server",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
+                    },
+                    trailing = {
+                        IconButton(
+                            onClick = onTogglePasswordVisibility,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                                contentDescription = if (passwordVisible) {
+                                    "Hide password"
+                                } else {
+                                    "Show password"
+                                },
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    },
+                    supportingText = passwordError,
+                    isError = passwordError != null,
+                    singleLine = true,
+                    cornerRadius = 14.dp,
+                    focusRequester = passwordFocus,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                )
+
+                AnimatedVisibility(
+                    visible = authError != null,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.errorContainer,
+                    ) {
+                        Text(
+                            text = authError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
                 }
+            }
 
-                Spacer(Modifier.height(24.dp))
+            // Perforation dashed tear line aligned with TicketCutoutShape notches
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(1.dp),
+            ) {
+                drawLine(
+                    color = colors.outlineVariant.copy(alpha = 0.85f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f),
+                )
+            }
 
-                Column {
-                    Text(
-                        text = "Your term,\nin one place.",
-                        style = MaterialTheme.typography.displaySmall,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Schedule, grades, rosters and tuition on one account.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = onHero.copy(alpha = 0.85f),
-                        modifier = Modifier.fillMaxWidth(0.86f),
-                    )
-                }
+            // Bottom action compartment
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+            ) {
+                KoButton(
+                    text = "Sign in to Campus",
+                    onClick = onSubmit,
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Large,
+                    loading = isAuthenticating,
+                    loadingText = "Signing in…",
+                    trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PreviewAccountCard(
-    role: String,
-    account: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    onPick: () -> Unit,
-) {
+private fun CredentialSenseBadge(kind: CredentialKind) {
     val colors = MaterialTheme.colorScheme
+    val targetBg = when (kind) {
+        CredentialKind.StudentId -> colors.primaryContainer
+        CredentialKind.Faculty -> colors.tertiaryContainer
+        CredentialKind.Admin -> colors.primaryContainer
+        CredentialKind.Email -> colors.secondaryContainer
+        CredentialKind.Default -> colors.surfaceContainerHighest
+    }
+    val targetFg = when (kind) {
+        CredentialKind.StudentId -> colors.onPrimaryContainer
+        CredentialKind.Faculty -> colors.onTertiaryContainer
+        CredentialKind.Admin -> colors.onPrimaryContainer
+        CredentialKind.Email -> colors.onSecondaryContainer
+        CredentialKind.Default -> colors.onSurfaceVariant
+    }
+    val bg by animateColorAsState(targetValue = targetBg, animationSpec = KoMotion.color, label = "credBg")
+    val fg by animateColorAsState(targetValue = targetFg, animationSpec = KoMotion.color, label = "credFg")
+
     Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerLow,
-        onClick = onPick,
+        modifier = Modifier.size(34.dp),
+        shape = SquircleShape,
+        color = bg,
+        contentColor = fg,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            IconBadge(
-                icon = icon,
-                size = 38.dp,
-                containerColor = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = role,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = account,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Use account",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.primary,
-            )
+        Box(contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = kind,
+                transitionSpec = {
+                    (fadeIn() + scaleIn(initialScale = 0.78f)) togetherWith
+                        (fadeOut() + scaleOut(targetScale = 0.78f))
+                },
+                label = "credIconMorph",
+            ) { detected ->
+                val icon = when (detected) {
+                    CredentialKind.StudentId -> Icons.Outlined.Badge
+                    CredentialKind.Faculty -> Icons.Outlined.School
+                    CredentialKind.Admin -> Icons.Outlined.AdminPanelSettings
+                    CredentialKind.Email -> Icons.Outlined.AlternateEmail
+                    CredentialKind.Default -> Icons.Outlined.Badge
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -705,7 +819,7 @@ private fun validatePassword(value: String): String? = when {
     else -> null
 }
 
-@Preview(name = "Login")
+@Preview(name = "Matriculation Pass Login")
 @Composable
 private fun LoginPreview() {
     AppTheme {

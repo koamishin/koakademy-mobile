@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,19 +28,13 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +55,12 @@ import com.example.myapplication.auth.validateNewPassword
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoPasskeyItem
 import com.example.myapplication.ui.NativeCredentialResult
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoModalSheet
+import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.deletePasskey
 import com.example.myapplication.ui.fetchPasskeys
 import com.example.myapplication.ui.registerPasskey
@@ -75,9 +73,8 @@ import com.example.myapplication.ui.updateAccountPassword
 import kotlinx.coroutines.launch
 
 /**
- * Material 3 Expressive Passkey management sheet opened from Profile → Security → Passkeys.
- * Lets signed-in users list passkeys, register a new native passkey via Android Credential
- * Manager (`CreatePublicKeyCredentialRequest`), or remove existing passkeys.
+ * Passkey management sheet opened from Profile → Security → Passkeys.
+ * Built with [KoBottomSheet], [KoTextField], [KoButton], and [KoModalSheet] for deletion confirmation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,11 +179,7 @@ fun PasskeyManagementSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
+    KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -219,32 +212,23 @@ fun PasskeyManagementSheet(
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.onPrimaryContainer,
                     )
-                    OutlinedTextField(
+                    KoTextField(
                         value = deviceLabel,
                         onValueChange = { deviceLabel = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        label = { Text("Passkey label") },
+                        label = "Passkey label",
+                        placeholder = "KoAkademy Android",
                         singleLine = true,
                     )
-                    Button(
+                    KoButton(
+                        text = "Create passkey",
                         onClick = ::addDevicePasskey,
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = CircleShape,
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.onPrimary,
-                            )
-                        } else {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Create passkey", style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        loading = busy,
+                        loadingText = "Creating…",
+                        leadingIcon = Icons.Outlined.Add,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
@@ -258,7 +242,11 @@ fun PasskeyManagementSheet(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Loading saved passkeys…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(
+                        "Loading saved passkeys…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             } else if (passkeys.isEmpty()) {
                 Surface(
@@ -282,7 +270,9 @@ fun PasskeyManagementSheet(
                             color = colors.surfaceContainerHigh,
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
@@ -292,7 +282,11 @@ fun PasskeyManagementSheet(
                                     contentColor = colors.onSecondaryContainer,
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Icon(
+                                            Icons.Outlined.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -336,63 +330,57 @@ fun PasskeyManagementSheet(
     }
 
     pendingDelete?.let { target ->
-        AlertDialog(
+        KoModalSheet(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Remove \"${target.name}\"?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Confirm your account password to remove this passkey.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = deletePassword,
-                        onValueChange = { deletePassword = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        label = { Text("Current password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
+            eyebrow = "Remove passkey",
+            title = "Remove \"${target.name}\"?",
+            body = "Confirm your account password to remove this passkey from your account.",
+            icon = Icons.Outlined.DeleteOutline,
+            iconContainerColor = colors.errorContainer,
+            iconContentColor = colors.onErrorContainer,
+            dismissText = "Cancel",
+            onDismissClick = { pendingDelete = null },
+            confirmText = "Remove",
+            confirmVariant = KoButtonVariant.Danger,
+            confirmEnabled = deletePassword.isNotBlank() && !busy,
+            onConfirm = {
+                if (deletePassword.isBlank() || busy) return@KoModalSheet
+                val pwd = deletePassword
+                pendingDelete = null
+                busy = true
+                scope.launch {
+                    when (val res = deletePasskey(serverUrl, bearerToken, target.id, pwd)) {
+                        is KoApiResult.Success -> {
+                            statusMessage = res.value
+                            isError = false
+                            reload()
+                        }
+
+                        is KoApiResult.Failure -> {
+                            statusMessage = res.message
+                            isError = true
+                        }
+                    }
+                    busy = false
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (deletePassword.isBlank() || busy) return@Button
-                        val pwd = deletePassword
-                        pendingDelete = null
-                        busy = true
-                        scope.launch {
-                            when (val res = deletePasskey(serverUrl, bearerToken, target.id, pwd)) {
-                                is KoApiResult.Success -> {
-                                    statusMessage = res.value
-                                    isError = false
-                                    reload()
-                                }
-
-                                is KoApiResult.Failure -> {
-                                    statusMessage = res.message
-                                    isError = true
-                                }
-                            }
-                            busy = false
-                        }
-                    },
-                    shape = CircleShape,
-                ) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
-        )
+        ) {
+            KoTextField(
+                value = deletePassword,
+                onValueChange = { deletePassword = it },
+                label = "Current password",
+                placeholder = "••••••••",
+                leadingIcon = Icons.Outlined.Lock,
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+        }
     }
 }
 
 /**
- * Material 3 Expressive Change Password sheet wired to KoAkademy's built-in `PUT /api/v1/auth/password`.
+ * Change Password sheet wired to KoAkademy's built-in `PUT /api/v1/auth/password`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -414,11 +402,7 @@ fun ChangePasswordSheet(
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
+    KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -445,11 +429,11 @@ fun ChangePasswordSheet(
                             badgeContainerColor = colors.tertiaryContainer,
                             badgeContentColor = colors.onTertiaryContainer,
                         )
-                        Button(
+                        KoButton(
+                            text = "Done",
                             onClick = onDismiss,
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = CircleShape,
-                        ) { Text("Done", style = MaterialTheme.typography.titleSmall) }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
                         ExpressiveSheetHeader(
                             eyebrow = "Account security",
@@ -458,18 +442,21 @@ fun ChangePasswordSheet(
                             icon = Icons.Outlined.Lock,
                         )
                         val visual = if (showPasswords) VisualTransformation.None else PasswordVisualTransformation()
-                        OutlinedTextField(
+                        KoTextField(
                             value = currentPassword,
                             onValueChange = { currentPassword = it; message = null },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            label = { Text("Current password") },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showPasswords = !showPasswords }) {
+                            label = "Current password",
+                            placeholder = "••••••••",
+                            leadingIcon = Icons.Outlined.Lock,
+                            trailing = {
+                                IconButton(
+                                    onClick = { showPasswords = !showPasswords },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
                                     Icon(
                                         if (showPasswords) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                         contentDescription = if (showPasswords) "Hide passwords" else "Show passwords",
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                             },
@@ -477,24 +464,22 @@ fun ChangePasswordSheet(
                             visualTransformation = visual,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
-                        OutlinedTextField(
+                        KoTextField(
                             value = newPassword,
                             onValueChange = { newPassword = it; message = null },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            label = { Text("New password") },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                            label = "New password",
+                            placeholder = "At least 8 characters",
+                            leadingIcon = Icons.Outlined.Lock,
                             singleLine = true,
                             visualTransformation = visual,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
-                        OutlinedTextField(
+                        KoTextField(
                             value = confirmPassword,
                             onValueChange = { confirmPassword = it; message = null },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            label = { Text("Confirm new password") },
-                            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                            label = "Confirm new password",
+                            placeholder = "Re-enter new password",
+                            leadingIcon = Icons.Outlined.Lock,
                             singleLine = true,
                             visualTransformation = visual,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -504,13 +489,16 @@ fun ChangePasswordSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            FilledTonalButton(
+                            KoButton(
+                                text = "Cancel",
                                 onClick = onDismiss,
+                                variant = KoButtonVariant.Subtle,
+                                size = KoButtonSize.Medium,
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(52.dp),
-                                shape = CircleShape,
-                            ) { Text("Cancel") }
-                            Button(
+                                modifier = Modifier.weight(1f),
+                            )
+                            KoButton(
+                                text = "Update",
                                 onClick = {
                                     val problem = when {
                                         currentPassword.isEmpty() -> "Enter your current password"
@@ -546,10 +534,12 @@ fun ChangePasswordSheet(
                                         }
                                     }
                                 },
-                                enabled = !busy,
-                                modifier = Modifier.weight(1.4f).height(52.dp),
-                                shape = CircleShape,
-                            ) { ExpressiveBusyLabel(busy, "Update") }
+                                variant = KoButtonVariant.Primary,
+                                size = KoButtonSize.Medium,
+                                loading = busy,
+                                loadingText = "Saving…",
+                                modifier = Modifier.weight(1.35f),
+                            )
                         }
                     }
                 }

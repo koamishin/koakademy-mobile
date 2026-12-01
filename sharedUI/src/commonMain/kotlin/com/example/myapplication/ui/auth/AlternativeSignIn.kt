@@ -26,11 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Key
@@ -44,19 +42,12 @@ import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +76,13 @@ import com.example.myapplication.auth.validateNewPassword
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.NativeCredentialResult
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoOtpField
+import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.confirmPasswordReset
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.requestEmailSignIn
@@ -103,10 +101,8 @@ import com.example.myapplication.ui.verifyTwoFactorChallenge
 import kotlinx.coroutines.launch
 
 /**
- * Material 3 Expressive "or continue with" section:
- * - Featured Passkey card in [NotchShape] + tonal primaryContainer with spring press feedback.
- * - Native Google Credential Manager, passwordless email link/code, and any school-enabled
- *   Socialite OAuth providers in [MaterialTheme.shapes.large] tonal tiles with [SquircleShape] wells.
+ * Quiet bottom tonal pills rendered beneath the Perforated Credential Card on [LoginScreen]:
+ * Passkey, Email code / Magic link, Google Credential Manager, and school-enabled Socialite providers.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -124,7 +120,6 @@ internal fun AlternativeSignInSection(
     val platformActions = rememberPlatformActions()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val colors = MaterialTheme.colorScheme
 
     fun signInWithPasskey() {
         onError("")
@@ -186,176 +181,95 @@ internal fun AlternativeSignInSection(
         platformActions.openExternalAuthUrl(baseUrl)
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HorizontalDivider(modifier = Modifier.weight(1f), color = colors.outlineVariant)
-            Text(
-                text = "OR CONTINUE WITH",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-            HorizontalDivider(modifier = Modifier.weight(1f), color = colors.outlineVariant)
-        }
-
+    val pills = buildList<Triple<String, ImageVector, () -> Unit>> {
         if (methods.passkeys) {
-            ExpressivePasskeyCard(
-                enabled = !busy,
-                onClick = ::signInWithPasskey,
+            add(Triple("Passkey", Icons.Outlined.Key, ::signInWithPasskey))
+        }
+        if (methods.hasPasswordlessEmail) {
+            add(
+                Triple(
+                    if (methods.magicLink && !methods.emailOtp) "Magic link" else "Email code",
+                    Icons.Outlined.MailOutline,
+                    onOpenEmailSheet,
+                ),
             )
         }
-
-        val secondaryTiles = buildList<Triple<String, ImageVector, () -> Unit>> {
-            if (methods.google) {
-                add(Triple("Google", Icons.Outlined.AccountCircle, ::signInWithGoogle))
-            }
-            if (methods.hasPasswordlessEmail) {
-                add(
-                    Triple(
-                        if (methods.magicLink) "Magic link" else "Email code",
-                        Icons.Outlined.MailOutline,
-                        onOpenEmailSheet,
-                    ),
-                )
-            }
-            methods.webSocialProviders.forEach { provider ->
-                add(Triple(provider.label, Icons.Outlined.Public) { launchWebSocial(provider) })
-            }
+        if (methods.google) {
+            add(Triple("Google", Icons.Outlined.AccountCircle, ::signInWithGoogle))
         }
+        methods.webSocialProviders.forEach { provider ->
+            add(Triple(provider.label, Icons.Outlined.Public) { launchWebSocial(provider) })
+        }
+    }
 
-        if (secondaryTiles.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                maxItemsInEachRow = 2,
-            ) {
-                secondaryTiles.forEach { (label, icon, onClick) ->
-                    ExpressiveAuthMethodTile(
-                        label = label,
-                        icon = icon,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        onClick = onClick,
-                    )
-                }
+    if (pills.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            maxItemsInEachRow = 2,
+        ) {
+            pills.forEach { (label, icon, onClick) ->
+                QuietTonalAuthPill(
+                    label = label,
+                    icon = icon,
+                    emphasized = icon == Icons.Outlined.Key,
+                    enabled = !busy,
+                    onClick = onClick,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ExpressivePasskeyCard(
+private fun QuietTonalAuthPill(
+    label: String,
+    icon: ImageVector,
+    emphasized: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val scale = pressScale(interactionSource)
+    val scale = if (enabled) pressScale(interactionSource) else 1f
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interactionSource,
         modifier = Modifier
-            .fillMaxWidth()
+            .defaultMinSize(minHeight = 46.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             },
-        shape = NotchShape,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
+        shape = CircleShape,
+        color = if (emphasized) colors.primaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (emphasized) colors.onPrimaryContainer else colors.onSurface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (emphasized) {
+                colors.primary.copy(alpha = 0.25f)
+            } else {
+                colors.outlineVariant.copy(alpha = 0.50f)
+            },
+        ),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = SquircleShape,
-                color = colors.primary,
-                contentColor = colors.onPrimary,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Sign in with Passkey",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onPrimaryContainer,
-                )
-                Text(
-                    text = "Use biometrics or a saved device passkey",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onPrimaryContainer.copy(alpha = 0.80f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = colors.onPrimaryContainer,
+                modifier = Modifier.size(17.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun ExpressiveAuthMethodTile(
-    label: String,
-    icon: ImageVector,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val scale = pressScale(interactionSource)
-
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .defaultMinSize(minHeight = 56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-        shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerHigh,
-        contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.75f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Surface(
-                modifier = Modifier.size(32.dp),
-                shape = SquircleShape,
-                color = colors.secondaryContainer,
-                contentColor = colors.onSecondaryContainer,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
-                }
-            }
-            Spacer(Modifier.width(10.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -379,13 +293,13 @@ internal fun ExpressiveSheetHeader(
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(50.dp),
             shape = badgeShape,
             color = badgeContainerColor,
             contentColor = badgeContentColor,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp))
             }
         }
         Spacer(Modifier.width(14.dp))
@@ -428,19 +342,6 @@ internal fun ExpressiveStatusBanner(message: String?, isError: Boolean) {
 }
 
 @Composable
-internal fun ExpressiveBusyLabel(busy: Boolean, idle: String) {
-    if (busy) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onPrimary,
-        )
-    } else {
-        Text(idle, style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-@Composable
 private fun StepProgressPills(totalSteps: Int, currentStep: Int) {
     val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -470,59 +371,9 @@ private fun StepProgressPills(totalSteps: Int, currentStep: Int) {
     }
 }
 
-@Composable
-private fun MorphingMethodPill(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val corner by animateDpAsState(
-        targetValue = if (selected) 24.dp else 14.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
-        label = "pillCorner",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
-        animationSpec = KoMotion.color,
-        label = "pillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        animationSpec = KoMotion.color,
-        label = "pillFg",
-    )
-
-    Surface(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 46.dp),
-        shape = RoundedCornerShape(corner),
-        color = bg,
-        contentColor = fg,
-        border = if (selected) BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)) else null,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 /**
- * Material 3 Expressive Two-Factor Challenge sheet wired directly to KoAkademy's built-in
- * `POST /api/v1/auth/challenge/email` and `POST /api/v1/auth/challenge/verify` endpoints.
+ * Two-Factor Challenge sheet with 6-cell tactile [KoOtpField] (or [KoTextField] for recovery codes),
+ * [KoMorphChip] method selectors, and [KoButton]s.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -532,7 +383,6 @@ internal fun TwoFactorChallengeSheet(
     onSuccess: (KoLoginResult.Success) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -546,8 +396,8 @@ internal fun TwoFactorChallengeSheet(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    fun submitCode() {
-        val trimmed = code.trim()
+    fun submitCode(submittedValue: String = code) {
+        val trimmed = submittedValue.trim()
         if (trimmed.isEmpty()) {
             statusMessage = if (activeMethod == "recovery_code") {
                 "Enter one of your backup recovery codes"
@@ -586,11 +436,7 @@ internal fun TwoFactorChallengeSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
+    KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -621,7 +467,7 @@ internal fun TwoFactorChallengeSheet(
                             "recovery_code" -> "Recovery" to Icons.Outlined.VpnKey
                             else -> "Authenticator" to Icons.Outlined.Smartphone
                         }
-                        MorphingMethodPill(
+                        KoMorphChip(
                             label = label,
                             icon = icon,
                             selected = activeMethod == method,
@@ -637,9 +483,10 @@ internal fun TwoFactorChallengeSheet(
             }
 
             if (activeMethod == "email") {
-                FilledTonalButton(
+                KoButton(
+                    text = "Email me a 6-digit code",
                     onClick = {
-                        if (sendingEmail) return@FilledTonalButton
+                        if (sendingEmail) return@KoButton
                         sendingEmail = true
                         statusMessage = null
                         scope.launch {
@@ -657,54 +504,57 @@ internal fun TwoFactorChallengeSheet(
                             sendingEmail = false
                         }
                     },
-                    enabled = !sendingEmail && !busy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = CircleShape,
-                ) {
-                    if (sendingEmail) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sending code…")
-                    } else {
-                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Email me a 6-digit code")
-                    }
-                }
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    enabled = !busy,
+                    loading = sendingEmail,
+                    loadingText = "Sending code…",
+                    leadingIcon = Icons.Outlined.MailOutline,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it; statusMessage = null },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                label = {
-                    Text(if (activeMethod == "recovery_code") "Recovery code" else "6-digit code")
-                },
-                leadingIcon = {
-                    Icon(
-                        if (activeMethod == "recovery_code") Icons.Outlined.VpnKey else Icons.Outlined.Pin,
-                        contentDescription = null,
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (activeMethod == "recovery_code") KeyboardType.Text else KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { submitCode() }),
-            )
+            if (activeMethod == "recovery_code") {
+                KoTextField(
+                    value = code,
+                    onValueChange = { code = it; statusMessage = null },
+                    label = "Recovery code",
+                    placeholder = "XXXX-XXXX",
+                    leadingIcon = Icons.Outlined.VpnKey,
+                    isError = isError,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitCode() }),
+                )
+            } else {
+                KoOtpField(
+                    value = code,
+                    onValueChange = {
+                        code = it
+                        statusMessage = null
+                        isError = false
+                    },
+                    label = "6-digit verification code",
+                    isError = isError,
+                    enabled = !busy,
+                    onComplete = { completed -> submitCode(completed) },
+                )
+            }
 
             ExpressiveStatusBanner(statusMessage, isError)
 
-            Button(
-                onClick = ::submitCode,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = CircleShape,
-            ) {
-                ExpressiveBusyLabel(busy, "Verify & sign in")
-            }
+            KoButton(
+                text = "Verify & sign in",
+                onClick = { submitCode() },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Large,
+                loading = busy,
+                loadingText = "Verifying…",
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -712,7 +562,7 @@ internal fun TwoFactorChallengeSheet(
 private enum class ResetStep { Email, Code, Done, RegistrarFallback }
 
 /**
- * Material 3 Expressive self-service password reset against KoAkademy's built-in
+ * Self-service password reset sheet wired to KoAkademy's built-in
  * `POST /api/v1/auth/forgot-password` and `POST /api/v1/auth/reset-password`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -738,11 +588,7 @@ internal fun ForgotPasswordSheet(
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
+    KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -779,18 +625,18 @@ internal fun ForgotPasswordSheet(
                                 body = "Enter the email on your $institutionName account and we'll send a reset token.",
                                 icon = Icons.Outlined.Lock,
                             )
-                            OutlinedTextField(
+                            KoTextField(
                                 value = email,
                                 onValueChange = { email = it; message = null },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                label = { Text("Institutional email") },
-                                leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+                                label = "Institutional email",
+                                placeholder = "name@school.edu.ph",
+                                leadingIcon = Icons.Outlined.MailOutline,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             )
                             ExpressiveStatusBanner(message, isError)
-                            Button(
+                            KoButton(
+                                text = "Send reset email",
                                 onClick = {
                                     if (!isValidEmail(email)) {
                                         message = "Enter the full email address on your account"
@@ -816,10 +662,10 @@ internal fun ForgotPasswordSheet(
                                         }
                                     }
                                 },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth().height(54.dp),
-                                shape = CircleShape,
-                            ) { ExpressiveBusyLabel(busy, "Send reset email") }
+                                loading = busy,
+                                loadingText = "Sending…",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
 
                         ResetStep.Code -> {
@@ -829,27 +675,29 @@ internal fun ForgotPasswordSheet(
                                 body = "Paste the reset token emailed to ${email.trim()} and choose a new password.",
                                 icon = Icons.Outlined.Pin,
                             )
-                            OutlinedTextField(
+                            KoTextField(
                                 value = code,
                                 onValueChange = { code = it.trim(); message = null },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                label = { Text("Reset token / code") },
-                                leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
+                                label = "Reset token / code",
+                                placeholder = "Paste token",
+                                leadingIcon = Icons.Outlined.Pin,
                                 singleLine = true,
                             )
-                            OutlinedTextField(
+                            KoTextField(
                                 value = password,
                                 onValueChange = { password = it; message = null },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                label = { Text("New password") },
-                                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                label = "New password",
+                                placeholder = "At least 8 characters",
+                                leadingIcon = Icons.Outlined.Lock,
+                                trailing = {
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
                                         Icon(
                                             if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                             contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
                                 },
@@ -861,13 +709,12 @@ internal fun ForgotPasswordSheet(
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             )
-                            OutlinedTextField(
+                            KoTextField(
                                 value = confirm,
                                 onValueChange = { confirm = it; message = null },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                label = { Text("Confirm new password") },
-                                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                                label = "Confirm new password",
+                                placeholder = "Re-enter new password",
+                                leadingIcon = Icons.Outlined.Lock,
                                 singleLine = true,
                                 visualTransformation = if (passwordVisible) {
                                     VisualTransformation.None
@@ -877,7 +724,8 @@ internal fun ForgotPasswordSheet(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             )
                             ExpressiveStatusBanner(message, isError)
-                            Button(
+                            KoButton(
+                                text = "Update password",
                                 onClick = {
                                     val problem = when {
                                         code.isBlank() -> "Enter the reset token from your email"
@@ -906,13 +754,17 @@ internal fun ForgotPasswordSheet(
                                         }
                                     }
                                 },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth().height(54.dp),
-                                shape = CircleShape,
-                            ) { ExpressiveBusyLabel(busy, "Update password") }
-                            TextButton(onClick = { step = ResetStep.Email; message = null }) {
-                                Text("Use a different email")
-                            }
+                                loading = busy,
+                                loadingText = "Updating…",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            KoButton(
+                                text = "Use a different email",
+                                onClick = { step = ResetStep.Email; message = null },
+                                variant = KoButtonVariant.Subtle,
+                                size = KoButtonSize.Medium,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
 
                         ResetStep.Done -> {
@@ -925,11 +777,11 @@ internal fun ForgotPasswordSheet(
                                 badgeContainerColor = colors.tertiaryContainer,
                                 badgeContentColor = colors.onTertiaryContainer,
                             )
-                            Button(
+                            KoButton(
+                                text = "Back to sign in",
                                 onClick = onDismiss,
-                                modifier = Modifier.fillMaxWidth().height(54.dp),
-                                shape = CircleShape,
-                            ) { Text("Back to sign in", style = MaterialTheme.typography.titleSmall) }
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
 
                         ResetStep.RegistrarFallback -> {
@@ -957,22 +809,21 @@ internal fun ForgotPasswordSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                FilledTonalButton(
+                                KoButton(
+                                    text = "Email IT",
                                     onClick = onEmailSupport,
-                                    modifier = Modifier.weight(1f).height(50.dp),
-                                    shape = CircleShape,
-                                ) {
-                                    Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Email IT", maxLines = 1)
-                                }
-                                Button(
+                                    variant = KoButtonVariant.Tonal,
+                                    size = KoButtonSize.Medium,
+                                    leadingIcon = Icons.Outlined.MailOutline,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                KoButton(
+                                    text = "Got it",
                                     onClick = onDismiss,
-                                    modifier = Modifier.weight(1f).height(50.dp),
-                                    shape = CircleShape,
-                                ) {
-                                    Text("Got it")
-                                }
+                                    variant = KoButtonVariant.Primary,
+                                    size = KoButtonSize.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
@@ -983,7 +834,8 @@ internal fun ForgotPasswordSheet(
 }
 
 /**
- * Material 3 Expressive passwordless email sign-in sheet (one-tap magic link + 6-digit code).
+ * Passwordless email sign-in sheet featuring [KoBottomSheet], [KoTextField], and 6-cell tactile
+ * [KoOtpField] with tabular numerals and automatic submit on 6th digit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1004,11 +856,38 @@ internal fun EmailSignInSheet(
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.extraLarge,
-    ) {
+    fun submitEmailOtp(submittedCode: String = code) {
+        if (submittedCode.length < 4) {
+            message = "Enter the 6-digit code from your email"
+            isError = true
+            return
+        }
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = verifyEmailCode(serverUrl, email, submittedCode)
+            busy = false
+            when (result) {
+                is KoLoginResult.Success -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLoginResult(result)
+                    onDismiss()
+                }
+
+                is KoLoginResult.TwoFactorRequired -> {
+                    onLoginResult(result)
+                    onDismiss()
+                }
+
+                is KoLoginResult.Failure -> {
+                    message = result.message
+                    isError = true
+                }
+            }
+        }
+    }
+
+    KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1046,35 +925,37 @@ internal fun EmailSignInSheet(
                         badgeContentColor = if (isSent) colors.onTertiaryContainer else colors.onPrimaryContainer,
                     )
 
-                    OutlinedTextField(
+                    KoTextField(
                         value = email,
                         onValueChange = { email = it; message = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        label = { Text("Institutional email") },
-                        leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+                        label = "Institutional email",
+                        placeholder = "name@school.edu.ph",
+                        leadingIcon = Icons.Outlined.MailOutline,
                         singleLine = true,
                         enabled = !isSent,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     )
 
                     if (isSent && methods.emailOtp) {
-                        OutlinedTextField(
+                        KoOtpField(
                             value = code,
-                            onValueChange = { code = it.trim(); message = null },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            label = { Text("6-digit code") },
-                            leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = {
+                                code = it
+                                message = null
+                                isError = false
+                            },
+                            label = "6-digit email code",
+                            isError = isError,
+                            enabled = !busy,
+                            onComplete = { completed -> submitEmailOtp(completed) },
                         )
                     }
 
                     ExpressiveStatusBanner(message, isError)
 
                     if (!isSent) {
-                        Button(
+                        KoButton(
+                            text = if (methods.magicLink) "Email me a magic link" else "Email me a code",
                             onClick = {
                                 if (!isValidEmail(email)) {
                                     message = "Enter the full email address on your account"
@@ -1102,50 +983,27 @@ internal fun EmailSignInSheet(
                                     }
                                 }
                             },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = CircleShape,
-                        ) { ExpressiveBusyLabel(busy, if (methods.magicLink) "Email me a magic link" else "Email me a code") }
+                            loading = busy,
+                            loadingText = "Sending…",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
                         if (methods.emailOtp) {
-                            Button(
-                                onClick = {
-                                    if (code.length < 4) {
-                                        message = "Enter the code from your email"
-                                        isError = true
-                                    } else if (!busy) {
-                                        busy = true
-                                        scope.launch {
-                                            val result = verifyEmailCode(serverUrl, email, code)
-                                            busy = false
-                                            when (result) {
-                                                is KoLoginResult.Success -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onLoginResult(result)
-                                                    onDismiss()
-                                                }
-
-                                                is KoLoginResult.TwoFactorRequired -> {
-                                                    onLoginResult(result)
-                                                    onDismiss()
-                                                }
-
-                                                is KoLoginResult.Failure -> {
-                                                    message = result.message
-                                                    isError = true
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth().height(54.dp),
-                                shape = CircleShape,
-                            ) { ExpressiveBusyLabel(busy, "Verify code") }
+                            KoButton(
+                                text = "Verify code",
+                                onClick = { submitEmailOtp() },
+                                loading = busy,
+                                loadingText = "Verifying…",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
-                        TextButton(onClick = { sent = false; code = ""; message = null }) {
-                            Text("Use a different email")
-                        }
+                        KoButton(
+                            text = "Use a different email",
+                            onClick = { sent = false; code = ""; message = null },
+                            variant = KoButtonVariant.Subtle,
+                            size = KoButtonSize.Medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
