@@ -31,22 +31,21 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -583,9 +582,8 @@ private fun NoticeDetailSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -620,20 +618,21 @@ private fun NoticeDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FilledTonalButton(
+                KoButton(
+                    text = "Share",
                     onClick = { platformActions.shareText(title, "$source ($date)\n\n$body") },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Share")
-                }
-                Button(
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Share,
+                    modifier = Modifier.weight(1f),
+                )
+                KoButton(
+                    text = "Done",
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text("Done")
-                }
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -664,9 +663,8 @@ internal fun StudentSearchSheet(
     }
     val colors = MaterialTheme.colorScheme
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -676,21 +674,22 @@ internal fun StudentSearchSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(text = "Quick find", style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(
+            KoTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = CircleShape,
-                placeholder = { Text("Course, room, instructor or notice") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                placeholder = "Course, room, instructor or notice",
+                leadingIcon = Icons.Outlined.Search,
+                trailing = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
                         }
                     }
+                } else {
+                    null
                 },
+                singleLine = true,
+                cornerRadius = 16.dp,
             )
             Column(
                 modifier = Modifier
@@ -794,9 +793,8 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
     val instructorEmail = deriveInstitutionalEmail(course.instructor)
     val assessment = upcomingAssessmentFor(course.code)
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -883,21 +881,22 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FilledTonalButton(
+                KoButton(
+                    text = "Email",
                     onClick = {
                         platformActions.openEmail(
                             email = instructorEmail,
                             subject = "${course.code} — Student Inquiry",
                         )
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Email", maxLines = 1)
-                }
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.MailOutline,
+                    modifier = Modifier.weight(1f),
+                )
                 if (course.sessions.isNotEmpty()) {
-                    Button(
+                    KoButton(
+                        text = "Calendar",
                         onClick = {
                             platformActions.addCalendarEvent(
                                 buildCourseCalendarEvent(
@@ -908,12 +907,11 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                                 ),
                             )
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Calendar", maxLines = 1)
-                    }
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        leadingIcon = Icons.Outlined.CalendarToday,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -967,7 +965,8 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            FilledTonalButton(
+            KoButton(
+                text = "Export",
                 onClick = {
                     platformActions.exportIcsCalendar(
                         fileName = "koakademy-${data.section.lowercase()}.ics",
@@ -975,30 +974,18 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                         shareTitle = "Export ${data.section} schedule (.ics)",
                     )
                 },
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.CalendarToday,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("Export", maxLines = 1)
-            }
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Small,
+                leadingIcon = Icons.Outlined.CalendarToday,
+            )
         }
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            StudentScheduleMode.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == mode,
-                    onClick = { mode = option },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = StudentScheduleMode.entries.size,
-                    ),
-                    label = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-        }
+        KoSegmentedTrack(
+            items = StudentScheduleMode.entries,
+            selected = mode,
+            onSelect = { mode = it },
+            label = { it.label },
+        )
 
         AnimatedContent(targetState = mode, label = "studentScheduleMode") { currentMode ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1059,12 +1046,13 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                                     }
                                     if (nextDay != null) {
                                         Spacer(Modifier.height(10.dp))
-                                        FilledTonalButton(
+                                        KoButton(
+                                            text = "Jump to ${nextDay.long} →",
                                             onClick = { selectedDayName = nextDay.name },
+                                            variant = KoButtonVariant.Tonal,
+                                            size = KoButtonSize.Medium,
                                             modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text("Jump to ${nextDay.long} →", maxLines = 1)
-                                        }
+                                        )
                                     }
                                 }
                             }

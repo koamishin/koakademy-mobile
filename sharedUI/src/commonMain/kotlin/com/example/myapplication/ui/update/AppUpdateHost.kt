@@ -3,12 +3,13 @@ package com.example.myapplication.ui.update
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.ui.PlatformActions
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoModalSheet
+import com.example.myapplication.ui.components.KoProgressTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -38,8 +44,8 @@ private fun formatMegabytes(bytes: Long): String {
 }
 
 /**
- * Checks [updateRepo]'s latest GitHub Release once at launch, asks the user, downloads the APK
- * inside the app and hands it to the system installer. White-label builds pass their own repo.
+ * Checks [updateRepo]'s latest GitHub Release once at launch, asks the user in a bottom-anchored
+ * [KoModalSheet], downloads the APK with [KoProgressTrack], and hands it to the system installer.
  */
 @Composable
 fun AppUpdateHost(
@@ -48,6 +54,7 @@ fun AppUpdateHost(
     updateRepo: String,
     currentVersion: String,
 ) {
+    val colors = MaterialTheme.colorScheme
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -84,65 +91,99 @@ fun AppUpdateHost(
 
     when (val current = state) {
         UpdateState.Idle -> Unit
-        is UpdateState.Available -> AlertDialog(
-            onDismissRequest = { state = UpdateState.Idle },
-            title = { Text("Update available") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val size = if (current.info.sizeBytes > 0) " (${formatMegabytes(current.info.sizeBytes)})" else ""
-                    Text("Version ${current.info.versionName}$size is available. You have $currentVersion.")
+        is UpdateState.Available -> {
+            val size = if (current.info.sizeBytes > 0) " (${formatMegabytes(current.info.sizeBytes)})" else ""
+            KoModalSheet(
+                onDismissRequest = { state = UpdateState.Idle },
+                eyebrow = "App update",
+                title = "Version ${current.info.versionName}",
+                body = "An update$size is ready to install. You currently have $currentVersion.",
+                icon = Icons.Outlined.SystemUpdate,
+                dismissText = "Later",
+                onDismissClick = { state = UpdateState.Idle },
+                confirmText = "Download",
+                onConfirm = { startDownload(current.info) },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (current.info.notes.isNotBlank()) {
-                        Text(current.info.notes.take(400), style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = {
-                        preferences.skippedUpdateVersion = current.info.versionName
-                        state = UpdateState.Idle
-                    }) { Text("Skip this version") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { startDownload(current.info) }) { Text("Download & install") } },
-            dismissButton = { TextButton(onClick = { state = UpdateState.Idle }) { Text("Later") } },
-        )
-        is UpdateState.Downloading -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Downloading ${current.info.versionName}") },
-            text = {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (current.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { (current.done.toFloat() / current.total).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
+                        Text(
+                            text = current.info.notes.take(400),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
                         )
-                        Text("${formatMegabytes(current.done)} of ${formatMegabytes(current.total)}")
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
+                    KoButton(
+                        text = "Skip this version",
+                        onClick = {
+                            preferences.skippedUpdateVersion = current.info.versionName
+                            state = UpdateState.Idle
+                        },
+                        variant = KoButtonVariant.Subtle,
+                        size = KoButtonSize.Small,
+                    )
                 }
+            }
+        }
+
+        is UpdateState.Downloading -> KoModalSheet(
+            onDismissRequest = {},
+            eyebrow = "Downloading update",
+            title = "Version ${current.info.versionName}",
+            icon = Icons.Outlined.CloudDownload,
+            dismissOnClickOutside = false,
+            dismissText = "Cancel download",
+            onDismissClick = {
+                job?.cancel()
+                state = UpdateState.Idle
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { job?.cancel(); state = UpdateState.Idle }) { Text("Cancel") }
+        ) {
+            if (current.total > 0) {
+                val fraction = (current.done.toFloat() / current.total).coerceIn(0f, 1f)
+                KoProgressTrack(
+                    progress = fraction,
+                    label = "Downloading APK",
+                    valueLabel = "${formatMegabytes(current.done)} / ${formatMegabytes(current.total)}",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                KoProgressTrack(
+                    progress = null,
+                    label = "Downloading APK…",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        is UpdateState.Ready -> KoModalSheet(
+            onDismissRequest = { state = UpdateState.Idle },
+            eyebrow = "Download complete",
+            title = "Ready to install",
+            body = current.message ?: "Version ${current.info.versionName} was downloaded. Confirm the install prompt to finish updating.",
+            icon = Icons.Outlined.Verified,
+            iconContainerColor = colors.tertiaryContainer,
+            iconContentColor = colors.onTertiaryContainer,
+            dismissText = "Close",
+            onDismissClick = { state = UpdateState.Idle },
+            confirmText = "Install now",
+            onConfirm = {
+                var message: String? = null
+                platformActions.installUpdateApk(current.path) { message = it }
+                state = UpdateState.Ready(current.info, current.path, message)
             },
         )
-        is UpdateState.Ready -> AlertDialog(
+
+        is UpdateState.Failed -> KoModalSheet(
             onDismissRequest = { state = UpdateState.Idle },
-            title = { Text("Ready to install") },
-            text = { Text(current.message ?: "Version ${current.info.versionName} was downloaded. Confirm the install prompt to finish updating.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    var message: String? = null
-                    platformActions.installUpdateApk(current.path) { message = it }
-                    state = UpdateState.Ready(current.info, current.path, message)
-                }) { Text("Install") }
-            },
-            dismissButton = { TextButton(onClick = { state = UpdateState.Idle }) { Text("Close") } },
-        )
-        is UpdateState.Failed -> AlertDialog(
-            onDismissRequest = { state = UpdateState.Idle },
-            title = { Text("Update failed") },
-            text = { Text(current.message) },
-            confirmButton = { TextButton(onClick = { startDownload(current.info) }) { Text("Retry") } },
-            dismissButton = { TextButton(onClick = { state = UpdateState.Idle }) { Text("Close") } },
+            eyebrow = "Update failed",
+            title = "Couldn't update",
+            body = current.message,
+            icon = Icons.Outlined.ErrorOutline,
+            iconContainerColor = colors.errorContainer,
+            iconContentColor = colors.onErrorContainer,
+            dismissText = "Close",
+            onDismissClick = { state = UpdateState.Idle },
+            confirmText = "Retry",
+            onConfirm = { startDownload(current.info) },
         )
     }
 }

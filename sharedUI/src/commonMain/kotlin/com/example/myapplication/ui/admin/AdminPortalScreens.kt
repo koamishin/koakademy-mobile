@@ -51,18 +51,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoProgressTrack
+import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -384,9 +387,8 @@ fun AdminOverviewScreen(
 
     // Progressive Disclosure Sheet 1: Full Server Stats & 7-Day Interactive Bar Chart
     if (showServerSheet) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { showServerSheet = false },
-            containerColor = colors.background,
         ) {
             Column(
                 modifier = Modifier
@@ -412,9 +414,8 @@ fun AdminOverviewScreen(
 
     // Progressive Disclosure Sheet 2: Instant People Search & User Management
     if (showUsersSheet) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { showUsersSheet = false },
-            containerColor = colors.background,
         ) {
             Column(
                 modifier = Modifier
@@ -441,9 +442,8 @@ fun AdminOverviewScreen(
 
     // Progressive Disclosure Sheet 3: 1-Tap Voice Broadcast
     if (showBroadcastSheet) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { showBroadcastSheet = false },
-            containerColor = colors.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier
@@ -479,29 +479,27 @@ fun AdminOverviewScreen(
                 val audiences = listOf("All Students & Faculty", "Students Only", "Faculty Only")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(audiences) { aud ->
-                        FilterChip(
+                        KoMorphChip(
+                            label = aud,
                             selected = broadcastAudience == aud,
                             onClick = { broadcastAudience = aud },
-                            label = { Text(aud) },
-                            shape = RoundedCornerShape(if (broadcastAudience == aud) 999.dp else 14.dp),
                         )
                     }
                 }
-                OutlinedTextField(
+                KoTextField(
                     value = broadcastTitle,
                     onValueChange = { broadcastTitle = it },
-                    label = { Text("Headline") },
+                    label = "Headline",
+                    placeholder = "Campus Advisory",
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                KoTextField(
                     value = broadcastBody,
                     onValueChange = { broadcastBody = it },
-                    label = { Text("Message (or tap Mic to speak)") },
+                    label = "Message (or tap Mic to speak)",
+                    placeholder = "Type or dictate announcement…",
+                    singleLine = false,
                     minLines = 3,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -509,13 +507,14 @@ fun AdminOverviewScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Mark as urgent", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = broadcastUrgent, onCheckedChange = { broadcastUrgent = it })
+                    KoSwitch(checked = broadcastUrgent, onCheckedChange = { broadcastUrgent = it })
                 }
-                Button(
+                KoButton(
+                    text = "Send Alert Now",
                     onClick = {
                         val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
                         val body = broadcastBody.trim()
-                        if (body.isEmpty()) return@Button
+                        if (body.isEmpty()) return@KoButton
                         portalState.addAdminBroadcast(
                             AdminBroadcastItem(
                                 id = "BC-${910 + portalState.adminBroadcasts.size}",
@@ -538,12 +537,11 @@ fun AdminOverviewScreen(
                         broadcastUrgent = false
                         showBroadcastSheet = false
                     },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Send,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Send Alert Now")
-                }
+                )
             }
         }
     }
@@ -829,9 +827,9 @@ fun AdminApprovalsScreen(
             }
         }
 
-        LinearProgressIndicator(
-            progress = { (handledCount.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+        KoProgressTrack(
+            progress = (handledCount.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f),
+            height = 8.dp,
             trackColor = colors.surfaceContainerHighest,
         )
 
@@ -1097,9 +1095,8 @@ fun AdminApprovalsScreen(
 
     // Bottom Sheet — Return Approval with Optional Voice Note
     returnTarget?.let { item ->
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { returnTarget = null },
-            containerColor = colors.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -1111,11 +1108,13 @@ fun AdminApprovalsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    KoTextField(
                         value = returnNote,
                         onValueChange = { returnNote = it },
-                        label = { Text("Reason (or tap Mic)") },
-                        shape = RoundedCornerShape(18.dp),
+                        label = "Reason (or tap Mic)",
+                        placeholder = "Explain what needs revision…",
+                        singleLine = false,
+                        maxLines = 3,
                         modifier = Modifier.weight(1f),
                     )
                     Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
@@ -1132,7 +1131,8 @@ fun AdminApprovalsScreen(
                         }
                     }
                 }
-                Button(
+                KoButton(
+                    text = "Confirm Return",
                     onClick = {
                         portalState.updateAdminApproval(item.id, AdminApprovalStatus.Returned, false, returnNote.trim().ifEmpty { null })
                         platformActions.performHapticFeedback(HapticPattern.Tick)
@@ -1140,9 +1140,10 @@ fun AdminApprovalsScreen(
                         focusedKey = null
                         returnTarget = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                    variant = KoButtonVariant.Danger,
+                    size = KoButtonSize.Medium,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Confirm Return") }
+                )
             }
         }
     }
@@ -1150,9 +1151,8 @@ fun AdminApprovalsScreen(
     // Bottom Sheet — Quick Voice Reply for Support Ticket
     val replyTicket = replyTargetId?.let { id -> tickets.firstOrNull { it.id == id } }
     if (replyTicket != null) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { replyTargetId = null },
-            containerColor = colors.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -1172,11 +1172,13 @@ fun AdminApprovalsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    KoTextField(
                         value = replyDraft,
                         onValueChange = { replyDraft = it },
-                        label = { Text("Your reply (or tap Mic)") },
-                        shape = RoundedCornerShape(18.dp),
+                        label = "Your reply (or tap Mic)",
+                        placeholder = "Write a response…",
+                        singleLine = false,
+                        maxLines = 4,
                         modifier = Modifier.weight(1f),
                     )
                     Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
@@ -1193,10 +1195,11 @@ fun AdminApprovalsScreen(
                         }
                     }
                 }
-                Button(
+                KoButton(
+                    text = "Send Reply",
                     onClick = {
                         val clean = replyDraft.trim()
-                        if (clean.isEmpty()) return@Button
+                        if (clean.isEmpty()) return@KoButton
                         portalState.addAdminTicketReply(
                             replyTicket.id,
                             AdminTicketReply("R-${replyTicket.replies.size + 10}", account.name ?: "Admin", clean, "Just now"),
@@ -1214,12 +1217,11 @@ fun AdminApprovalsScreen(
                             feedback = "Reply sent to ${replyTicket.reporterName}."
                         }
                     },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Send,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Send Reply")
-                }
+                )
             }
         }
     }
@@ -1554,39 +1556,66 @@ fun AdminOpsScreen(
     }
 
     if (showManualScanSheet) {
-        ModalBottomSheet(onDismissRequest = { showManualScanSheet = false }, containerColor = colors.surfaceContainerLow) {
+        KoBottomSheet(onDismissRequest = { showManualScanSheet = false }) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Verify Student by ID", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = scanIdInput, onValueChange = { scanIdInput = it }, label = { Text("Student ID (e.g. 2024-00123)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = scanEmailInput, onValueChange = { scanEmailInput = it }, label = { Text("Email (optional)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
-                Button(
+                KoTextField(
+                    value = scanIdInput,
+                    onValueChange = { scanIdInput = it },
+                    label = "Student ID",
+                    placeholder = "2024-00123",
+                    singleLine = true,
+                    tabularFigures = true,
+                )
+                KoTextField(
+                    value = scanEmailInput,
+                    onValueChange = { scanEmailInput = it },
+                    label = "Email (optional)",
+                    placeholder = "student@school.edu.ph",
+                    singleLine = true,
+                )
+                KoButton(
+                    text = "Verify Now",
                     onClick = {
                         runVerify(scanIdInput, scanEmailInput)
                         showManualScanSheet = false
                     },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Search,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Verify Now")
-                }
+                )
             }
         }
     }
 
     if (showIncidentSheet) {
-        ModalBottomSheet(onDismissRequest = { showIncidentSheet = false }, containerColor = colors.surfaceContainerLow) {
+        KoBottomSheet(onDismissRequest = { showIncidentSheet = false }) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Report Campus Issue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = incidentLoc, onValueChange = { incidentLoc = it }, label = { Text("Where? (e.g. Science Wing 302)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                KoTextField(
+                    value = incidentLoc,
+                    onValueChange = { incidentLoc = it },
+                    label = "Where?",
+                    placeholder = "Science Wing 302",
+                    singleLine = true,
+                )
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = incidentNotes, onValueChange = { incidentNotes = it }, label = { Text("What happened? (or tap Mic)") }, minLines = 2, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f))
+                    KoTextField(
+                        value = incidentNotes,
+                        onValueChange = { incidentNotes = it },
+                        label = "What happened? (or tap Mic)",
+                        placeholder = "Describe the issue…",
+                        singleLine = false,
+                        minLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
                     Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
                         IconButton(onClick = {
                             platformActions.captureVoiceInput("Describe the issue", { spoken -> incidentNotes = if (incidentNotes.isBlank()) spoken else "$incidentNotes $spoken" }, { statusNote = it })
@@ -1595,22 +1624,23 @@ fun AdminOpsScreen(
                 }
                 incidentPhoto?.let { Text("Photo attached: ${it.substringAfterLast('/').substringAfterLast('\\')}", style = MaterialTheme.typography.labelSmall, color = colors.primary) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(
+                    KoButton(
+                        text = if (incidentPhoto != null) "Retake" else "Snap Photo",
                         onClick = {
                             platformActions.capturePhotoEvidence(
                                 onCaptured = { path -> incidentPhoto = path; platformActions.performHapticFeedback(HapticPattern.Success) },
                                 onError = { statusNote = it },
                             )
                         },
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Medium,
+                        leadingIcon = Icons.Outlined.PhotoCamera,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (incidentPhoto != null) "Retake" else "Snap Photo")
-                    }
-                    Button(
+                    )
+                    KoButton(
+                        text = "Save Report",
                         onClick = {
-                            if (incidentNotes.isBlank()) return@Button
+                            if (incidentNotes.isBlank()) return@KoButton
                             val loc = incidentLoc.trim().ifEmpty { "Campus" }
                             portalState.addAdminIncident(FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", incidentNotes.trim(), incidentPhoto, "Just now"))
                             platformActions.performHapticFeedback(HapticPattern.Success)
@@ -1620,8 +1650,10 @@ fun AdminOpsScreen(
                             incidentPhoto = null
                             showIncidentSheet = false
                         },
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
                         modifier = Modifier.weight(1f),
-                    ) { Text("Save Report") }
+                    )
                 }
             }
         }

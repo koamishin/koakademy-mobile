@@ -30,19 +30,18 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoSegmentedTrack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -387,22 +386,12 @@ fun StudentGradesScreen(
             }
         }
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            GradesViewMode.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = mode == option,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        mode = option
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = GradesViewMode.entries.size,
-                    ),
-                    label = { Text(option.label) },
-                )
-            }
-        }
+        KoSegmentedTrack(
+            items = GradesViewMode.entries,
+            selected = mode,
+            onSelect = { mode = it },
+            label = { it.label },
+        )
 
         AnimatedContent(
             targetState = mode,
@@ -1231,9 +1220,8 @@ fun StudentFinanceScreen(
 
     selectedPayment?.let { payment ->
         var copiedRef by remember(payment.reference) { mutableStateOf(false) }
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { selectedPaymentRef = null },
-            containerColor = colors.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier
@@ -1301,39 +1289,30 @@ fun StudentFinanceScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilledTonalButton(
+                    KoButton(
+                        text = if (copiedRef) "Copied" else "Copy ref",
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             platformActions.copyToClipboard("Receipt reference", payment.reference)
                             copiedRef = true
                         },
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Medium,
+                        leadingIcon = if (copiedRef) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = if (copiedRef) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (copiedRef) "Copied" else "Copy ref")
-                    }
-                    Button(
+                    )
+                    KoButton(
+                        text = "Share PDF",
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             platformActions.exportAndSharePdf(
                                 buildReceiptPdfSpec(account, payment, data.term),
                             )
                         },
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        leadingIcon = Icons.Outlined.PictureAsPdf,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PictureAsPdf,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Share PDF")
-                    }
+                    )
                 }
             }
         }

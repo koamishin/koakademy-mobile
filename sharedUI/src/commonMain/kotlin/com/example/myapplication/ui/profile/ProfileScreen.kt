@@ -45,25 +45,23 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoModalSheet
+import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.components.KoSubScreenHeader
+import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoSwitchRow
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -196,32 +194,10 @@ fun ProfileScreen(
     Scaffold(
         containerColor = colors.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = "Appearance, alerts and account",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.background,
-                    titleContentColor = colors.onBackground,
-                ),
+            KoSubScreenHeader(
+                title = "Settings",
+                subtitle = "Appearance, alerts and account",
+                onBack = onBack,
             )
         },
     ) { innerPadding ->
@@ -263,16 +239,13 @@ fun ProfileScreen(
                 )
                 if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
                     HorizontalDivider(color = colors.outlineVariant)
-                    SettingsRow(
+                    KoSwitchRow(
                         icon = Icons.Outlined.CloudOff,
                         title = "Work offline (manual sync only)",
                         subtitle = "Keep using saved schedule, grades and tuition offline; only connect when you tap Fetch latest",
-                    ) {
-                        Switch(
-                            checked = offlineOnlyMode,
-                            onCheckedChange = onOfflineModeChange,
-                        )
-                    }
+                        checked = offlineOnlyMode,
+                        onCheckedChange = onOfflineModeChange,
+                    )
                     HorizontalDivider(color = colors.outlineVariant)
                     SettingsRow(
                         icon = Icons.Outlined.Sync,
@@ -306,22 +279,19 @@ fun ProfileScreen(
             SectionTitle(text = "Notifications")
             Spacer(Modifier.height(10.dp))
             SettingsGroup {
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Notifications,
                     title = "Class reminders (15 min)",
                     subtitle = "Alert before scheduled sessions start",
-                ) {
-                    Switch(
-                        checked = notifyClasses,
-                        onCheckedChange = {
-                            notifyClasses = it
-                            preferences.notifyClasses = it
-                            syncAllNotifications(requestPermission = it)
-                        },
-                    )
-                }
+                    checked = notifyClasses,
+                    onCheckedChange = {
+                        notifyClasses = it
+                        preferences.notifyClasses = it
+                        syncAllNotifications(requestPermission = it)
+                    },
+                )
                 HorizontalDivider(color = colors.outlineVariant)
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Notifications,
                     title = if (isFaculty) "Submissions & grading" else "Grades posted",
                     subtitle = if (isFaculty) {
@@ -329,18 +299,15 @@ fun ProfileScreen(
                     } else {
                         "When an instructor releases a rating"
                     },
-                ) {
-                    Switch(
-                        checked = notifyGrades,
-                        onCheckedChange = {
-                            notifyGrades = it
-                            preferences.notifyGrades = it
-                            syncAllNotifications(requestPermission = it)
-                        },
-                    )
-                }
+                    checked = notifyGrades,
+                    onCheckedChange = {
+                        notifyGrades = it
+                        preferences.notifyGrades = it
+                        syncAllNotifications(requestPermission = it)
+                    },
+                )
                 HorizontalDivider(color = colors.outlineVariant)
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Notifications,
                     title = if (isFaculty) "Dean & registrar memos" else "Announcements",
                     subtitle = if (isFaculty) {
@@ -348,18 +315,15 @@ fun ProfileScreen(
                     } else {
                         "Registrar and college notices"
                     },
-                ) {
-                    Switch(
-                        checked = notifyAnnouncements,
-                        onCheckedChange = {
-                            notifyAnnouncements = it
-                            preferences.notifyAnnouncements = it
-                            syncAllNotifications(requestPermission = it)
-                        },
-                    )
-                }
+                    checked = notifyAnnouncements,
+                    onCheckedChange = {
+                        notifyAnnouncements = it
+                        preferences.notifyAnnouncements = it
+                        syncAllNotifications(requestPermission = it)
+                    },
+                )
                 HorizontalDivider(color = colors.outlineVariant)
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Notifications,
                     title = if (isFaculty) "Inbox messages" else "Payment reminders",
                     subtitle = if (isFaculty) {
@@ -367,16 +331,13 @@ fun ProfileScreen(
                     } else {
                         "Tuition due dates and balances"
                     },
-                ) {
-                    Switch(
-                        checked = notifyDues,
-                        onCheckedChange = {
-                            notifyDues = it
-                            preferences.notifyDues = it
-                            syncAllNotifications(requestPermission = it)
-                        },
-                    )
-                }
+                    checked = notifyDues,
+                    onCheckedChange = {
+                        notifyDues = it
+                        preferences.notifyDues = it
+                        syncAllNotifications(requestPermission = it)
+                    },
+                )
                 HorizontalDivider(color = colors.outlineVariant)
                 SettingsRow(
                     icon = Icons.Outlined.NotificationsActive,
@@ -430,16 +391,13 @@ fun ProfileScreen(
                     "No screen lock set on this device yet — set up below"
             }
             SettingsGroup {
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Fingerprint,
                     title = "Biometric & device lock",
                     subtitle = lockSubtitle,
-                ) {
-                    Switch(
-                        checked = biometricLockEnabled,
-                        onCheckedChange = onBiometricLockChange,
-                    )
-                }
+                    checked = biometricLockEnabled,
+                    onCheckedChange = onBiometricLockChange,
+                )
                 HorizontalDivider(color = colors.outlineVariant)
                 if (authCapability == DeviceAuthCapability.NotEnrolled) {
                     SettingsRow(
@@ -525,23 +483,14 @@ fun ProfileScreen(
             }
 
             Spacer(Modifier.height(28.dp))
-            Button(
+            KoButton(
+                text = "Sign out",
                 onClick = { confirmSignOut = true },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Logout,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("Sign out", style = MaterialTheme.typography.titleSmall)
-            }
+                variant = KoButtonVariant.Danger,
+                size = KoButtonSize.Large,
+                leadingIcon = Icons.AutoMirrored.Outlined.Logout,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(10.dp))
             Text(
                 text = "You'll need your institutional account to sign back in.",
@@ -717,30 +666,19 @@ private fun AppearanceCard(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ThemePreference.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
-                        selected = option == themePreference,
-                        onClick = { onThemePreferenceChange(option) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ThemePreference.entries.size,
-                        ),
-                        icon = {
-                            Icon(
-                                imageVector = when (option) {
-                                    ThemePreference.System -> Icons.Outlined.SettingsBrightness
-                                    ThemePreference.Light -> Icons.Outlined.LightMode
-                                    ThemePreference.Dark -> Icons.Outlined.DarkMode
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        label = { Text(option.label) },
-                    )
-                }
-            }
+            KoSegmentedTrack(
+                items = ThemePreference.entries,
+                selected = themePreference,
+                onSelect = onThemePreferenceChange,
+                label = { it.label },
+                icon = { option ->
+                    when (option) {
+                        ThemePreference.System -> Icons.Outlined.SettingsBrightness
+                        ThemePreference.Light -> Icons.Outlined.LightMode
+                        ThemePreference.Dark -> Icons.Outlined.DarkMode
+                    }
+                },
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = when (themePreference) {
@@ -977,9 +915,8 @@ private fun ProfileInfoSheet(
         )
     }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onClose,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -1055,85 +992,36 @@ private fun ProfileInfoSheet(
                 }
             }
 
-            Button(
+            KoButton(
+                text = "Done",
                 onClick = onClose,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = CircleShape,
-            ) {
-                Text("Done")
-            }
+                size = KoButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignOutConfirmSheet(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    ModalBottomSheet(
+    KoModalSheet(
         onDismissRequest = onCancel,
-        containerColor = colors.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = SquircleShape,
-                    color = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Sign out of KoAkademy?", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        text = "You'll need your institutional ID to sign back in.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onCancel,
-                    modifier = Modifier.weight(1f).height(50.dp),
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.error,
-                        contentColor = colors.onError,
-                    ),
-                ) {
-                    Text("Sign out")
-                }
-            }
-        }
-    }
+        eyebrow = "Session",
+        title = "Sign out of KoAkademy?",
+        body = "You'll need your institutional ID or email to sign back in.",
+        icon = Icons.AutoMirrored.Outlined.Logout,
+        iconContainerColor = colors.errorContainer,
+        iconContentColor = colors.onErrorContainer,
+        dismissText = "Cancel",
+        onDismissClick = onCancel,
+        confirmText = "Sign out",
+        confirmVariant = KoButtonVariant.Danger,
+        onConfirm = onConfirm,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1151,9 +1039,8 @@ private fun SelfHostedPushSheet(
     var ntfyTopic by remember { mutableStateOf(preferences.ntfyTopic.orEmpty()) }
     var status by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -1178,26 +1065,23 @@ private fun SelfHostedPushSheet(
             }
 
             SettingsGroup {
-                SettingsRow(
+                KoSwitchRow(
                     icon = Icons.Outlined.Sync,
                     title = "Background portal sync",
                     subtitle = "30-min JobScheduler check (Play-free & F-Droid ready)",
-                ) {
-                    Switch(
-                        checked = pollingEnabled,
-                        onCheckedChange = { enabled ->
-                            pollingEnabled = enabled
-                            preferences.backgroundPollingEnabled = enabled
-                            platformActions.scheduleBackgroundSync(
-                                enabled = enabled,
-                                serverUrl = institution.serverUrl,
-                                ntfyServerUrl = ntfyUrl.trim(),
-                                ntfyTopic = ntfyTopic.trim(),
-                                onStatus = { msg -> status = msg },
-                            )
-                        },
-                    )
-                }
+                    checked = pollingEnabled,
+                    onCheckedChange = { enabled ->
+                        pollingEnabled = enabled
+                        preferences.backgroundPollingEnabled = enabled
+                        platformActions.scheduleBackgroundSync(
+                            enabled = enabled,
+                            serverUrl = institution.serverUrl,
+                            ntfyServerUrl = ntfyUrl.trim(),
+                            ntfyTopic = ntfyTopic.trim(),
+                            onStatus = { msg -> status = msg },
+                        )
+                    },
+                )
             }
 
             Text(
@@ -1206,24 +1090,20 @@ private fun SelfHostedPushSheet(
                 color = colors.onSurfaceVariant,
             )
 
-            OutlinedTextField(
+            KoTextField(
                 value = ntfyUrl,
                 onValueChange = { ntfyUrl = it },
-                modifier = Modifier.fillMaxWidth(),
+                label = "ntfy server URL",
+                placeholder = "https://ntfy.myschool.edu.ph",
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                label = { Text("ntfy server URL") },
-                placeholder = { Text("https://ntfy.myschool.edu.ph") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
-            OutlinedTextField(
+            KoTextField(
                 value = ntfyTopic,
                 onValueChange = { ntfyTopic = it },
-                modifier = Modifier.fillMaxWidth(),
+                label = "Topic name",
+                placeholder = "koakademy-2024-00123",
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                label = { Text("Topic name") },
-                placeholder = { Text("koakademy-2024-00123") },
             )
 
             if (!status.isNullOrBlank()) {
@@ -1245,7 +1125,8 @@ private fun SelfHostedPushSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FilledTonalButton(
+                KoButton(
+                    text = "Test ntfy",
                     onClick = {
                         preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
                         preferences.ntfyTopic = ntfyTopic.trim().ifBlank { null }
@@ -1257,11 +1138,12 @@ private fun SelfHostedPushSheet(
                             )
                         }
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text("Test ntfy", maxLines = 1)
-                }
-                Button(
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                KoButton(
+                    text = "Save & done",
                     onClick = {
                         preferences.backgroundPollingEnabled = pollingEnabled
                         preferences.ntfyServerUrl = ntfyUrl.trim().ifBlank { null }
@@ -1275,11 +1157,10 @@ private fun SelfHostedPushSheet(
                         )
                         onDismiss()
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = CircleShape,
-                ) {
-                    Text("Save & done")
-                }
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             PushDeliveryStage.entries.forEach { stage ->

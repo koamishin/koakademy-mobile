@@ -400,7 +400,7 @@ private fun BeatScheduleArtifact(pageOffset: Float) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 18.dp),
+                .padding(bottom = 30.dp),
         ) {
             val ticketShape = TicketCutoutShape(cutoutFraction = 0.66f, cornerRadius = 26.dp, notchRadius = 9.dp)
             Surface(
@@ -498,7 +498,7 @@ private fun BeatScheduleArtifact(pageOffset: Float) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -532,7 +532,7 @@ private fun BeatScheduleArtifact(pageOffset: Float) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(y = 14.dp)
+                    .offset(y = 26.dp)
                     .padding(end = 12.dp)
                     .graphicsLayer {
                         translationX = secondaryParallax

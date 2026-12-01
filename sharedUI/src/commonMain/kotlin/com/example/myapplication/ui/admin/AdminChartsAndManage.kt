@@ -38,18 +38,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoProgressTrack
+import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -582,9 +585,9 @@ fun AdminServerTelemetryCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { (metrics.diskUsedPercent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
+                KoProgressTrack(
+                    progress = (metrics.diskUsedPercent / 100f).coerceIn(0f, 1f),
+                    height = 7.dp,
                     color = if (metrics.diskUsedPercent >= 85) colors.error else colors.primary,
                     trackColor = colors.surfaceContainerHighest,
                 )
@@ -712,23 +715,21 @@ fun AdminUsersSection(
 
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
-    OutlinedTextField(
+    KoTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-        placeholder = { Text("Search name, email, or role…") },
+        leadingIcon = Icons.Outlined.Search,
+        placeholder = "Search name, email, or role…",
         singleLine = true,
-        shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
     )
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters) { mode ->
-            FilterChip(
+            KoMorphChip(
+                label = mode,
                 selected = filterMode == mode,
                 onClick = { filterMode = mode },
-                label = { Text(mode) },
-                shape = RoundedCornerShape(if (filterMode == mode) 999.dp else 14.dp),
             )
         }
     }
@@ -962,11 +963,10 @@ fun AdminTicketsSection(
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters) { mode ->
-            FilterChip(
+            KoMorphChip(
+                label = mode,
                 selected = filterStatus == mode,
                 onClick = { filterStatus = mode },
-                label = { Text(mode) },
-                shape = RoundedCornerShape(if (filterStatus == mode) 999.dp else 14.dp),
             )
         }
     }
@@ -1104,9 +1104,8 @@ fun AdminTicketsSection(
 
     val sheetTicket = activeSheetTicketId?.let { id -> effectiveTickets.firstOrNull { it.id == id } }
     if (sheetTicket != null) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { activeSheetTicketId = null },
-            containerColor = colors.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier
@@ -1158,11 +1157,13 @@ fun AdminTicketsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    KoTextField(
                         value = replyDraft,
                         onValueChange = { replyDraft = it },
-                        label = { Text("Reply or tap Mic to dictate") },
-                        shape = RoundedCornerShape(18.dp),
+                        label = "Reply or tap Mic to dictate",
+                        placeholder = "Write a response…",
+                        singleLine = false,
+                        maxLines = 4,
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
@@ -1299,7 +1300,7 @@ fun AdminFeatureTogglesCard(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    Switch(
+                    KoSwitch(
                         checked = toggle.enabled,
                         onCheckedChange = { next ->
                             platformActions.authenticateWithPasskeyOrDeviceLock(

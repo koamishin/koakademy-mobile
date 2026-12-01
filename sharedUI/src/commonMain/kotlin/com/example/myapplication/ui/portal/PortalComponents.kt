@@ -69,14 +69,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.myapplication.ui.components.KoOrbitRefreshIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,21 +139,41 @@ enum class PortalTab(
     AdminOps("Tools", Icons.Outlined.Build, Icons.Filled.Build),
 }
 
+/** Composition locals connecting every [PortalPage] pull-to-refresh directly to real server sync. */
+val LocalPortalRefreshHandler = compositionLocalOf<(() -> Unit)?> { null }
+val LocalPortalSyncing = compositionLocalOf { false }
+
 /**
- * Every portal section scrolls over the same colour wash with Material 3 pull-to-refresh,
- * so switching tabs feels like moving around one live portal rather than opening four apps.
+ * Every portal section scrolls over the same colour wash with pull-to-refresh wired directly to
+ * live campus sync (`onRetrySync`) and rendered with [KoOrbitRefreshIndicator].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PortalPage(
     innerPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onRefresh: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var refreshing by remember { mutableStateOf(false) }
+    val hostRefresh = LocalPortalRefreshHandler.current
+    val hostSyncing = LocalPortalSyncing.current
+    val effectiveRefresh = onRefresh ?: hostRefresh
+    val refreshState = rememberPullToRefreshState()
+    var localRefreshing by remember { mutableStateOf(false) }
     var syncedNonce by remember { mutableIntStateOf(0) }
     var showSyncedBanner by remember { mutableStateOf(false) }
+    var sawHostSync by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hostSyncing) {
+        if (hostSyncing) {
+            sawHostSync = true
+        } else if (sawHostSync) {
+            sawHostSync = false
+            localRefreshing = false
+            syncedNonce++
+        }
+    }
 
     LaunchedEffect(syncedNonce) {
         if (syncedNonce > 0) {
@@ -160,19 +183,36 @@ fun PortalPage(
         }
     }
 
+    val isRefreshing = hostSyncing || localRefreshing
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.pageGradient()),
     ) {
         PullToRefreshBox(
-            isRefreshing = refreshing,
+            isRefreshing = isRefreshing,
+            state = refreshState,
+            indicator = {
+                KoOrbitRefreshIndicator(
+                    state = refreshState,
+                    isRefreshing = isRefreshing,
+                )
+            },
             onRefresh = {
-                if (!refreshing) {
-                    refreshing = true
-                    scope.launch {
-                        delay(420)
-                        refreshing = false
+                if (!isRefreshing) {
+                    if (effectiveRefresh != null) {
+                        localRefreshing = true
+                        effectiveRefresh()
+                        scope.launch {
+                            // Ensure demo mode or instant 304 responses still settle cleanly
+                            delay(650)
+                            if (!hostSyncing) {
+                                localRefreshing = false
+                                syncedNonce++
+                            }
+                        }
+                    } else {
                         syncedNonce++
                     }
                 }

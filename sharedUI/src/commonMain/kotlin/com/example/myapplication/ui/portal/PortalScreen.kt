@@ -25,16 +25,15 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import com.example.myapplication.ui.components.KoPortalHeader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -381,104 +380,41 @@ fun PortalScreen(
     Scaffold(
         containerColor = colors.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        InstitutionLogoBadge(institution = institution, size = 36.dp)
-                        Spacer(Modifier.width(10.dp))
-                        val subtitle = when {
-                            !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
-                                PortalRole.Student -> "${studentData.program} · ${studentData.section}"
-                                PortalRole.Faculty -> "Faculty · ${facultyData.department}"
-                                PortalRole.Admin -> "Admin · ${adminData.office}"
-                            }
+            val subtitle = when {
+                !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
+                    PortalRole.Student -> "${studentData.program} · ${studentData.section}"
+                    PortalRole.Faculty -> "Faculty · ${facultyData.department}"
+                    PortalRole.Admin -> "Admin · ${adminData.office}"
+                }
 
-                            account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
-                                account.id.equals("ada.santos@school.edu", ignoreCase = true)
-                            ) {
-                                "Student · ${studentData.section}"
-                            } else {
-                                account.role.portalName
-                            }
+                account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
+                    account.id.equals("ada.santos@school.edu", ignoreCase = true)
+                ) {
+                    "Student · ${studentData.section}"
+                } else {
+                    account.role.portalName
+                }
 
-                            account.role == PortalRole.Admin -> "Admin · ${adminData.office}"
+                account.role == PortalRole.Admin -> "Admin · ${adminData.office}"
 
-                            else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
-                                account.id.equals("m.cruz@school.edu", ignoreCase = true)
-                            ) {
-                                "Faculty · ${facultyData.department}"
-                            } else {
-                                account.role.portalName
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = institution.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (!institution.isDemo && institution.serverUrl.isNotBlank()) {
-                        IconButton(
-                            onClick = { onToggleOfflineMode(!offlineOnlyMode) },
-                            modifier = Modifier.semantics {
-                                contentDescription = if (offlineOnlyMode) {
-                                    "Offline mode enabled. Tap to go online"
-                                } else {
-                                    "Enable offline mode"
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (offlineOnlyMode) Icons.Outlined.CloudOff else Icons.Outlined.CloudDone,
-                                contentDescription = null,
-                                tint = if (offlineOnlyMode) colors.tertiary else colors.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = onRetrySync,
-                            modifier = Modifier.semantics { contentDescription = "Fetch latest campus data" },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { showCampusId = true },
-                        modifier = Modifier.semantics { contentDescription = "Open digital campus ID" },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Badge,
-                            contentDescription = null,
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenProfile,
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .semantics { contentDescription = "Open profile and settings" },
-                    ) {
-                        AppAvatar(label = account.avatarLabel(), size = 34.dp)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.background,
-                    titleContentColor = colors.onBackground,
-                    actionIconContentColor = colors.onSurfaceVariant,
-                ),
+                else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
+                    account.id.equals("m.cruz@school.edu", ignoreCase = true)
+                ) {
+                    "Faculty · ${facultyData.department}"
+                } else {
+                    account.role.portalName
+                }
+            }
+            KoPortalHeader(
+                institution = institution,
+                subtitle = subtitle,
+                avatarLabel = account.avatarLabel(),
+                onOpenProfile = onOpenProfile,
+                syncState = syncState,
+                offlineOnlyMode = offlineOnlyMode,
+                onToggleOfflineMode = onToggleOfflineMode,
+                onRetrySync = onRetrySync,
+                onOpenCampusId = { showCampusId = true },
             )
         },
         bottomBar = {
@@ -548,19 +484,24 @@ fun PortalScreen(
                         modifier = Modifier.fillMaxSize().padding(contentPadding),
                     )
                 } else {
-                    PortalSection(
-                        tab = tab,
-                        account = account,
-                        studentData = studentData,
-                        facultyData = facultyData,
-                        adminData = adminData,
-                        authToken = authToken,
-                        institution = institution,
-                        portalState = portalState,
-                        innerPadding = contentPadding,
-                        onOpenTab = ::openTab,
-                        onOpenFacultySection = ::openFacultySection,
-                    )
+                    CompositionLocalProvider(
+                        LocalPortalRefreshHandler provides onRetrySync,
+                        LocalPortalSyncing provides (syncState is PortalSyncState.Syncing),
+                    ) {
+                        PortalSection(
+                            tab = tab,
+                            account = account,
+                            studentData = studentData,
+                            facultyData = facultyData,
+                            adminData = adminData,
+                            authToken = authToken,
+                            institution = institution,
+                            portalState = portalState,
+                            innerPadding = contentPadding,
+                            onOpenTab = ::openTab,
+                            onOpenFacultySection = ::openFacultySection,
+                        )
+                    }
                 }
             }
         }

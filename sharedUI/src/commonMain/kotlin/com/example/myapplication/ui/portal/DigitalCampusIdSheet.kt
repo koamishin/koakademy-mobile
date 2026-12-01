@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
+import com.example.myapplication.ui.components.KoBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -102,9 +103,8 @@ fun DigitalCampusIdSheet(
         PortalRole.Student -> "${SampleStudentPortal.program} · ${SampleStudentPortal.section}"
     }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier

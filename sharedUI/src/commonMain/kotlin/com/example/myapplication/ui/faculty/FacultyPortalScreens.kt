@@ -45,21 +45,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -642,9 +642,8 @@ internal fun QuickRollCallSheet(
     val late = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Late" }
     val absent = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Absent" }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -798,9 +797,8 @@ internal fun AtRiskWatchSheet(
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -989,19 +987,12 @@ fun FacultyClassesScreen(
             }
         }
 
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            FacultyClassesMode.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == mode,
-                    onClick = { mode = option },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = FacultyClassesMode.entries.size,
-                    ),
-                    label = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-        }
+        KoSegmentedTrack(
+            items = FacultyClassesMode.entries,
+            selected = mode,
+            onSelect = { mode = it },
+            label = { it.label },
+        )
 
         AnimatedContent(targetState = mode, label = "facultyClassesMode") { currentMode ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1329,21 +1320,22 @@ private fun SectionDetailScreen(
         }
 
         SectionTitle(text = "Roster · ${filteredRoster.size} shown")
-        OutlinedTextField(
+        KoTextField(
             value = rosterQuery,
             onValueChange = { rosterQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = CircleShape,
-            placeholder = { Text("Search student name or ID") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (rosterQuery.isNotEmpty()) {
-                    IconButton(onClick = { rosterQuery = "" }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear roster search")
+            placeholder = "Search student name or ID",
+            leadingIcon = Icons.Outlined.Search,
+            trailing = if (rosterQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { rosterQuery = "" }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear roster search", modifier = Modifier.size(18.dp))
                     }
                 }
+            } else {
+                null
             },
+            singleLine = true,
+            cornerRadius = 16.dp,
         )
         Row(
             modifier = Modifier
@@ -1352,19 +1344,10 @@ private fun SectionDetailScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf("All", "Watch", "At risk").forEach { option ->
-                val isSelected = rosterFilter == option
-                FilterChip(
-                    selected = isSelected,
+                KoMorphChip(
+                    label = option,
+                    selected = rosterFilter == option,
                     onClick = { rosterFilter = option },
-                    label = { Text(option) },
-                    shape = RoundedCornerShape(percent = if (isSelected) 50 else 32),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = colors.surfaceContainerLow,
-                        labelColor = colors.onSurfaceVariant,
-                        selectedContainerColor = colors.primary,
-                        selectedLabelColor = colors.onPrimary,
-                    ),
-                    border = null,
                 )
             }
         }
@@ -1438,9 +1421,8 @@ private fun StudentRosterSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onClose,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -1562,29 +1544,31 @@ fun FacultyGradingScreen(
             subtitle = "${data.gradingQueue.size} in the queue · ${data.pendingGrading} still open",
         )
 
-        OutlinedTextField(
+        KoTextField(
             value = searchQuery,
             onValueChange = {
                 searchQuery = it
                 index = 0
             },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = CircleShape,
-            placeholder = { Text("Search student, activity or section") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
+            placeholder = "Search student, activity or section",
+            leadingIcon = Icons.Outlined.Search,
+            trailing = if (searchQuery.isNotEmpty()) {
+                {
                     IconButton(
                         onClick = {
                             searchQuery = ""
                             index = 0
                         },
+                        modifier = Modifier.size(34.dp),
                     ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
                     }
                 }
+            } else {
+                null
             },
+            singleLine = true,
+            cornerRadius = 16.dp,
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1595,27 +1579,13 @@ fun FacultyGradingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 filters.forEach { option ->
-                    val isSelected = option == filter
-                    val corner by animateFloatAsState(
-                        targetValue = if (isSelected) 50f else 32f,
-                        animationSpec = KoMotion.gentle,
-                        label = "filterShape",
-                    )
-                    FilterChip(
-                        selected = isSelected,
+                    KoMorphChip(
+                        label = option,
+                        selected = option == filter,
                         onClick = {
                             filter = option
                             index = 0
                         },
-                        label = { Text(option) },
-                        shape = RoundedCornerShape(percent = corner.roundToInt()),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.surfaceContainerLow,
-                            labelColor = colors.onSurfaceVariant,
-                            selectedContainerColor = colors.primary,
-                            selectedLabelColor = colors.onPrimary,
-                        ),
-                        border = null,
                     )
                 }
             }
@@ -1626,22 +1596,13 @@ fun FacultyGradingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 sectionOptions.forEach { sectionOption ->
-                    val isSelected = sectionOption == sectionFilter
-                    FilterChip(
-                        selected = isSelected,
+                    KoMorphChip(
+                        label = sectionOption,
+                        selected = sectionOption == sectionFilter,
                         onClick = {
                             sectionFilter = sectionOption
                             index = 0
                         },
-                        label = { Text(sectionOption) },
-                        shape = RoundedCornerShape(percent = if (isSelected) 50 else 32),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.surfaceContainerLow,
-                            labelColor = colors.onSurfaceVariant,
-                            selectedContainerColor = colors.secondaryContainer,
-                            selectedLabelColor = colors.onSecondaryContainer,
-                        ),
-                        border = null,
                     )
                 }
             }
@@ -1859,9 +1820,8 @@ private fun QuickGradeSheet(
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -1897,32 +1857,21 @@ private fun QuickGradeSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     ratings.forEach { rating ->
-                        val picked = selectedRating == rating
-                        FilterChip(
-                            selected = picked,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedRating = rating
-                            },
-                            label = { Text(rating) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.surfaceContainerHigh,
-                                selectedContainerColor = colors.primary,
-                                selectedLabelColor = colors.onPrimary,
-                            ),
-                            border = null,
+                        KoMorphChip(
+                            label = rating,
+                            selected = selectedRating == rating,
+                            onClick = { selectedRating = rating },
                         )
                     }
                 }
             }
 
-            OutlinedTextField(
+            KoTextField(
                 value = feedback,
                 onValueChange = { feedback = it },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                label = { Text("Remarks (optional)") },
-                placeholder = { Text("Brief feedback for ${item.student}") },
+                label = "Remarks (optional)",
+                placeholder = "Brief feedback for ${item.student}",
+                singleLine = false,
                 maxLines = 3,
             )
 
@@ -1930,20 +1879,21 @@ private fun QuickGradeSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FilledTonalButton(
+                KoButton(
+                    text = "Save draft",
                     onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val remark = buildString {
                             append("Draft saved ($selectedRating)")
                             if (feedback.isNotBlank()) append(": ${feedback.trim()}")
                         }
                         onSave(GradingStatus.Draft, remark)
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text("Save draft", maxLines = 1)
-                }
-                Button(
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                KoButton(
+                    text = "Return grade",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val remark = buildString {
@@ -1952,10 +1902,10 @@ private fun QuickGradeSheet(
                         }
                         onSave(GradingStatus.Returned, remark)
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text("Return grade", maxLines = 1)
-                }
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -2084,9 +2034,8 @@ private fun FacultyMessageSheet(
     val haptics = LocalHapticFeedback.current
     var draft by rememberSaveable(message.subject) { mutableStateOf("") }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -2190,25 +2139,26 @@ private fun FacultyMessageSheet(
                         }
                     }
                 }
-                OutlinedTextField(
+                KoTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    placeholder = { Text("Write a reply to ${message.from}…") },
+                    placeholder = "Write a reply to ${message.from}…",
+                    singleLine = false,
                     maxLines = 4,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilledTonalButton(
+                    KoButton(
+                        text = "Close",
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Text("Close")
-                    }
-                    Button(
+                        variant = KoButtonVariant.Subtle,
+                        size = KoButtonSize.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    KoButton(
+                        text = "Send reply",
                         onClick = {
                             if (draft.isNotBlank()) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -2216,17 +2166,12 @@ private fun FacultyMessageSheet(
                                 draft = ""
                             }
                         },
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
                         enabled = draft.isNotBlank(),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Send reply", maxLines = 1)
-                    }
+                        leadingIcon = Icons.AutoMirrored.Outlined.Send,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

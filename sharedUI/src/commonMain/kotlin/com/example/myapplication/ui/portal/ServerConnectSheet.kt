@@ -27,19 +27,19 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.myapplication.ui.components.KoBottomSheet
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,9 +129,8 @@ fun ServerConnectSheet(
         }
     }
 
-    ModalBottomSheet(
+    KoBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -220,36 +219,30 @@ fun ServerConnectSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (!isCurrentDefault) {
-                            FilledTonalButton(
+                            KoButton(
+                                text = "Set default",
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     applyChosen(currentInstitution, true)
                                 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            ) {
-                                Icon(Icons.Outlined.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Set as default", maxLines = 1)
-                            }
+                                variant = KoButtonVariant.Tonal,
+                                size = KoButtonSize.Small,
+                                leadingIcon = Icons.Outlined.PushPin,
+                            )
                         }
-                        FilledTonalButton(
+                        KoButton(
+                            text = "Pin \"${currentInstitution.name}\"",
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onPinInstitutionIcon(currentInstitution) { msg ->
                                     statusMessage = msg
                                 }
                             },
+                            variant = KoButtonVariant.Tonal,
+                            size = KoButtonSize.Small,
+                            leadingIcon = Icons.Outlined.AddHome,
                             modifier = if (isCurrentDefault) Modifier.fillMaxWidth() else Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Outlined.AddHome, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Pin \"${currentInstitution.name}\" to Home",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        )
                     }
 
                     Text(
@@ -275,18 +268,15 @@ fun ServerConnectSheet(
                 }
             }
 
-            OutlinedTextField(
+            KoTextField(
                 value = urlInput,
                 onValueChange = {
                     urlInput = it
                     errorMessage = null
                 },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                label = { Text("KoAkademy server URL") },
-                placeholder = { Text("https://portal.myschool.edu.ph") },
-                leadingIcon = {
+                label = "KoAkademy server URL",
+                placeholder = "https://portal.myschool.edu.ph",
+                leading = {
                     IconButton(
                         onClick = {
                             platformActions.openQrConnect(
@@ -297,10 +287,16 @@ fun ServerConnectSheet(
                                 onInfo = { msg -> statusMessage = msg },
                             )
                         },
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan or paste QR link")
+                        Icon(
+                            Icons.Outlined.QrCodeScanner,
+                            contentDescription = "Scan or paste QR link",
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
@@ -330,7 +326,7 @@ fun ServerConnectSheet(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(
+                    KoSwitch(
                         checked = setAsDefault,
                         onCheckedChange = { setAsDefault = it },
                     )
@@ -352,24 +348,15 @@ fun ServerConnectSheet(
                 }
             }
 
-            Button(
+            KoButton(
+                text = if (setAsDefault) "Connect & set as default" else "Connect for this session",
                 onClick = { connectToServer(urlInput) },
-                enabled = !probing && urlInput.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = CircleShape,
-            ) {
-                if (probing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.onPrimary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("Checking server…")
-                } else {
-                    Text(if (setAsDefault) "Connect & set as default" else "Connect for this session")
-                }
-            }
+                enabled = urlInput.isNotBlank(),
+                loading = probing,
+                loadingText = "Checking server…",
+                size = KoButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Text(
                 text = "ACTIVE CAPABILITIES (${currentInstitution.capabilities.size})",
