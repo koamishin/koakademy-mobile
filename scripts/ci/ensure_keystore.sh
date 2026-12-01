@@ -8,9 +8,9 @@ set -euo pipefail
 JKS="${RUNNER_TEMP}/release.jks"
 if [ -n "${KEYSTORE_B64:-}" ]; then
   printf '%s' "$KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$JKS"
-  STORE_PASS="${KEYSTORE_PASSWORD:-}"
-  ALIAS="${KEY_ALIAS:-koakademy}"
-  KPASS="${KEY_PASSWORD:-$STORE_PASS}"
+  STORE_PASS="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | sed '1s/^\xef\xbb\xbf//' | tr -d '\r\n')"
+  ALIAS="$(printf '%s' "${KEY_ALIAS:-koakademy}" | sed '1s/^\xef\xbb\xbf//' | tr -d '\r\n')"
+  KPASS="$(printf '%s' "${KEY_PASSWORD:-$STORE_PASS}" | sed '1s/^\xef\xbb\xbf//' | tr -d '\r\n')"
   if [ -z "$STORE_PASS" ]; then
     echo "::error::ANDROID_KEYSTORE_BASE64 is set but ANDROID_KEYSTORE_PASSWORD is empty." >&2
     exit 1
