@@ -1,7 +1,9 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminAiReply
 import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminClassSnapshot
+import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminStudentDossier
@@ -25,6 +27,7 @@ sealed interface KoLoginResult {
         val methods: List<String>,
         val expiresAt: String? = null,
         val message: String = "Additional authentication is required.",
+        val emailCodeSent: Boolean = false,
     ) : KoLoginResult
 
     data class Failure(val message: String) : KoLoginResult
@@ -238,6 +241,26 @@ expect suspend fun submitAdminIncidentReport(
     notes: String,
     category: String = "Field Inspection",
 ): Result<FieldIncidentReport>
+
+/** Queries the Mobile Admin AI Assistant via `POST /api/v1/admin/ai/ask`. */
+expect suspend fun askAdminAssistant(
+    serverUrl: String,
+    token: String,
+    prompt: String,
+): Result<AdminAiReply>
+
+/** Fetches grade release readiness per class via `GET /api/v1/admin/grade-releases`. */
+expect suspend fun fetchAdminGradeReleases(
+    serverUrl: String,
+    token: String,
+): Result<List<AdminGradeReleaseItem>>
+
+/** Publishes finalized grades for a class via `POST /api/v1/admin/grade-releases/{classId}/publish`. */
+expect suspend fun publishAdminClassGrades(
+    serverUrl: String,
+    token: String,
+    classId: String,
+): Result<String>
 
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)

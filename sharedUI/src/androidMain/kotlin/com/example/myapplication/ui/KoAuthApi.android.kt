@@ -65,6 +65,7 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
                 expiresAt = data?.str("expires_at"),
                 message = root?.str("message")?.trim()?.takeIf { it.isNotEmpty() }
                     ?: "Additional authentication is required.",
+                emailCodeSent = data?.bool("email_code_sent", false) ?: false,
             )
         }
         return KoLoginResult.Failure(

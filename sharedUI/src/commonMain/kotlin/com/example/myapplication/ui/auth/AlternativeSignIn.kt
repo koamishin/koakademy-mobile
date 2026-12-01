@@ -393,7 +393,11 @@ internal fun TwoFactorChallengeSheet(
     var code by remember(challenge.challengeId) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var sendingEmail by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember(challenge.challengeId) {
+        mutableStateOf(
+            if (challenge.emailCodeSent) "A 6-digit verification code was sent to your email." else null,
+        )
+    }
     var isError by remember { mutableStateOf(false) }
 
     fun submitCode(submittedValue: String = code) {

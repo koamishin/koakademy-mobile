@@ -229,6 +229,26 @@ data class AdminClassSnapshot(
     val capacity: Int = 40,
 )
 
+/** Structured response from the mobile Admin AI Assistant. */
+data class AdminAiReply(
+    val answer: String,
+    val metrics: List<AdminDeskHighlight> = emptyList(),
+    val suggestions: List<String> = emptyList(),
+)
+
+/** Grade release readiness snapshot for a class offering. */
+data class AdminGradeReleaseItem(
+    val id: String,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val facultyName: String,
+    val enrolledCount: Int = 0,
+    val gradedCount: Int = 0,
+    val finalizedCount: Int = 0,
+    val isPublished: Boolean = false,
+)
+
 enum class AdminTicketStatus(val label: String, val apiValue: String) {
     Open("Open", "open"),
     InProgress("In Progress", "in_progress"),

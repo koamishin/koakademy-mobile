@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FlashlightOff
 import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Grading
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Mic
@@ -1473,6 +1475,8 @@ fun AdminOpsScreen(
     var scanEmailInput by remember { mutableStateOf("") }
     var showIncidentSheet by remember { mutableStateOf(false) }
     var showDirectorySheet by remember { mutableStateOf(false) }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var showGradeReleaseSheet by remember { mutableStateOf(false) }
     var incidentLoc by remember { mutableStateOf("") }
     var incidentNotes by remember { mutableStateOf("") }
     var incidentPhoto by remember { mutableStateOf<String?>(null) }
@@ -1671,6 +1675,20 @@ fun AdminOpsScreen(
             color = colors.surfaceContainerLow,
         ) {
             Column {
+                SimpleToolRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Ask Campus AI Assistant",
+                    subtitle = "Voice or text briefing on tuition, holds & health",
+                    onClick = { showAiSheet = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SimpleToolRow(
+                    icon = Icons.Outlined.Grading,
+                    title = "Grade Release Publishing",
+                    subtitle = "Check class grade readiness & publish with biometrics",
+                    onClick = { showGradeReleaseSheet = true },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SimpleToolRow(
                     icon = Icons.Outlined.School,
                     title = "Students & Classes Directory",
@@ -1943,6 +1961,53 @@ fun AdminOpsScreen(
                 )
                 AdminStudentsAndClassesSection(
                     offlineRoster = data.offlineRoster,
+                    institution = institution,
+                    authToken = authToken,
+                )
+            }
+        }
+    }
+
+    if (showAiSheet) {
+        KoBottomSheet(onDismissRequest = { showAiSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Campus AI Assistant",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminAiAssistantSection(
+                    data = data,
+                    institution = institution,
+                    authToken = authToken,
+                )
+            }
+        }
+    }
+
+    if (showGradeReleaseSheet) {
+        KoBottomSheet(onDismissRequest = { showGradeReleaseSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Grade Releases",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminGradeReleasesSection(
                     institution = institution,
                     authToken = authToken,
                 )

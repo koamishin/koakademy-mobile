@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminAiReply
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
@@ -12,6 +13,7 @@ import com.example.myapplication.portal.AdminDeskHighlight
 import com.example.myapplication.portal.AdminDeskSummary
 import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminFinanceSummary
+import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
@@ -1535,6 +1537,80 @@ actual suspend fun submitAdminIncidentReport(
             timestamp = data?.str("timestamp")?.trim()?.ifEmpty { "Just now" } ?: "Just now",
         ),
     )
+}
+
+actual suspend fun askAdminAssistant(
+    serverUrl: String,
+    token: String,
+    prompt: String,
+): Result<AdminAiReply> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("prompt" to KoJson.Str(prompt.trim()))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/ai/ask",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val answer = data?.str("answer")?.trim()?.ifEmpty { "No summary available." } ?: "No summary available."
+    val metrics = data?.arr("metrics")?.filterIsInstance<KoJson.Obj>()?.map { m ->
+        AdminDeskHighlight(m.str("label").orEmpty(), m.str("value").orEmpty())
+    }.orEmpty()
+    val suggestions = data?.arr("suggestions")?.mapNotNull { (it as? KoJson.Str)?.value?.trim() }.orEmpty()
+    Result.success(AdminAiReply(answer = answer, metrics = metrics, suggestions = suggestions))
+}
+
+actual suspend fun fetchAdminGradeReleases(
+    serverUrl: String,
+    token: String,
+): Result<List<AdminGradeReleaseItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/grade-releases",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val items = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, g ->
+        AdminGradeReleaseItem(
+            id = g.str("id")?.trim()?.ifEmpty { "${idx + 1}" } ?: "${idx + 1}",
+            subjectCode = g.str("subject_code")?.trim()?.ifEmpty { "CLASS" } ?: "CLASS",
+            subjectTitle = g.str("subject_title")?.trim()?.ifEmpty { "Class" } ?: "Class",
+            section = g.str("section")?.trim()?.ifEmpty { "Section A" } ?: "Section A",
+            facultyName = g.str("faculty_name")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            enrolledCount = g.int("enrolled_count", 0),
+            gradedCount = g.int("graded_count", 0),
+            finalizedCount = g.int("finalized_count", 0),
+            isPublished = g.bool("is_published", false),
+        )
+    }.orEmpty()
+    Result.success(items)
+}
+
+actual suspend fun publishAdminClassGrades(
+    serverUrl: String,
+    token: String,
+    classId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/grade-releases/$classId/publish",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Grades published."
+    Result.success(msg)
 }
 
 actual suspend fun logoutFromKoAkademy(serverUrl: String, token: String) {
