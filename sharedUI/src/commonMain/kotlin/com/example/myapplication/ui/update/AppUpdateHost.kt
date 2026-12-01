@@ -1,12 +1,14 @@
 package com.example.myapplication.ui.update
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,19 +25,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -56,17 +60,24 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.ui.PlatformActions
+import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.onHero
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private const val SIGNING_MISMATCH_PREFIX = "SIGNING_MISMATCH:"
 
 private sealed interface UpdateState {
     data object Idle : UpdateState
@@ -84,14 +95,13 @@ private fun formatMegabytes(bytes: Long): String {
 }
 
 /**
- * Material 3 Expressive in-app updater host.
+ * Pure Material 3 Expressive in-app updater host using official M3 Expressive
+ * [ContainedLoadingIndicator], [LinearWavyProgressIndicator], [NotchShape] hero banner,
+ * [SoftStarburstShape] completion seal, and [KoMotion] springs.
  *
- * - Runs a silent check once on launch (respecting `preferences.skippedUpdateVersion`).
- * - Incrementing [manualCheckNonce] runs an interactive check from Profile → App updates,
- *   showing Checking / Up to date / Available / Error feedback immediately.
- * - Must be composed INSIDE `AppTheme` so it inherits the institution's M3 Expressive tokens.
+ * Must be composed INSIDE `AppTheme` so it inherits the institution's dynamic M3 Expressive tokens.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppUpdateHost(
     platformActions: PlatformActions,
@@ -190,7 +200,7 @@ fun AppUpdateHost(
         AnimatedContent(
             targetState = activeState,
             transitionSpec = {
-                (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 12 }) togetherWith fadeOut(tween(140))
+                (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 12 }) togetherWith fadeOut(tween(150))
             },
             contentKey = { it::class },
             label = "appUpdateSheet",
@@ -208,33 +218,52 @@ fun AppUpdateHost(
                     UpdateState.Idle -> Unit
 
                     is UpdateState.Checking -> {
-                        UpdateSheetHeader(
-                            eyebrow = "Checking releases",
-                            title = "Looking for updates",
-                            subtitle = "Querying GitHub Releases for ${current.repoSlug}…",
-                            icon = Icons.Outlined.Refresh,
-                        )
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            ContainedLoadingIndicator(
+                                modifier = Modifier.size(72.dp),
+                                containerColor = colors.primaryContainer,
+                                indicatorColor = colors.onPrimaryContainer,
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "CHECKING RELEASES",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                                    color = colors.primary,
+                                )
+                                Text(
+                                    text = "Looking for updates",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    text = "github.com/${current.repoSlug}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            LinearWavyProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.primary,
+                                trackColor = colors.surfaceContainerHighest,
+                            )
+                        }
                     }
 
                     is UpdateState.Available -> {
-                        UpdateSheetHeader(
-                            eyebrow = "Update available",
-                            title = "Version ${current.info.versionName}",
-                            subtitle = "A newer signed release is ready to download and install in place.",
-                            icon = Icons.Outlined.NewReleases,
-                        )
-                        VersionCompareCard(
+                        ExpressiveUpdateHero(
                             currentVersion = currentVersion,
                             nextVersion = current.info.versionName,
                             sizeLabel = current.info.sizeBytes.takeIf { it > 0 }?.let(::formatMegabytes),
                             repoSlug = current.info.repoSlug.ifBlank { resolvedSlug },
                         )
+
                         if (current.info.notes.isNotBlank()) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -258,6 +287,7 @@ fun AppUpdateHost(
                                 }
                             }
                         }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -271,7 +301,7 @@ fun AppUpdateHost(
                             }
                             Button(
                                 onClick = { startDownload(current.info) },
-                                modifier = Modifier.weight(1.4f).height(54.dp),
+                                modifier = Modifier.weight(1.45f).height(54.dp),
                                 shape = CircleShape,
                             ) {
                                 Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -279,6 +309,7 @@ fun AppUpdateHost(
                                 Text("Download", style = MaterialTheme.typography.titleSmall)
                             }
                         }
+
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             TextButton(
                                 onClick = {
@@ -292,22 +323,37 @@ fun AppUpdateHost(
                     }
 
                     is UpdateState.Downloading -> {
-                        UpdateSheetHeader(
-                            eyebrow = "Downloading update",
-                            title = "Version ${current.info.versionName}",
-                            subtitle = "Fetching signed APK from ${current.info.repoSlug.ifBlank { resolvedSlug }}",
-                            icon = Icons.Outlined.CloudDownload,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ContainedLoadingIndicator(
+                                modifier = Modifier.size(56.dp),
+                                containerColor = colors.primaryContainer,
+                                indicatorColor = colors.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "DOWNLOADING UPDATE",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                    color = colors.primary,
+                                )
+                                Text(
+                                    text = "Version ${current.info.versionName}",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = colors.onSurface,
+                                )
+                            }
+                        }
+
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
                             color = colors.surfaceContainerHigh,
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                val fraction = if (current.total > 0) {
+                                val rawFraction = if (current.total > 0) {
                                     (current.done.toFloat() / current.total.toFloat()).coerceIn(0f, 1f)
                                 } else {
                                     null
@@ -315,11 +361,14 @@ fun AppUpdateHost(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Bottom,
                                 ) {
                                     Text(
-                                        text = if (fraction != null) "${(fraction * 100).toInt()}%" else "Downloading…",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = if (rawFraction != null) "${(rawFraction * 100).toInt()}%" else "Downloading…",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFeatureSettings = "tnum",
+                                            fontWeight = FontWeight.Bold,
+                                        ),
                                         color = colors.primary,
                                     )
                                     Text(
@@ -328,24 +377,41 @@ fun AppUpdateHost(
                                         } else if (current.done > 0) {
                                             formatMegabytes(current.done)
                                         } else {
-                                            "Starting…"
+                                            "Connecting…"
                                         },
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
-                                if (fraction != null) {
-                                    LinearProgressIndicator(
-                                        progress = { fraction },
-                                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                if (rawFraction != null) {
+                                    val animated by animateFloatAsState(
+                                        targetValue = rawFraction,
+                                        animationSpec = KoMotion.gentle,
+                                        label = "updateDownloadWave",
+                                    )
+                                    LinearWavyProgressIndicator(
+                                        progress = { animated },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = colors.primary,
+                                        trackColor = colors.surfaceContainerHighest,
                                     )
                                 } else {
-                                    LinearProgressIndicator(
-                                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                    LinearWavyProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = colors.primary,
+                                        trackColor = colors.surfaceContainerHighest,
                                     )
                                 }
+                                Text(
+                                    text = "Fetching signed APK from github.com/${current.info.repoSlug.ifBlank { resolvedSlug }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
+
                         FilledTonalButton(
                             onClick = {
                                 job?.cancel()
@@ -359,37 +425,73 @@ fun AppUpdateHost(
                     }
 
                     is UpdateState.Ready -> {
-                        UpdateSheetHeader(
-                            eyebrow = "Download complete",
-                            title = "Ready to install",
-                            subtitle = current.message
-                                ?: "Version ${current.info.versionName} is verified and ready. Confirm Android's install prompt to finish.",
-                            icon = Icons.Outlined.Verified,
-                            badgeShape = SoftStarburstShape(),
-                            badgeContainerColor = colors.tertiaryContainer,
-                            badgeContentColor = colors.onTertiaryContainer,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FilledTonalButton(
-                                onClick = { state = UpdateState.Idle },
-                                modifier = Modifier.weight(1f).height(54.dp),
-                                shape = CircleShape,
-                            ) { Text("Close", style = MaterialTheme.typography.titleSmall) }
-                            Button(
-                                onClick = {
-                                    var message: String? = null
-                                    platformActions.installUpdateApk(current.path) { message = it }
-                                    state = UpdateState.Ready(current.info, current.path, message)
-                                },
-                                modifier = Modifier.weight(1.4f).height(54.dp),
-                                shape = CircleShape,
+                        val isSigningMismatch = current.message?.startsWith(SIGNING_MISMATCH_PREFIX) == true
+                        val cleanMessage = current.message?.removePrefix(SIGNING_MISMATCH_PREFIX)?.trim()
+
+                        if (isSigningMismatch) {
+                            UpdateSheetHeader(
+                                eyebrow = "Different signing key",
+                                title = "Reinstall required once",
+                                subtitle = cleanMessage.orEmpty(),
+                                icon = Icons.Outlined.WarningAmber,
+                                badgeShape = SquircleShape,
+                                badgeContainerColor = colors.tertiaryContainer,
+                                badgeContentColor = colors.onTertiaryContainer,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Install now", style = MaterialTheme.typography.titleSmall)
+                                FilledTonalButton(
+                                    onClick = { state = UpdateState.Idle },
+                                    modifier = Modifier.weight(1f).height(54.dp),
+                                    shape = CircleShape,
+                                ) { Text("Close", style = MaterialTheme.typography.titleSmall) }
+                                if (current.info.pageUrl.isNotBlank()) {
+                                    Button(
+                                        onClick = { platformActions.openExternalAuthUrl(current.info.pageUrl) },
+                                        modifier = Modifier.weight(1.45f).height(54.dp),
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Open release", style = MaterialTheme.typography.titleSmall)
+                                    }
+                                }
+                            }
+                        } else {
+                            UpdateSheetHeader(
+                                eyebrow = "Download complete",
+                                title = "Ready to install",
+                                subtitle = cleanMessage
+                                    ?: "Version ${current.info.versionName} is verified and ready. Confirm Android's install prompt to finish.",
+                                icon = Icons.Outlined.Verified,
+                                badgeShape = SoftStarburstShape(),
+                                badgeContainerColor = colors.tertiaryContainer,
+                                badgeContentColor = colors.onTertiaryContainer,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { state = UpdateState.Idle },
+                                    modifier = Modifier.weight(1f).height(54.dp),
+                                    shape = CircleShape,
+                                ) { Text("Close", style = MaterialTheme.typography.titleSmall) }
+                                Button(
+                                    onClick = {
+                                        var message: String? = null
+                                        platformActions.installUpdateApk(current.path) { message = it }
+                                        state = UpdateState.Ready(current.info, current.path, message)
+                                    },
+                                    modifier = Modifier.weight(1.45f).height(54.dp),
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Install now", style = MaterialTheme.typography.titleSmall)
+                                }
                             }
                         }
                     }
@@ -398,7 +500,7 @@ fun AppUpdateHost(
                         UpdateSheetHeader(
                             eyebrow = "Up to date",
                             title = "You're on v$currentVersion",
-                            subtitle = "Latest published release on ${current.repoSlug} is v${current.latestVersion}.",
+                            subtitle = "Latest published release on github.com/${current.repoSlug} is v${current.latestVersion}.",
                             icon = Icons.Outlined.CheckCircle,
                             badgeShape = SoftStarburstShape(),
                             badgeContainerColor = colors.tertiaryContainer,
@@ -452,6 +554,119 @@ fun AppUpdateHost(
 }
 
 @Composable
+private fun ExpressiveUpdateHero(
+    currentVersion: String,
+    nextVersion: String,
+    sizeLabel: String?,
+    repoSlug: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    val onHero = colors.onHero()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = NotchShape,
+        color = Color.Transparent,
+        contentColor = onHero,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(NotchShape)
+                .background(colors.heroGradient()),
+        ) {
+            HeroOrbits(modifier = Modifier.matchParentSize(), color = onHero)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        modifier = Modifier.size(48.dp),
+                        shape = SoftStarburstShape(),
+                        color = onHero.copy(alpha = 0.20f),
+                        contentColor = onHero,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.NewReleases, contentDescription = null, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "NEW RELEASE READY",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.3.sp),
+                            color = onHero.copy(alpha = 0.82f),
+                        )
+                        Text(
+                            text = "Version $nextVersion",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = onHero,
+                        )
+                    }
+                    if (sizeLabel != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = onHero.copy(alpha = 0.18f),
+                            contentColor = onHero,
+                        ) {
+                            Text(
+                                text = sizeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = onHero.copy(alpha = 0.16f),
+                        contentColor = onHero,
+                    ) {
+                        Text(
+                            text = "v$currentVersion",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = onHero,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = onHero,
+                        contentColor = colors.primary,
+                    ) {
+                        Text(
+                            text = "v$nextVersion",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                if (repoSlug.isNotBlank()) {
+                    Text(
+                        text = "github.com/$repoSlug",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = onHero.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UpdateSheetHeader(
     eyebrow: String,
     title: String,
@@ -492,76 +707,4 @@ private fun UpdateSheetHeader(
         style = MaterialTheme.typography.bodyMedium,
         color = colors.onSurfaceVariant,
     )
-}
-
-@Composable
-private fun VersionCompareCard(
-    currentVersion: String,
-    nextVersion: String,
-    sizeLabel: String?,
-    repoSlug: String,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = NotchShape,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.surface.copy(alpha = 0.7f),
-                    contentColor = colors.onSurfaceVariant,
-                ) {
-                    Text(
-                        text = "v$currentVersion",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primary,
-                    contentColor = colors.onPrimary,
-                ) {
-                    Text(
-                        text = "v$nextVersion",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (sizeLabel != null) {
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = sizeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onPrimaryContainer.copy(alpha = 0.85f),
-                    )
-                }
-            }
-            if (repoSlug.isNotBlank()) {
-                Text(
-                    text = "Source: github.com/$repoSlug",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onPrimaryContainer.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
 }

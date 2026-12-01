@@ -983,8 +983,25 @@ private class AndroidPlatformActions(
             onStatus("The downloaded update file is missing. Please download it again.")
             return
         }
+        val signatureMismatch = runCatching {
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            val installedInfo = context.packageManager.getPackageInfo(context.packageName, flags)
+            val archiveInfo = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+            val installedSigs = installedInfo?.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+            val archiveSigs = archiveInfo?.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+            installedSigs != null && archiveSigs != null && installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() &&
+                installedSigs.intersect(archiveSigs).isEmpty()
+        }.getOrDefault(false)
+
+        if (signatureMismatch) {
+            onStatus(
+                "SIGNING_MISMATCH: This installed build uses a different signing key (for example a local debug build or an older throwaway-signed APK) than the GitHub Release APK. Android blocks overwriting across different keys — uninstall this build once and install the release APK, and all future updates will install in place.",
+            )
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            onStatus("Allow installs from this app in Settings, then come back and tap Install again.")
+            onStatus("Allow \"Install unknown apps\" for this app in Settings, then return and tap Install now.")
             startSafely(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
             )
@@ -995,9 +1012,10 @@ private class AndroidPlatformActions(
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startSafely(intent)
-        }.onFailure { onStatus("Could not open the installer: ${it.message}") }
+        }.onFailure { onStatus("Could not open the Android package installer: ${it.message}") }
     }
 
     override fun performHapticFeedback(pattern: HapticPattern) {
