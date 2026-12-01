@@ -1,24 +1,16 @@
 package com.example.myapplication.ui.onboarding
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,11 +35,18 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TonalToggleButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,14 +55,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -85,10 +76,6 @@ import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
-import com.example.myapplication.ui.theme.AuroraMeshBackdrop
-import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.glassBorder
-import com.example.myapplication.ui.theme.isDarkSurface
 import com.example.myapplication.ui.theme.pressScale
 import kotlinx.coroutines.launch
 import myapplication.sharedui.generated.resources.Res
@@ -96,10 +83,11 @@ import myapplication.sharedui.generated.resources.koakademy_mark
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * Obsidian Aurora & Architectural Glass Campus Link stage shared by Beat 3 of [OnboardingScreen]
- * and standalone [FindSchoolScreen]. Features a Luminous Glass Optical QR Aperture, recessed
- * smoked-glass [KoTextField], and hairline architectural quick-select glass pills.
+ * Pure Material 3 Expressive Portal Access Campus Link stage shared by Beat 3 of
+ * [OnboardingScreen] and standalone [FindSchoolScreen]. Built with genuine M3 Expressive
+ * [MaterialShapes], [ContainedLoadingIndicator], tonal cards, and Connected [TonalToggleButton]s.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CampusLinkStage(
     serverInput: String,
@@ -115,21 +103,20 @@ internal fun CampusLinkStage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     val haptics = LocalHapticFeedback.current
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Hero Luminous Glass Optical QR Aperture
-        OpticalQrApertureCard(
+        // Iconic M3 Expressive QR Portal Access Card
+        PortalAccessQrCard(
             probing = probing,
             probedInstitution = probedInstitution,
             onClick = onScanQr,
         )
 
-        // Live-probed campus confirmation glass card
+        // Live-probed campus confirmation tonal banner (whole app palette already morphed!)
         AnimatedVisibility(
             visible = probedInstitution != null,
             enter = fadeIn() + expandVertically(),
@@ -138,47 +125,38 @@ internal fun CampusLinkStage(
             probedInstitution?.let { campus ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (dark) colors.surfaceContainerLow.copy(alpha = 0.84f) else colors.surfaceContainerLowest.copy(alpha = 0.94f),
-                    border = colors.glassBorder(tint = colors.tertiary),
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        colors.tertiary.copy(alpha = if (dark) 0.14f else 0.08f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         InstitutionLogoBadge(
                             institution = campus,
-                            size = 38.dp,
-                            containerColor = colors.primary,
-                            contentColor = colors.onPrimary,
+                            size = 40.dp,
+                            containerColor = colors.tertiary,
+                            contentColor = colors.onTertiary,
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = campus.name,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = if (campus.isDemo) {
-                                    "Built-in preview campus ready"
+                                    "Preview campus ready"
                                 } else {
-                                    "${campus.subtitle} · Palette synced"
+                                    "${campus.subtitle} · Theme synced"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.tertiary,
+                                color = colors.onTertiaryContainer.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -187,14 +165,14 @@ internal fun CampusLinkStage(
                             imageVector = Icons.Outlined.CheckCircle,
                             contentDescription = "Connected",
                             tint = colors.tertiary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
             }
         }
 
-        // Recessed smoked-glass domain input
+        // Clean M3 Expressive rounded tonal domain field
         KoTextField(
             value = serverInput,
             onValueChange = onServerInputChange,
@@ -217,7 +195,7 @@ internal fun CampusLinkStage(
             supportingText = feedback,
             isError = isError,
             singleLine = true,
-            cornerRadius = 14.dp,
+            cornerRadius = 18.dp,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Go,
@@ -225,159 +203,84 @@ internal fun CampusLinkStage(
             keyboardActions = KeyboardActions(onGo = { onProbeUrl(serverInput) }),
         )
 
-        // Sleek Hairline Smoked-Glass Quick-Pick Pills
+        // Pure M3 Expressive Connected Toggle Button Group for instant campus presets
+        val previewSelected = probedInstitution?.isDemo == true
+        val devSelected = probedInstitution?.serverUrl?.contains("10.0.2.2") == true
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            val previewSelected = probedInstitution?.isDemo == true
-            val devSelected = probedInstitution?.serverUrl?.contains("10.0.2.2") == true
-
-            val previewInteraction = remember { MutableInteractionSource() }
-            val previewScale = pressScale(previewInteraction, pressedScale = 0.975f)
-            Surface(
-                onClick = {
+            TonalToggleButton(
+                checked = previewSelected,
+                onCheckedChange = {
                     if (!probing) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onUsePreview()
                     }
                 },
                 enabled = !probing,
-                interactionSource = previewInteraction,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer {
-                        scaleX = previewScale
-                        scaleY = previewScale
-                    },
-                shape = RoundedCornerShape(18.dp),
-                color = if (previewSelected) {
-                    colors.primary.copy(alpha = if (dark) 0.16f else 0.10f)
-                } else {
-                    if (dark) colors.surfaceContainerLow.copy(alpha = 0.78f) else colors.surfaceContainerLowest.copy(alpha = 0.90f)
-                },
-                contentColor = colors.onSurface,
-                border = colors.glassBorder(tint = if (previewSelected) colors.primary else null),
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                colors = ToggleButtonDefaults.tonalToggleButtonColors(
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    checkedContainerColor = colors.primaryContainer,
+                    checkedContentColor = colors.onPrimaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier.size(32.dp),
-                        shape = SquircleShape,
-                        color = colors.primary.copy(alpha = if (dark) 0.16f else 0.12f),
-                        contentColor = colors.primary,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Preview",
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "Demo campus",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = "Preview",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
             }
 
-            val devInteraction = remember { MutableInteractionSource() }
-            val devScale = pressScale(devInteraction, pressedScale = 0.975f)
-            Surface(
-                onClick = {
+            TonalToggleButton(
+                checked = devSelected,
+                onCheckedChange = {
                     if (!probing) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onUseLocalDev()
                     }
                 },
                 enabled = !probing,
-                interactionSource = devInteraction,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer {
-                        scaleX = devScale
-                        scaleY = devScale
-                    },
-                shape = RoundedCornerShape(18.dp),
-                color = if (devSelected) {
-                    colors.secondary.copy(alpha = if (dark) 0.16f else 0.10f)
-                } else {
-                    if (dark) colors.surfaceContainerLow.copy(alpha = 0.78f) else colors.surfaceContainerLowest.copy(alpha = 0.90f)
-                },
-                contentColor = colors.onSurface,
-                border = colors.glassBorder(tint = if (devSelected) colors.secondary else null),
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = ToggleButtonDefaults.tonalToggleButtonColors(
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    checkedContainerColor = colors.secondaryContainer,
+                    checkedContentColor = colors.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier.size(32.dp),
-                        shape = SquircleShape,
-                        color = colors.secondary.copy(alpha = if (dark) 0.16f else 0.12f),
-                        contentColor = colors.secondary,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Dev Host",
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "10.0.2.2:8000",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                Icon(Icons.Outlined.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = "10.0.2.2",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OpticalQrApertureCard(
+private fun PortalAccessQrCard(
     probing: Boolean,
     probedInstitution: InstitutionBrandConfig?,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val scale = pressScale(interactionSource, pressedScale = 0.98f)
-
-    val transition = rememberInfiniteTransition(label = "opticalQrSweep")
-    val scanLineY by transition.animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.84f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "opticalQrScanLine",
-    )
 
     Surface(
         onClick = {
@@ -394,138 +297,76 @@ private fun OpticalQrApertureCard(
                 scaleX = scale
                 scaleY = scale
             },
-        shape = RoundedCornerShape(26.dp),
-        color = if (dark) colors.surfaceContainerLow.copy(alpha = 0.78f) else colors.surfaceContainerLowest.copy(alpha = 0.92f),
-        border = colors.glassBorder(tint = colors.primary),
+        shape = RoundedCornerShape(30.dp),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            colors.primary.copy(alpha = if (dark) 0.16f else 0.08f),
-                            colors.secondary.copy(alpha = if (dark) 0.10f else 0.05f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // Precision Optical Reticle Lens with Luminous Cyan Laser Beam
-                Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (dark) colors.background.copy(alpha = 0.72f) else colors.primary.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center,
+            if (probing) {
+                ContainedLoadingIndicator(
+                    modifier = Modifier.size(68.dp),
+                    containerColor = colors.primary,
+                    indicatorColor = colors.onPrimary,
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.size(68.dp),
+                    shape = MaterialShapes.Cookie7Sided.toShape(),
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-                        val bracketLen = size.minDimension * 0.28f
-                        val bracketStroke = Stroke(
-                            width = 2.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCodeScanner,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
                         )
-                        val bracketColor = colors.primary
-
-                        drawPath(
-                            Path().apply {
-                                moveTo(0f, bracketLen); lineTo(0f, 0f); lineTo(bracketLen, 0f)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        drawPath(
-                            Path().apply {
-                                moveTo(size.width - bracketLen, 0f); lineTo(size.width, 0f); lineTo(size.width, bracketLen)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        drawPath(
-                            Path().apply {
-                                moveTo(0f, size.height - bracketLen); lineTo(0f, size.height); lineTo(bracketLen, size.height)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        drawPath(
-                            Path().apply {
-                                moveTo(size.width - bracketLen, size.height); lineTo(size.width, size.height); lineTo(size.width, size.height - bracketLen)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-
-                        // Luminous scan beam + subtle halo
-                        val beamY = size.height * scanLineY
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, colors.primary.copy(alpha = 0.45f), Color.Transparent),
-                            ),
-                            start = Offset(2.dp.toPx(), beamY),
-                            end = Offset(size.width - 2.dp.toPx(), beamY),
-                            strokeWidth = 6.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, colors.primary, Color.Transparent),
-                            ),
-                            start = Offset(4.dp.toPx(), beamY),
-                            end = Offset(size.width - 4.dp.toPx(), beamY),
-                            strokeWidth = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = SquircleShape,
-                        color = colors.primary.copy(alpha = if (dark) 0.18f else 0.14f),
-                        contentColor = colors.primary,
-                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.32f)),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.QrCodeScanner,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                     }
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = if (probedInstitution != null) "RESCAN QR" else "OPTICAL LINK",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.4.sp,
-                        ),
-                        color = colors.primary,
-                    )
-                    Text(
-                        text = "Scan Campus QR",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "Auto-tunes your school's crest, theme palette & portal.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = if (probedInstitution != null) "RESCAN QR" else "1-TAP ACCESS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "Scan campus QR",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = "Links your school crest, theme & portal.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Surface(
+                modifier = Modifier.size(36.dp),
+                shape = CircleShape,
+                color = colors.onPrimaryContainer.copy(alpha = 0.10f),
+                contentColor = colors.onPrimaryContainer,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -534,8 +375,9 @@ private fun OpticalQrApertureCard(
 }
 
 /**
- * Standalone Campus Link screen in the Obsidian Aurora & Architectural Glass design language.
+ * Standalone Portal Access Campus Link screen built with pure Material 3 Expressive components.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FindSchoolScreen(
     fallbackBrand: WhiteLabelBrand = WhiteLabelBrand(),
@@ -544,7 +386,6 @@ fun FindSchoolScreen(
     onSelectInstitution: (InstitutionBrandConfig) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val platformActions = rememberPlatformActions()
@@ -583,144 +424,130 @@ fun FindSchoolScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        AuroraMeshBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            primaryGlow = colors.primary,
-            secondaryGlow = colors.secondary,
-            intensity = if (dark) 0.95f else 0.65f,
-        )
-
-        Scaffold(
-            containerColor = Color.Transparent,
-            bottomBar = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                ) {
-                    val chosen = probedInstitution
-                    KoButton(
-                        text = when {
-                            chosen != null -> "Enter ${chosen.shortCode}"
-                            serverInput.isNotBlank() -> "Connect & continue"
-                            else -> "Continue with Preview"
-                        },
-                        onClick = {
-                            when {
-                                chosen != null -> onSelectInstitution(chosen)
-                                serverInput.isNotBlank() -> probeUrl(serverInput, autoContinue = true)
-                                else -> onSelectInstitution(InstitutionDirectory.defaultPreview(fallbackBrand))
-                            }
-                        },
-                        loading = probing,
-                        loadingText = "Connecting…",
-                        trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-        ) { innerPadding ->
-            Column(
+    Scaffold(
+        containerColor = colors.surface,
+        bottomBar = {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
-                    .verticalScroll(rememberScrollState())
-                    .statusBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        modifier = Modifier.size(34.dp),
-                        shape = SquircleShape,
-                        color = colors.primary,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                    ) {
-                        Image(
-                            painter = painterResource(Res.drawable.koakademy_mark),
-                            contentDescription = "KoAkademy",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = fallbackBrand.appName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onBackground,
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "CONNECT CAMPUS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = colors.primary,
-                    )
-                    Text(
-                        text = "Link your school\nin one scan.",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = "Scan your school's KoAkademy QR code or type its server domain to sign in.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-
-                CampusLinkStage(
-                    serverInput = serverInput,
-                    onServerInputChange = {
-                        serverInput = it
-                        feedback = null
-                        isError = false
-                        if (probedInstitution != null && !probedInstitution!!.isDemo) {
-                            probedInstitution = null
+                val chosen = probedInstitution
+                KoButton(
+                    text = when {
+                        chosen != null -> "Enter ${chosen.shortCode}"
+                        serverInput.isNotBlank() -> "Connect & continue"
+                        else -> "Continue with Preview"
+                    },
+                    onClick = {
+                        when {
+                            chosen != null -> onSelectInstitution(chosen)
+                            serverInput.isNotBlank() -> probeUrl(serverInput, autoContinue = true)
+                            else -> onSelectInstitution(InstitutionDirectory.defaultPreview(fallbackBrand))
                         }
                     },
-                    probing = probing,
-                    probedInstitution = probedInstitution,
-                    feedback = feedback,
-                    isError = isError,
-                    onScanQr = {
-                        platformActions.openQrConnect(
-                            onLinkFound = { scanned ->
-                                serverInput = scanned
-                                probeUrl(scanned, autoContinue = false)
-                            },
-                            onInfo = { info ->
-                                feedback = info
-                                isError = false
-                            },
-                        )
-                    },
-                    onProbeUrl = { probeUrl(it, autoContinue = false) },
-                    onUsePreview = {
-                        val preview = InstitutionDirectory.defaultPreview(fallbackBrand)
-                        probedInstitution = preview
-                        feedback = null
-                        isError = false
-                        onPreviewInstitution(preview)
-                    },
-                    onUseLocalDev = {
-                        serverInput = "http://10.0.2.2:8000"
-                        probeUrl("http://10.0.2.2:8000", autoContinue = false)
-                    },
+                    loading = probing,
+                    loadingText = "Connecting…",
+                    trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-
-                Spacer(Modifier.height(12.dp))
             }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(36.dp),
+                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    color = colors.primaryContainer,
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.koakademy_mark),
+                        contentDescription = "KoAkademy",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = fallbackBrand.appName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "PORTAL ACCESS",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = 1.6.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "Connect your\ncampus portal.",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "Scan your school's QR code or enter its domain to sign in.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            CampusLinkStage(
+                serverInput = serverInput,
+                onServerInputChange = {
+                    serverInput = it
+                    feedback = null
+                    isError = false
+                    if (probedInstitution != null && !probedInstitution!!.isDemo) {
+                        probedInstitution = null
+                    }
+                },
+                probing = probing,
+                probedInstitution = probedInstitution,
+                feedback = feedback,
+                isError = isError,
+                onScanQr = {
+                    platformActions.openQrConnect(
+                        onLinkFound = { scanned ->
+                            serverInput = scanned
+                            probeUrl(scanned, autoContinue = false)
+                        },
+                        onInfo = { info ->
+                            feedback = info
+                            isError = false
+                        },
+                    )
+                },
+                onProbeUrl = { probeUrl(it, autoContinue = false) },
+                onUsePreview = {
+                    val preview = InstitutionDirectory.defaultPreview(fallbackBrand)
+                    probedInstitution = preview
+                    feedback = null
+                    isError = false
+                    onPreviewInstitution(preview)
+                },
+                onUseLocalDev = {
+                    serverInput = "http://10.0.2.2:8000"
+                    probeUrl("http://10.0.2.2:8000", autoContinue = false)
+                },
+            )
+
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

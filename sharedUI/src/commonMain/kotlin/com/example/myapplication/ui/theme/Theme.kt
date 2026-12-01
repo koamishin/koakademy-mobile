@@ -3,7 +3,10 @@ package com.example.myapplication.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -73,15 +76,15 @@ private fun seedFor(theme: AppTheme): Seed = when (theme) {
     )
 
     AppTheme.KoAkademy -> Seed(
-        primaryHue = 196f,
-        primarySaturation = 0.84f,
-        secondaryHue = 258f,
-        secondarySaturation = 0.68f,
-        tertiaryHue = 158f,
-        tertiarySaturation = 0.72f,
-        neutralHue = 224f,
-        neutralSaturation = 0.22f,
-        neutralVariantSaturation = 0.24f,
+        primaryHue = 232f,
+        primarySaturation = 0.68f,
+        secondaryHue = 264f,
+        secondarySaturation = 0.34f,
+        tertiaryHue = 160f,
+        tertiarySaturation = 0.56f,
+        neutralHue = 232f,
+        neutralSaturation = 0.08f,
+        neutralVariantSaturation = 0.14f,
     )
 
     AppTheme.Ocean -> Seed(
@@ -150,12 +153,12 @@ private fun lightScheme(seed: Seed): ColorScheme {
         onTertiary = tertiary.at(100),
         tertiaryContainer = tertiary.at(90),
         onTertiaryContainer = tertiary.at(14),
-        background = neutral.at(97),
-        onBackground = neutral.at(12),
-        surface = neutral.at(97),
-        onSurface = neutral.at(12),
-        surfaceVariant = neutralVariant.at(91),
-        onSurfaceVariant = neutralVariant.at(36),
+        background = neutral.at(98),
+        onBackground = neutral.at(11),
+        surface = neutral.at(98),
+        onSurface = neutral.at(11),
+        surfaceVariant = neutralVariant.at(90),
+        onSurfaceVariant = neutralVariant.at(34),
         surfaceTint = primary.at(primaryTone),
         inverseSurface = neutral.at(18),
         inverseOnSurface = neutral.at(95),
@@ -163,16 +166,16 @@ private fun lightScheme(seed: Seed): ColorScheme {
         onError = error.at(100),
         errorContainer = error.at(92),
         onErrorContainer = error.at(14),
-        outline = neutralVariant.at(56),
-        outlineVariant = neutralVariant.at(83),
+        outline = neutralVariant.at(52),
+        outlineVariant = neutralVariant.at(82),
         scrim = Color.Black,
-        surfaceBright = Color.White,
-        surfaceDim = neutral.at(88),
+        surfaceBright = neutral.at(99),
+        surfaceDim = neutral.at(87),
         surfaceContainerLowest = Color.White,
-        surfaceContainerLow = Color.White,
-        surfaceContainer = neutral.at(94),
-        surfaceContainerHigh = neutral.at(92),
-        surfaceContainerHighest = neutral.at(88),
+        surfaceContainerLow = neutral.at(95),
+        surfaceContainer = neutral.at(93),
+        surfaceContainerHigh = neutral.at(90),
+        surfaceContainerHighest = neutral.at(87),
     )
 }
 
@@ -440,6 +443,7 @@ private val KoShapes = Shapes(
     extraLarge = RoundedCornerShape(36.dp),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppTheme(
     theme: AppTheme = AppTheme.KoAkademy,
@@ -469,8 +473,9 @@ fun AppTheme(
     val typography = koakademyTypography()
 
     CompositionLocalProvider(LocalBentoPalette provides bentoPalette) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
             typography = typography,
             shapes = KoShapes,
             content = content,

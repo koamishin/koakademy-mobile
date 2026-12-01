@@ -188,18 +188,11 @@ fun PortalPage(
     val isRefreshing = hostSyncing || localRefreshing
 
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(colors.surface),
     ) {
-        AuroraMeshBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            primaryGlow = colors.primary,
-            secondaryGlow = colors.secondary,
-            intensity = if (dark) 0.72f else 0.44f,
-        )
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             state = refreshState,
@@ -314,19 +307,16 @@ fun SectionTitle(
     }
 }
 
-/** Architectural frosted-glass grouped card with specular top catchlight rim. */
+/** Pure Material 3 Expressive tonal grouped card. */
 @Composable
 fun GroupedCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = if (dark) colors.surfaceContainerLow.copy(alpha = 0.84f) else colors.surfaceContainerLowest.copy(alpha = 0.94f),
-        border = colors.glassBorder(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
@@ -415,18 +405,6 @@ fun StatTile(
     valueStyle: TextStyle = MaterialTheme.typography.headlineLarge,
     onClick: (() -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
-    val effectiveBg = if (containerColor == colors.surfaceContainerLow && dark) {
-        colors.surfaceContainerLow.copy(alpha = 0.84f)
-    } else {
-        containerColor
-    }
-    val border = if (containerColor == colors.surfaceContainerLow) {
-        colors.glassBorder()
-    } else {
-        colors.glassBorder(tint = contentColor)
-    }
     val interactionSource = remember { MutableInteractionSource() }
     val scale = if (onClick != null) pressScale(interactionSource) else 1f
     val tileModifier = modifier.graphicsLayer {
@@ -478,9 +456,8 @@ fun StatTile(
         Surface(
             modifier = tileModifier,
             shape = RoundedCornerShape(24.dp),
-            color = effectiveBg,
+            color = containerColor,
             contentColor = contentColor,
-            border = border,
             onClick = onClick,
             interactionSource = interactionSource,
             content = body,
@@ -489,9 +466,8 @@ fun StatTile(
         Surface(
             modifier = tileModifier,
             shape = RoundedCornerShape(24.dp),
-            color = effectiveBg,
+            color = containerColor,
             contentColor = contentColor,
-            border = border,
             content = body,
         )
     }
@@ -1243,8 +1219,7 @@ fun TimelineSessionItem(
                     .weight(1f)
                     .padding(bottom = if (breakLabel != null || !isLast) 10.dp else 0.dp),
                 shape = TimelineCardShape,
-                color = if (colors.isDarkSurface()) colors.surfaceContainerLow.copy(alpha = 0.84f) else colors.surfaceContainerLowest.copy(alpha = 0.94f),
-                border = colors.glassBorder(tint = if (isNext) colors.primary else null),
+                color = if (isNext) colors.primaryContainer.copy(alpha = 0.45f) else colors.surfaceContainerLow,
                 onClick = onClick,
             ) {
                 Row(
@@ -1350,19 +1325,18 @@ fun FloatingDock(
     badges: Map<PortalTab, Int> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = CircleShape,
-            color = if (dark) colors.surfaceContainer.copy(alpha = 0.92f) else colors.surfaceContainerLowest.copy(alpha = 0.96f),
-            border = colors.glassBorder(tint = colors.primary),
-            shadowElevation = if (dark) 12.dp else 6.dp,
+            color = colors.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
         ) {
         Row(
             modifier = Modifier

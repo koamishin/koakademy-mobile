@@ -10,13 +10,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,18 +39,25 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TonalToggleButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,10 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -96,12 +100,7 @@ import com.example.myapplication.ui.fetchAuthMethods
 import com.example.myapplication.ui.loginToKoAkademy
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
-import com.example.myapplication.ui.theme.AuroraMeshBackdrop
 import com.example.myapplication.ui.theme.KoMotion
-import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.bento
-import com.example.myapplication.ui.theme.glassBorder
-import com.example.myapplication.ui.theme.isDarkSurface
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.verifyMagicLink
 import kotlinx.coroutines.launch
@@ -131,14 +130,14 @@ private fun compactCampusHost(institution: InstitutionBrandConfig): String {
 }
 
 /**
- * Obsidian Aurora & Architectural Glass Authentication ("Access Vault"):
- * - Full-bleed atmospheric [AuroraMeshBackdrop] behind frosted smoked-glass surfaces
- * - Sleek glass Campus Switcher Pill + live telemetry indicator
- * - Calm editorial typography with generous negative space (100% keyboard-friendly)
- * - Specular-rimmed Glass Credential Vault with recessed [KoTextField]s, dynamic
- *   credential-sensing squircle badge, hairline divider, and luminous [KoButton]
- * - Quiet hairline glass Preview Role pills (or live [AlternativeSignInSection])
+ * Pure Material 3 Expressive Portal Access Login:
+ * - Clean tonal surface hierarchy with zero decorative clutter
+ * - Dynamic visual Portal Access Seal using official [MaterialShapes] that morphs shape and
+ *   tonal color live as the user types or chooses a role
+ * - Single clean tonal credential surface with M3 Expressive morphing [KoButton]
+ * - Connected M3 Expressive [TonalToggleButton] role group (Preview) or [AlternativeSignInSection]
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoginScreen(
     onSignIn: (String) -> Unit,
@@ -163,7 +162,6 @@ fun LoginScreen(
     var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
 
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val passwordFocus = remember { FocusRequester() }
@@ -269,172 +267,145 @@ fun LoginScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        AuroraMeshBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            primaryGlow = colors.primary,
-            secondaryGlow = colors.secondary,
-            intensity = if (dark) 0.95f else 0.65f,
-        )
+    Scaffold(containerColor = colors.surface) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            // 1. Minimal M3 Tonal Campus Switcher Pill
+            CampusSwitcherRow(
+                institution = institution,
+                useLiveAuth = useLiveAuth,
+                canChangeServer = canChangeServer,
+                onChangeServer = onChangeServer,
+            )
 
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp)
-                    .padding(top = 14.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-            ) {
-                // 1. Sleek Frosted-Glass Campus Switcher Row
-                CampusSwitcherRow(
-                    institution = institution,
-                    useLiveAuth = useLiveAuth,
-                    canChangeServer = canChangeServer,
-                    onChangeServer = onChangeServer,
+            // 2. Minimal, Vividly Visual Portal Access Pass Header (morphs live with role!)
+            PortalAccessHeroHeader(
+                kind = credentialKind,
+                institutionName = institution.name,
+            )
+
+            // 3. Clean Single M3 Tonal Credential Card
+            PortalCredentialSurface(
+                account = account,
+                onAccountChange = {
+                    account = it
+                    accountError = null
+                    authError = null
+                },
+                accountError = accountError,
+                credentialKind = credentialKind,
+                password = password,
+                onPasswordChange = {
+                    password = it
+                    passwordError = null
+                    authError = null
+                },
+                passwordVisible = passwordVisible,
+                onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
+                passwordError = passwordError,
+                passwordFocus = passwordFocus,
+                authError = authError,
+                isAuthenticating = isAuthenticating,
+                onForgotPassword = { showResetDialog = true },
+                onSubmit = ::submit,
+            )
+
+            // 4. Live Auth Alternatives OR Connected M3 Expressive Role Toggle Group
+            if (useLiveAuth) {
+                AlternativeSignInSection(
+                    methods = authMethods,
+                    serverUrl = institution.serverUrl,
+                    accountInput = account,
+                    busy = isAuthenticating,
+                    onBusyChange = { isAuthenticating = it },
+                    onLoginResult = ::handleLoginResult,
+                    onError = { authError = it.ifBlank { null } },
+                    onOpenEmailSheet = { showEmailSheet = true },
                 )
-
-                // 2. Calm Editorial Display Header
+            } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "CAMPUS ACCESS",
+                        text = "PREVIEW PORTAL PASS",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.8.sp,
+                            letterSpacing = 1.4.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = colors.primary,
-                    )
-                    Text(
-                        text = "Step into\nyour term.",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = "Sign in with your institutional ID or campus email to sync your portal.",
-                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
-                }
 
-                // 3. Midnight Glass Access Vault Card
-                GlassCredentialVault(
-                    account = account,
-                    onAccountChange = {
-                        account = it
-                        accountError = null
-                        authError = null
-                    },
-                    accountError = accountError,
-                    credentialKind = credentialKind,
-                    password = password,
-                    onPasswordChange = {
-                        password = it
-                        passwordError = null
-                        authError = null
-                    },
-                    passwordVisible = passwordVisible,
-                    onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
-                    passwordError = passwordError,
-                    passwordFocus = passwordFocus,
-                    authError = authError,
-                    isAuthenticating = isAuthenticating,
-                    onForgotPassword = { showResetDialog = true },
-                    onSubmit = ::submit,
-                )
-
-                // 4. Live Auth Alternatives OR Quiet Hairline Glass Preview Role Pills
-                if (useLiveAuth) {
-                    AlternativeSignInSection(
-                        methods = authMethods,
-                        serverUrl = institution.serverUrl,
-                        accountInput = account,
-                        busy = isAuthenticating,
-                        onBusyChange = { isAuthenticating = it },
-                        onLoginResult = ::handleLoginResult,
-                        onError = { authError = it.ifBlank { null } },
-                        onOpenEmailSheet = { showEmailSheet = true },
-                    )
-                } else {
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
-                        Text(
-                            text = "PREVIEW PORTAL ROLES",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                letterSpacing = 1.6.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = colors.onSurfaceVariant,
+                        val roles = listOf(
+                            Triple("Student", Icons.Outlined.Person, "2024-00123"),
+                            Triple("Faculty", Icons.Outlined.School, "F-2019-004"),
+                            Triple("Admin", Icons.Outlined.AdminPanelSettings, "A-2024-001"),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            PreviewRoleGlassPill(
-                                label = "Student",
-                                icon = Icons.Outlined.Person,
-                                accent = colors.primary,
-                                selected = account == "2024-00123",
-                                modifier = Modifier.weight(1f),
-                                onClick = {
+                        roles.forEachIndexed { index, (label, icon, demoId) ->
+                            val selected = account == demoId
+                            val shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                roles.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            }
+                            TonalToggleButton(
+                                checked = selected,
+                                onCheckedChange = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    account = "2024-00123"
+                                    account = demoId
                                     password = previewPassword
                                     accountError = null
                                     passwordError = null
                                     authError = null
                                 },
-                            )
-                            PreviewRoleGlassPill(
-                                label = "Faculty",
-                                icon = Icons.Outlined.School,
-                                accent = colors.tertiary,
-                                selected = account == "F-2019-004",
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    account = "F-2019-004"
-                                    password = previewPassword
-                                    accountError = null
-                                    passwordError = null
-                                    authError = null
-                                },
-                            )
-                            PreviewRoleGlassPill(
-                                label = "Admin",
-                                icon = Icons.Outlined.AdminPanelSettings,
-                                accent = colors.secondary,
-                                selected = account == "A-2024-001",
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    account = "A-2024-001"
-                                    password = previewPassword
-                                    accountError = null
-                                    passwordError = null
-                                    authError = null
-                                },
-                            )
+                                shapes = shapes,
+                                colors = ToggleButtonDefaults.tonalToggleButtonColors(
+                                    containerColor = colors.surfaceContainerHigh,
+                                    contentColor = colors.onSurfaceVariant,
+                                    checkedContainerColor = colors.primaryContainer,
+                                    checkedContentColor = colors.onPrimaryContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Text(
-                            text = "Tap a role to prefill preview access ($previewPassword)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                        )
                     }
+
+                    Text(
+                        text = "Prefills demo credentials ($previewPassword)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.78f),
+                    )
                 }
             }
         }
@@ -480,63 +451,90 @@ fun LoginScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PreviewRoleGlassPill(
-    label: String,
-    icon: ImageVector,
-    accent: Color,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+private fun PortalAccessHeroHeader(
+    kind: CredentialKind,
+    institutionName: String,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
-    val interactionSource = remember { MutableInteractionSource() }
-    val scale = pressScale(interactionSource, pressedScale = 0.97f)
+    val (eyebrow, targetBg, targetFg) = when (kind) {
+        CredentialKind.StudentId -> Triple("STUDENT PASS", colors.primaryContainer, colors.onPrimaryContainer)
+        CredentialKind.Faculty -> Triple("FACULTY PASS", colors.tertiaryContainer, colors.onTertiaryContainer)
+        CredentialKind.Admin -> Triple("ADMIN PASS", colors.secondaryContainer, colors.onSecondaryContainer)
+        CredentialKind.Email -> Triple("CAMPUS EMAIL", colors.primaryContainer, colors.onPrimaryContainer)
+        CredentialKind.Default -> Triple("PORTAL ACCESS", colors.primaryContainer, colors.onPrimaryContainer)
+    }
+    val sealBg by animateColorAsState(targetValue = targetBg, animationSpec = KoMotion.color, label = "sealBg")
+    val sealFg by animateColorAsState(targetValue = targetFg, animationSpec = KoMotion.color, label = "sealFg")
 
-    val bg by animateColorAsState(
-        targetValue = if (selected) {
-            accent.copy(alpha = if (dark) 0.18f else 0.12f)
-        } else {
-            if (dark) colors.surfaceContainerLow.copy(alpha = 0.72f) else colors.surfaceContainerLowest.copy(alpha = 0.90f)
-        },
-        animationSpec = KoMotion.color,
-        label = "previewRoleBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) accent else colors.onSurfaceVariant,
-        animationSpec = KoMotion.color,
-        label = "previewRoleFg",
-    )
-
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        },
-        shape = RoundedCornerShape(18.dp),
-        color = bg,
-        contentColor = fg,
-        border = colors.glassBorder(tint = if (selected) accent else null),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        // Sculptural M3 Expressive Morphing Portal Seal
+        AnimatedContent(
+            targetState = kind,
+            transitionSpec = {
+                (fadeIn() + scaleIn(initialScale = 0.78f)) togetherWith
+                    (fadeOut() + scaleOut(targetScale = 0.78f))
+            },
+            label = "portalSealMorph",
+        ) { activeKind ->
+            val shape = when (activeKind) {
+                CredentialKind.StudentId -> MaterialShapes.Cookie9Sided.toShape()
+                CredentialKind.Faculty -> MaterialShapes.Clover4Leaf.toShape()
+                CredentialKind.Admin -> MaterialShapes.SoftBurst.toShape()
+                CredentialKind.Email -> MaterialShapes.Pill.toShape()
+                CredentialKind.Default -> MaterialShapes.Arch.toShape()
+            }
+            val icon = when (activeKind) {
+                CredentialKind.StudentId -> Icons.Outlined.Badge
+                CredentialKind.Faculty -> Icons.Outlined.School
+                CredentialKind.Admin -> Icons.Outlined.AdminPanelSettings
+                CredentialKind.Email -> Icons.Outlined.AlternateEmail
+                CredentialKind.Default -> Icons.Outlined.Key
+            }
+            Surface(
+                modifier = Modifier.size(76.dp),
+                shape = shape,
+                color = sealBg,
+                contentColor = sealFg,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+        }
+
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    letterSpacing = 1.6.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = colors.primary,
             )
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                text = "Welcome back.",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.onSurface,
+            )
+            Text(
+                text = institutionName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -552,7 +550,6 @@ private fun CampusSwitcherRow(
     onChangeServer: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val scale = if (canChangeServer) pressScale(interactionSource) else 1f
@@ -579,9 +576,8 @@ private fun CampusSwitcherRow(
                     scaleY = scale
                 },
             shape = CircleShape,
-            color = if (dark) colors.surfaceContainerLow.copy(alpha = 0.78f) else colors.surfaceContainerLowest.copy(alpha = 0.92f),
+            color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
-            border = colors.glassBorder(),
         ) {
             Row(
                 modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -593,7 +589,7 @@ private fun CampusSwitcherRow(
                     size = 26.dp,
                 )
                 Text(
-                    text = "${institution.name} · $hostLabel",
+                    text = "${institution.shortCode} · $hostLabel",
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -604,7 +600,7 @@ private fun CampusSwitcherRow(
                         imageVector = Icons.Outlined.KeyboardArrowDown,
                         contentDescription = "Switch campus",
                         tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -612,23 +608,21 @@ private fun CampusSwitcherRow(
 
         Spacer(Modifier.width(10.dp))
 
-        val badgeAccent = if (useLiveAuth) colors.tertiary else colors.primary
         Surface(
             shape = CircleShape,
-            color = badgeAccent.copy(alpha = if (dark) 0.14f else 0.10f),
-            contentColor = badgeAccent,
-            border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.30f)),
+            color = if (useLiveAuth) colors.tertiaryContainer else colors.secondaryContainer,
+            contentColor = if (useLiveAuth) colors.onTertiaryContainer else colors.onSecondaryContainer,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
             ) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(badgeAccent),
+                        .background(if (useLiveAuth) colors.tertiary else colors.secondary),
                 )
                 Text(
                     text = if (useLiveAuth) "Live" else "Preview",
@@ -640,7 +634,7 @@ private fun CampusSwitcherRow(
 }
 
 @Composable
-private fun GlassCredentialVault(
+private fun PortalCredentialSurface(
     account: String,
     onAccountChange: (String) -> Unit,
     accountError: String?,
@@ -657,228 +651,131 @@ private fun GlassCredentialVault(
     onSubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = if (dark) colors.surfaceContainerLow.copy(alpha = 0.78f) else colors.surfaceContainerLowest.copy(alpha = 0.92f),
-        border = colors.glassBorder(tint = colors.primary),
+        shape = RoundedCornerShape(30.dp),
+        color = colors.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            colors.primary.copy(alpha = if (dark) 0.06f else 0.03f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                KoTextField(
-                    value = account,
-                    onValueChange = onAccountChange,
-                    label = "ID or institutional email",
-                    placeholder = "2024-00123, F-2019-004, or email",
-                    leading = { CredentialSenseBadge(kind = credentialKind) },
-                    supportingText = accountError,
-                    isError = accountError != null,
-                    singleLine = true,
-                    cornerRadius = 14.dp,
-                    tabularFigures = credentialKind == CredentialKind.StudentId,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { passwordFocus.requestFocus() },
-                    ),
-                )
-
-                KoTextField(
-                    value = password,
-                    onValueChange = onPasswordChange,
-                    label = "Password",
-                    labelTrailing = {
-                        Text(
-                            text = "Forgot?",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = colors.primary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onForgotPassword)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    },
-                    placeholder = "••••••••",
-                    leading = {
-                        Surface(
-                            modifier = Modifier.size(34.dp),
-                            shape = SquircleShape,
-                            color = colors.surfaceContainerHigh,
-                            contentColor = colors.onSurfaceVariant,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Lock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                        }
-                    },
-                    trailing = {
-                        IconButton(
-                            onClick = onTogglePasswordVisibility,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (passwordVisible) {
-                                    Icons.Outlined.VisibilityOff
-                                } else {
-                                    Icons.Outlined.Visibility
-                                },
-                                contentDescription = if (passwordVisible) {
-                                    "Hide password"
-                                } else {
-                                    "Show password"
-                                },
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    },
-                    supportingText = passwordError,
-                    isError = passwordError != null,
-                    singleLine = true,
-                    cornerRadius = 14.dp,
-                    focusRequester = passwordFocus,
-                    visualTransformation = if (passwordVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                )
-
-                AnimatedVisibility(
-                    visible = authError != null,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.error.copy(alpha = if (dark) 0.16f else 0.10f),
-                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.34f)),
-                    ) {
-                        Text(
-                            text = authError.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (dark) colors.error else colors.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-            }
-
-            // Hairline specular divider
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                if (dark) Color.White.copy(alpha = 0.14f) else colors.outlineVariant.copy(alpha = 0.65f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-            ) {
-                KoButton(
-                    text = "Sign in to Campus",
-                    onClick = onSubmit,
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Large,
-                    loading = isAuthenticating,
-                    loadingText = "Signing in…",
-                    trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CredentialSenseBadge(kind: CredentialKind) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.isDarkSurface()
-    val bento = MaterialTheme.bento
-    val targetFg = when (kind) {
-        CredentialKind.StudentId -> colors.primary
-        CredentialKind.Faculty -> colors.tertiary
-        CredentialKind.Admin -> bento.coralAccent
-        CredentialKind.Email -> colors.secondary
-        CredentialKind.Default -> colors.onSurfaceVariant
-    }
-    val targetBg = when (kind) {
-        CredentialKind.Default -> colors.surfaceContainerHigh
-        else -> targetFg.copy(alpha = if (dark) 0.18f else 0.12f)
-    }
-    val bg by animateColorAsState(targetValue = targetBg, animationSpec = KoMotion.color, label = "credBg")
-    val fg by animateColorAsState(targetValue = targetFg, animationSpec = KoMotion.color, label = "credFg")
-
-    Surface(
-        modifier = Modifier.size(34.dp),
-        shape = SquircleShape,
-        color = bg,
-        contentColor = fg,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            AnimatedContent(
-                targetState = kind,
-                transitionSpec = {
-                    (fadeIn() + scaleIn(initialScale = 0.78f)) togetherWith
-                        (fadeOut() + scaleOut(targetScale = 0.78f))
-                },
-                label = "credIconMorph",
-            ) { detected ->
-                val icon = when (detected) {
+            KoTextField(
+                value = account,
+                onValueChange = onAccountChange,
+                label = "ID or institutional email",
+                placeholder = "2024-00123 or campus email",
+                leadingIcon = when (credentialKind) {
                     CredentialKind.StudentId -> Icons.Outlined.Badge
                     CredentialKind.Faculty -> Icons.Outlined.School
                     CredentialKind.Admin -> Icons.Outlined.AdminPanelSettings
                     CredentialKind.Email -> Icons.Outlined.AlternateEmail
-                    CredentialKind.Default -> Icons.Outlined.Badge
+                    CredentialKind.Default -> Icons.Outlined.Person
+                },
+                supportingText = accountError,
+                isError = accountError != null,
+                singleLine = true,
+                cornerRadius = 18.dp,
+                tabularFigures = credentialKind == CredentialKind.StudentId,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { passwordFocus.requestFocus() },
+                ),
+            )
+
+            KoTextField(
+                value = password,
+                onValueChange = onPasswordChange,
+                label = "Password",
+                labelTrailing = {
+                    Text(
+                        text = "Forgot?",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onForgotPassword)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                },
+                placeholder = "••••••••",
+                leadingIcon = Icons.Outlined.Lock,
+                trailing = {
+                    IconButton(
+                        onClick = onTogglePasswordVisibility,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (passwordVisible) {
+                                Icons.Outlined.VisibilityOff
+                            } else {
+                                Icons.Outlined.Visibility
+                            },
+                            contentDescription = if (passwordVisible) {
+                                "Hide password"
+                            } else {
+                                "Show password"
+                            },
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                },
+                supportingText = passwordError,
+                isError = passwordError != null,
+                singleLine = true,
+                cornerRadius = 18.dp,
+                focusRequester = passwordFocus,
+                visualTransformation = if (passwordVisible) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+            )
+
+            AnimatedVisibility(
+                visible = authError != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Text(
+                        text = authError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
                 }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
             }
+
+            Spacer(Modifier.height(2.dp))
+
+            KoButton(
+                text = "Enter Portal",
+                onClick = onSubmit,
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Large,
+                loading = isAuthenticating,
+                loadingText = "Signing in…",
+                trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -908,10 +805,10 @@ private fun validatePassword(value: String): String? = when {
     else -> null
 }
 
-@Preview(name = "Obsidian Aurora Login")
+@Preview(name = "Material 3 Expressive Portal Access Login")
 @Composable
 private fun LoginPreview() {
-    AppTheme(darkTheme = true) {
+    AppTheme(darkTheme = false) {
         LoginScreen(onSignIn = {})
     }
 }

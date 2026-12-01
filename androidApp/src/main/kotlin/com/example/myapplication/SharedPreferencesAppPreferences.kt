@@ -28,7 +28,7 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
     override var themePreference: ThemePreference
         get() = storage.getString(KEY_THEME, null)
             ?.let { stored -> ThemePreference.entries.firstOrNull { it.name == stored } }
-            ?: ThemePreference.Dark
+            ?: ThemePreference.System
         set(value) {
             storage.edit().putString(KEY_THEME, value.name).apply()
         }

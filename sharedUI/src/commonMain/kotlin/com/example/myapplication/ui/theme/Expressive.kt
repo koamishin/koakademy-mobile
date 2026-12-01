@@ -247,39 +247,20 @@ fun pressScale(interactionSource: InteractionSource, pressedScale: Float = 0.97f
 fun ColorScheme.isDarkSurface(): Boolean = surface.luminance() < 0.5f
 
 /**
- * Adaptive hero wash: luminous deep aurora glass gradient in dark mode, high-contrast
- * architectural midnight ink gradient in light mode.
+ * Pure Material 3 Expressive hero surface fill: vibrant [primary] in light mode,
+ * calm tonal [primaryContainer] in dark mode.
  */
 fun ColorScheme.heroGradient(): Brush = if (isDarkSurface()) {
-    Brush.linearGradient(
-        colors = listOf(
-            lerp(surfaceContainerHigh, primary, 0.26f),
-            lerp(surfaceContainer, secondary, 0.24f),
-            lerp(surfaceContainerLow, tertiary, 0.16f),
-        ),
-        start = Offset.Zero,
-        end = Offset.Infinite,
-    )
+    SolidColor(primaryContainer)
 } else {
-    Brush.linearGradient(
-        colors = listOf(
-            lerp(Color(0xFF0B1120), primary, 0.34f),
-            lerp(Color(0xFF131B2E), secondary, 0.30f),
-        ),
-        start = Offset.Zero,
-        end = Offset.Infinite,
-    )
+    SolidColor(primary)
 }
 
-/** Matching foreground color for text and icons placed on [heroGradient]. */
-fun ColorScheme.onHero(): Color = if (isDarkSurface()) onSurface else Color(0xFFF8FAFC)
+/** Matching Material 3 foreground color for text and icons placed on [heroGradient]. */
+fun ColorScheme.onHero(): Color = if (isDarkSurface()) onPrimaryContainer else onPrimary
 
-/** Subtle luminous glass rim border for hero cards. */
-fun ColorScheme.heroBorder(): BorderStroke = if (isDarkSurface()) {
-    BorderStroke(1.dp, glassRimBrush(primary.copy(alpha = 0.45f)))
-} else {
-    BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-}
+/** Pure Material 3 tonal hero cards need no decorative border. */
+fun ColorScheme.heroBorder(): BorderStroke? = null
 
 /** Vertical specular glass rim brush: bright top catchlight tapering to a delicate bottom edge. */
 fun ColorScheme.glassRimBrush(tint: Color? = null): Brush = if (isDarkSurface()) {
