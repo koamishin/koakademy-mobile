@@ -5,16 +5,22 @@ import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
 import com.example.myapplication.portal.AdminAuditLogItem
 import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminCampusRoom
 import com.example.myapplication.portal.AdminChartPoint
+import com.example.myapplication.portal.AdminDeskHighlight
+import com.example.myapplication.portal.AdminDeskSummary
 import com.example.myapplication.portal.AdminFeatureToggle
+import com.example.myapplication.portal.AdminFinanceSummary
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
+import com.example.myapplication.portal.AdminTermContext
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.Announcement
 import com.example.myapplication.portal.CampusKeyContact
 import com.example.myapplication.portal.ClassDay
@@ -35,12 +41,9 @@ import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-<<<<<<< HEAD
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
-=======
-import java.net.URLEncoder
->>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -994,6 +997,71 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             createdAt = a.str("created_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
         )
     }
+    val deskObj = data.obj("desk")
+    val desk = if (deskObj != null) {
+        AdminDeskSummary(
+            key = deskObj.str("key")?.trim()?.ifEmpty { "executive" } ?: "executive",
+            title = deskObj.str("title")?.trim()?.ifEmpty { "Executive Desk" } ?: "Executive Desk",
+            subtitle = deskObj.str("subtitle")?.trim().orEmpty(),
+            highlights = deskObj.arr("highlights").filterIsInstance<KoJson.Obj>().map { h ->
+                AdminDeskHighlight(
+                    label = h.str("label")?.trim().orEmpty(),
+                    value = h.str("value")?.trim().orEmpty(),
+                )
+            },
+        )
+    } else {
+        AdminDeskSummary()
+    }
+    val termObj = data.obj("term_context")
+    val termContext = if (termObj != null) {
+        AdminTermContext(
+            semester = termObj.int("semester", 1),
+            semesterLabel = termObj.str("semester_label")?.trim()?.ifEmpty { "1st Semester" } ?: "1st Semester",
+            schoolYear = termObj.str("school_year")?.trim()?.ifEmpty { "Current Year" } ?: "Current Year",
+            maintenanceMode = termObj.bool("maintenance_mode", false),
+        )
+    } else {
+        AdminTermContext()
+    }
+    val finObj = data.obj("finance_summary")
+    val collectionRate = stats?.int("collection_rate_percent", 0) ?: data.int("collection_rate_percent", 0)
+    val financeSummary = if (finObj != null) {
+        AdminFinanceSummary(
+            totalAssessed = finObj.double("total_assessed", 0.0),
+            totalCollected = finObj.double("total_collected", 0.0),
+            totalOutstanding = finObj.double("total_outstanding", 0.0),
+            collectionRatePercent = finObj.int("collection_rate_percent", collectionRate),
+            openTuitionRequests = finObj.int("open_tuition_requests", 0),
+            activeHolds = finObj.int("active_holds", 0),
+        )
+    } else {
+        AdminFinanceSummary(collectionRatePercent = collectionRate)
+    }
+    val rooms = data.arr("rooms").filterIsInstance<KoJson.Obj>().mapIndexed { idx, r ->
+        AdminCampusRoom(
+            id = r.str("id")?.trim()?.ifEmpty { "${idx + 1}" } ?: "${idx + 1}",
+            name = r.str("name")?.trim()?.ifEmpty { "Room" } ?: "Room",
+            building = r.str("building")?.trim()?.ifEmpty { "Campus" } ?: "Campus",
+            type = r.str("type")?.trim()?.ifEmpty { "Classroom" } ?: "Classroom",
+            capacity = r.int("capacity", 0),
+            isActive = r.bool("is_active", true),
+            classesCount = r.int("classes_count", 0),
+        )
+    }
+    val upcomingEvents = data.arr("upcoming_events").filterIsInstance<KoJson.Obj>().mapIndexed { idx, ev ->
+        AdminUpcomingEvent(
+            id = ev.str("id")?.trim()?.ifEmpty { "${idx + 1}" } ?: "${idx + 1}",
+            title = ev.str("title")?.trim()?.ifEmpty { "Campus Event" } ?: "Campus Event",
+            category = ev.str("category")?.trim()?.ifEmpty { "Campus" } ?: "Campus",
+            location = ev.str("location")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            startsAt = ev.str("starts_at")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            dayBadge = ev.str("day_badge")?.trim()?.ifEmpty { "--" } ?: "--",
+            monthBadge = ev.str("month_badge")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+            rsvpCount = ev.int("rsvp_count", 0),
+            maxAttendees = ev.int("max_attendees", 0),
+        )
+    }
 
     val activeStudentsCount = stats?.int("active_students", 0) ?: data.int("active_students", 0)
     val activeFacultyCount = stats?.int("active_faculty", 0) ?: data.int("active_faculty", 0)
@@ -1004,7 +1072,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         activeFaculty = activeFacultyCount,
         activeClasses = stats?.int("active_classes", 0) ?: data.int("active_classes", 0),
         gateCheckInsToday = stats?.int("gate_check_ins_today", 0) ?: data.int("gate_check_ins_today", 0),
-        collectionRatePercent = stats?.int("collection_rate_percent", 0) ?: data.int("collection_rate_percent", 0),
+        collectionRatePercent = collectionRate,
         serverHealthLabel = data.str("server_health")?.trim()?.ifEmpty { "Connected to KoAkademy" } ?: "Connected to KoAkademy",
         approvals = approvals,
         recentBroadcasts = broadcasts,
@@ -1018,6 +1086,11 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         tickets = tickets,
         featureToggles = featureToggles,
         auditLogs = auditLogs,
+        desk = desk,
+        termContext = termContext,
+        financeSummary = financeSummary,
+        rooms = rooms,
+        upcomingEvents = upcomingEvents,
     )
 }
 
@@ -1270,6 +1343,45 @@ actual suspend fun retryAdminFailedJobs(
         return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
     }
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Retried failed jobs."
+    Result.success(msg)
+}
+
+actual suspend fun toggleAdminRoomActive(
+    serverUrl: String,
+    token: String,
+    roomId: String,
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/rooms/$roomId/toggle-active",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val active = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")?.bool("is_active", true) ?: true
+    Result.success(active)
+}
+
+actual suspend fun updateAdminAcademicTerm(
+    serverUrl: String,
+    token: String,
+    semester: Int,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("semester" to KoJson.Num(semester.toString()))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/term",
+        method = "PATCH",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IOException(extractApiErrorMessage(res.body) ?: "HTTP ${res.code}"))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Updated academic term."
     Result.success(msg)
 }
 

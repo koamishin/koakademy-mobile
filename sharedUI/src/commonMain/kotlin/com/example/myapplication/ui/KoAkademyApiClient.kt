@@ -187,6 +187,20 @@ expect suspend fun retryAdminFailedJobs(
     token: String,
 ): Result<String>
 
+/** Toggles campus room availability via `POST /api/v1/admin/rooms/{roomId}/toggle-active`. */
+expect suspend fun toggleAdminRoomActive(
+    serverUrl: String,
+    token: String,
+    roomId: String,
+): Result<Boolean>
+
+/** Switches active academic semester via `PATCH /api/v1/admin/term`. */
+expect suspend fun updateAdminAcademicTerm(
+    serverUrl: String,
+    token: String,
+    semester: Int,
+): Result<String>
+
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)
 

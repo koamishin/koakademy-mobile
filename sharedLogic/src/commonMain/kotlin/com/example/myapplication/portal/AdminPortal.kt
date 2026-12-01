@@ -138,6 +138,62 @@ data class AdminAuditLogItem(
     val createdAt: String,
 )
 
+/** Single KPI highlight inside a role-scoped admin desk. */
+data class AdminDeskHighlight(
+    val label: String,
+    val value: String,
+)
+
+/** Role-scoped operational desk summary (Executive, Registrar, Accounting, Academic, IT, Student Affairs). */
+data class AdminDeskSummary(
+    val key: String = "executive",
+    val title: String = "Executive Desk",
+    val subtitle: String = "Institution-wide pulse across academics & finance",
+    val highlights: List<AdminDeskHighlight> = emptyList(),
+)
+
+/** Current active academic term context controllable by admins. */
+data class AdminTermContext(
+    val semester: Int = 2,
+    val semesterLabel: String = "2nd Semester",
+    val schoolYear: String = "2026–2027",
+    val maintenanceMode: Boolean = false,
+)
+
+/** Finance & collection snapshot for on-the-go bursar/executive triage. */
+data class AdminFinanceSummary(
+    val totalAssessed: Double = 0.0,
+    val totalCollected: Double = 0.0,
+    val totalOutstanding: Double = 0.0,
+    val collectionRatePercent: Int = 0,
+    val openTuitionRequests: Int = 0,
+    val activeHolds: Int = 0,
+)
+
+/** A campus room whose availability can be toggled from mobile. */
+data class AdminCampusRoom(
+    val id: String,
+    val name: String,
+    val building: String,
+    val type: String,
+    val capacity: Int,
+    val isActive: Boolean,
+    val classesCount: Int = 0,
+)
+
+/** An upcoming campus event with RSVP capacity tracking. */
+data class AdminUpcomingEvent(
+    val id: String,
+    val title: String,
+    val category: String,
+    val location: String,
+    val startsAt: String,
+    val dayBadge: String,
+    val monthBadge: String,
+    val rsvpCount: Int = 0,
+    val maxAttendees: Int = 0,
+)
+
 enum class AdminTicketStatus(val label: String, val apiValue: String) {
     Open("Open", "open"),
     InProgress("In Progress", "in_progress"),
@@ -202,6 +258,11 @@ data class AdminPortalData(
     val tickets: List<AdminHelpTicket> = emptyList(),
     val featureToggles: List<AdminFeatureToggle> = emptyList(),
     val auditLogs: List<AdminAuditLogItem> = emptyList(),
+    val desk: AdminDeskSummary = AdminDeskSummary(),
+    val termContext: AdminTermContext = AdminTermContext(),
+    val financeSummary: AdminFinanceSummary = AdminFinanceSummary(collectionRatePercent = collectionRatePercent),
+    val rooms: List<AdminCampusRoom> = emptyList(),
+    val upcomingEvents: List<AdminUpcomingEvent> = emptyList(),
 ) {
     val pendingApprovalsCount: Int
         get() = approvals.count { it.status == AdminApprovalStatus.Pending }
@@ -609,5 +670,40 @@ val SampleAdminPortal = AdminPortalData(
             subject = "Announcement #901",
             createdAt = "2h ago",
         ),
+    ),
+    desk = AdminDeskSummary(
+        key = "executive",
+        title = "Executive Desk",
+        subtitle = "Institution-wide pulse across academics & finance",
+        highlights = listOf(
+            AdminDeskHighlight("Collection", "87%"),
+            AdminDeskHighlight("Pending Queue", "5"),
+            AdminDeskHighlight("Active Rooms", "4"),
+        ),
+    ),
+    termContext = AdminTermContext(
+        semester = 2,
+        semesterLabel = "2nd Semester",
+        schoolYear = "2026–2027",
+        maintenanceMode = false,
+    ),
+    financeSummary = AdminFinanceSummary(
+        totalAssessed = 48_250_000.0,
+        totalCollected = 41_977_500.0,
+        totalOutstanding = 6_272_500.0,
+        collectionRatePercent = 87,
+        openTuitionRequests = 6,
+        activeHolds = 14,
+    ),
+    rooms = listOf(
+        AdminCampusRoom("1", "CS Lab 301", "Science Wing", "Computer Lab", 42, true, 6),
+        AdminCampusRoom("2", "Eng Hall 204", "Engineering Wing", "Lecture Hall", 60, true, 5),
+        AdminCampusRoom("3", "Science 302", "Science Wing", "Classroom", 40, false, 3),
+        AdminCampusRoom("4", "Main Auditorium", "Admin Building", "Auditorium", 350, true, 2),
+    ),
+    upcomingEvents = listOf(
+        AdminUpcomingEvent("1", "Midterm Permit Orientation", "Academic", "Main Auditorium", "Dec 4 · 9:00 AM", "04", "DEC", 218, 300),
+        AdminUpcomingEvent("2", "Faculty Research Colloquium", "Faculty", "Eng Hall 204", "Dec 8 · 1:30 PM", "08", "DEC", 44, 60),
+        AdminUpcomingEvent("3", "Campus Safety Drill", "Operations", "Main Quadrangle", "Dec 12 · 10:00 AM", "12", "DEC", 412, 500),
     ),
 )

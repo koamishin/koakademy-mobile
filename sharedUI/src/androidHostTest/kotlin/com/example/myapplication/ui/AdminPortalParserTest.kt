@@ -86,6 +86,32 @@ class AdminPortalParserTest {
                 ],
                 "feature_toggles": [
                   {"key": "online_enrollment_enabled", "label": "Online Enrollment", "description": "Allow online enrollment", "enabled": true}
+                ],
+                "desk": {
+                  "key": "registrar",
+                  "title": "Registrar Desk",
+                  "subtitle": "Enrollments & clearances",
+                  "highlights": [{"label": "Pending", "value": "4"}]
+                },
+                "term_context": {
+                  "semester": 2,
+                  "semester_label": "2nd Semester",
+                  "school_year": "2026–2027",
+                  "maintenance_mode": false
+                },
+                "finance_summary": {
+                  "total_assessed": 1000000.0,
+                  "total_collected": 910000.0,
+                  "total_outstanding": 90000.0,
+                  "collection_rate_percent": 91,
+                  "open_tuition_requests": 3,
+                  "active_holds": 5
+                },
+                "rooms": [
+                  {"id": "10", "name": "Lab 301", "building": "Science", "type": "Lab", "capacity": 40, "is_active": true, "classes_count": 4}
+                ],
+                "upcoming_events": [
+                  {"id": "20", "title": "Assembly", "category": "Campus", "location": "Auditorium", "starts_at": "Dec 4 · 9:00 AM", "day_badge": "04", "month_badge": "DEC", "rsvp_count": 120, "max_attendees": 300}
                 ]
               }
             }
@@ -111,5 +137,12 @@ class AdminPortalParserTest {
         assertEquals(1, parsed.tickets.first().replies.size)
         assertEquals(1, parsed.featureToggles.size)
         assertTrue(parsed.featureToggles.first().enabled)
+        assertEquals("registrar", parsed.desk.key)
+        assertEquals(2, parsed.termContext.semester)
+        assertEquals(3, parsed.financeSummary.openTuitionRequests)
+        assertEquals(1, parsed.rooms.size)
+        assertEquals("Lab 301", parsed.rooms.first().name)
+        assertEquals(1, parsed.upcomingEvents.size)
+        assertEquals("04", parsed.upcomingEvents.first().dayBadge)
     }
 }

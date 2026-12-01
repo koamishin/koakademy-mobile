@@ -1,6 +1,12 @@
 package com.example.myapplication.ui.admin
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -36,7 +42,9 @@ import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FlashlightOff
 import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -169,6 +177,10 @@ fun AdminOverviewScreen(
     var showServerSheet by remember { mutableStateOf(false) }
     var showUsersSheet by remember { mutableStateOf(false) }
     var showBroadcastSheet by remember { mutableStateOf(false) }
+    var showFinanceSheet by remember { mutableStateOf(false) }
+    var showTermSheet by remember { mutableStateOf(false) }
+    var showCampusSheet by remember { mutableStateOf(false) }
+    var activeTermContext by remember(data.termContext) { mutableStateOf(data.termContext) }
     var broadcastTitle by remember { mutableStateOf("") }
     var broadcastBody by remember { mutableStateOf("") }
     var broadcastAudience by remember { mutableStateOf("All Students & Faculty") }
@@ -277,22 +289,36 @@ fun AdminOverviewScreen(
             }
         }
 
-        statusBanner?.let { note ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = colors.primaryContainer,
-            ) {
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
+        AnimatedVisibility(
+            visible = statusBanner != null,
+            enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f, stiffness = 360f)),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            statusBanner?.let { note ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.primaryContainer,
+                ) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
 
-        // 2. "What do you want to do?" — Big 2x2 Thumb-Friendly Action Deck
+        // 1b. Pure M3 Expressive Role-Scoped Desk + Academic Term Switcher
+        AdminRoleDeskCard(
+            desk = data.desk,
+            termContext = activeTermContext,
+            onSwitchTerm = { showTermSheet = true },
+            onOpenFinance = { showFinanceSheet = true },
+        )
+
+        // 2. "What do you want to do?" — Expressive 2x3 Thumb-Friendly Action Deck
         Text(
             text = "QUICK ACTIONS",
             style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
@@ -335,6 +361,25 @@ fun AdminOverviewScreen(
                 icon = Icons.Outlined.People,
                 modifier = Modifier.weight(1f),
                 onClick = { showUsersSheet = true },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SimpleActionTile(
+                title = "Finance Pulse",
+                subtitle = "${data.financeSummary.collectionRatePercent}% collected · ${data.financeSummary.openTuitionRequests} reqs",
+                icon = Icons.Outlined.Payments,
+                modifier = Modifier.weight(1f),
+                onClick = { showFinanceSheet = true },
+            )
+            SimpleActionTile(
+                title = "Rooms & Events",
+                subtitle = "${data.rooms.count { it.isActive }} rooms · ${data.upcomingEvents.size} events",
+                icon = Icons.Outlined.MeetingRoom,
+                modifier = Modifier.weight(1f),
+                onClick = { showCampusSheet = true },
             )
         }
 
@@ -531,25 +576,7 @@ fun AdminOverviewScreen(
                     onClick = {
                         val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
                         val body = broadcastBody.trim()
-<<<<<<< HEAD
                         if (body.isEmpty()) return@KoButton
-                        portalState.addAdminBroadcast(
-                            AdminBroadcastItem(
-                                id = "BC-${910 + portalState.adminBroadcasts.size}",
-                                title = title,
-                                message = body,
-                                audience = broadcastAudience,
-                                urgent = broadcastUrgent,
-                                sentAt = "Just now",
-                            ),
-                        )
-                        platformActions.sendSampleReminder(
-                            title = "${if (broadcastUrgent) "[URGENT] " else ""}$title",
-                            body = "$broadcastAudience: $body",
-                            channelId = "ko_announcements",
-                            onStatus = { statusBanner = it },
-=======
-                        if (body.isEmpty()) return@Button
                         val audience = broadcastAudience
                         val urgent = broadcastUrgent
                         val localFallback = AdminBroadcastItem(
@@ -559,7 +586,6 @@ fun AdminOverviewScreen(
                             audience = audience,
                             urgent = urgent,
                             sentAt = "Just now",
->>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
                         )
                         platformActions.performHapticFeedback(HapticPattern.Success)
                         broadcastTitle = ""
@@ -593,6 +619,87 @@ fun AdminOverviewScreen(
                     size = KoButtonSize.Medium,
                     leadingIcon = Icons.Outlined.Send,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 4: Expressive Finance Pulse
+    if (showFinanceSheet) {
+        KoBottomSheet(
+            onDismissRequest = { showFinanceSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Finance Pulse",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminFinanceExpressiveSection(finance = data.financeSummary)
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 5: Expressive Academic Term Switcher
+    if (showTermSheet) {
+        KoBottomSheet(
+            onDismissRequest = { showTermSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Active Academic Term",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminTermSwitcherSection(
+                    currentTerm = activeTermContext,
+                    institution = institution,
+                    authToken = authToken,
+                    onTermSwitched = { sem, label ->
+                        activeTermContext = activeTermContext.copy(semester = sem, semesterLabel = label)
+                        statusBanner = "Active term switched to $label."
+                    },
+                )
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 6: Expressive Campus Rooms & Upcoming Events
+    if (showCampusSheet) {
+        KoBottomSheet(
+            onDismissRequest = { showCampusSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Campus Rooms & Events",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminRoomsAndEventsSection(
+                    rooms = data.rooms,
+                    events = data.upcomingEvents,
+                    institution = institution,
+                    authToken = authToken,
                 )
             }
         }
@@ -1176,9 +1283,8 @@ fun AdminApprovalsScreen(
     }
 
     if (showAllTicketsSheet) {
-        ModalBottomSheet(
+        KoBottomSheet(
             onDismissRequest = { showAllTicketsSheet = false },
-            containerColor = colors.background,
         ) {
             Column(
                 modifier = Modifier

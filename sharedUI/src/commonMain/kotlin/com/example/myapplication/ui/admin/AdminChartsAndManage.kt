@@ -819,33 +819,24 @@ fun AdminUsersSection(
 
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
-<<<<<<< HEAD
-    KoTextField(
-        value = searchQuery,
-        onValueChange = { searchQuery = it },
-        leadingIcon = Icons.Outlined.Search,
-        placeholder = "Search name, email, or role…",
-        singleLine = true,
-        cornerRadius = 16.dp,
-    )
-=======
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = {
-                searchQuery = it
-                if (it.isBlank()) serverResults = null
-            },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            placeholder = { Text("Search name, email, or role…") },
-            singleLine = true,
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.weight(1f),
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            KoTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    if (it.isBlank()) serverResults = null
+                },
+                leadingIcon = Icons.Outlined.Search,
+                placeholder = "Search name, email, or role…",
+                singleLine = true,
+                cornerRadius = 999.dp,
+            )
+        }
         if (isLive) {
             FilledTonalButton(
                 onClick = {
@@ -868,7 +859,6 @@ fun AdminUsersSection(
             }
         }
     }
->>>>>>> c037da2 (feat(admin): wire live mobile admin approvals, broadcasts, user search/actions, gate verify, audit logs, and Glance widget)
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters) { mode ->
