@@ -11,11 +11,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,14 +55,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,29 +78,26 @@ import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.ServerProbeResult
+import com.example.myapplication.ui.components.BentoTone
+import com.example.myapplication.ui.components.KoBentoTile
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
-import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
-import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.heroBorder
-import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.bento
 import com.example.myapplication.ui.theme.onHero
-import com.example.myapplication.ui.theme.pressScale
 import kotlinx.coroutines.launch
 import myapplication.sharedui.generated.resources.Res
 import myapplication.sharedui.generated.resources.koakademy_mark
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * Interactive Campus Link surface shared by Beat 3 of [OnboardingScreen] and standalone
- * [FindSchoolScreen]. Promotes campus QR scanning to the hero viewfinder pass, pairs it with
- * a concentric [KoTextField] domain bar that live-morphs the app palette on probe, and offers
- * compact footer chips for the built-in preview campus or local Laravel dev server.
+ * Playful Bento Studio Campus Link stage shared by Beat 3 of [OnboardingScreen] and standalone
+ * [FindSchoolScreen]. Features a 3D illustrated QR Portal Gate tile, concentric [KoTextField],
+ * and multi-color Butter/Mint quick-pick studio tiles.
  */
 @Composable
 internal fun CampusLinkStage(
@@ -118,31 +114,31 @@ internal fun CampusLinkStage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Tactile QR Viewfinder Pass (primary hero interaction)
-        QrViewfinderPass(
+        // Hero 3D Bento QR Portal Gate
+        BentoQrPortalGate(
             probing = probing,
             probedInstitution = probedInstitution,
             onClick = onScanQr,
         )
 
-        // Live-probed campus confirmation banner (theme already live-tinted!)
+        // Live-probed campus confirmation tile (theme already live-tinted!)
         AnimatedVisibility(
             visible = probedInstitution != null,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
             probedInstitution?.let { campus ->
-                Surface(
+                KoBentoTile(
+                    tone = BentoTone.Mint,
+                    shape = RoundedCornerShape(20.dp),
+                    ledgeDepth = 3.dp,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.28f)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -161,6 +157,7 @@ internal fun CampusLinkStage(
                             Text(
                                 text = campus.name,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = bento.mintContent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -171,7 +168,7 @@ internal fun CampusLinkStage(
                                     "${campus.subtitle} · Palette synced"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.onPrimaryContainer.copy(alpha = 0.80f),
+                                color = bento.mintContent.copy(alpha = 0.80f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -179,7 +176,7 @@ internal fun CampusLinkStage(
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
                             contentDescription = "Connected",
-                            tint = colors.primary,
+                            tint = bento.mintAccent,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -218,215 +215,261 @@ internal fun CampusLinkStage(
             keyboardActions = KeyboardActions(onGo = { onProbeUrl(serverInput) }),
         )
 
-        // Compact footer chips — zero stacked 3-button wall
+        // Multi-color Bento Quick-Pick Tiles (Butter + Mint)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            KoMorphChip(
-                label = "Preview Campus",
-                selected = probedInstitution?.isDemo == true,
-                onClick = onUsePreview,
-                icon = Icons.Outlined.AutoAwesome,
-                enabled = !probing,
+            KoBentoTile(
+                tone = if (probedInstitution?.isDemo == true) BentoTone.Cobalt else BentoTone.Butter,
+                shape = RoundedCornerShape(18.dp),
+                ledgeDepth = 3.5.dp,
+                onClick = if (!probing) onUsePreview else null,
                 modifier = Modifier.weight(1f),
-            )
-            KoMorphChip(
-                label = "Dev 10.0.2.2",
-                selected = probedInstitution != null &&
-                    probedInstitution.serverUrl.contains("10.0.2.2"),
-                onClick = onUseLocalDev,
-                icon = Icons.Outlined.Terminal,
-                enabled = !probing,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun QrViewfinderPass(
-    probing: Boolean,
-    probedInstitution: InstitutionBrandConfig?,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val onHero = colors.onHero()
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val scale = pressScale(interactionSource, pressedScale = 0.97f)
-
-    val transition = rememberInfiniteTransition(label = "qrScanSweep")
-    val scanLineY by transition.animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.84f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "qrScanLine",
-    )
-
-    val shape = RoundedCornerShape(28.dp)
-    Surface(
-        onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
-        },
-        enabled = !probing,
-        interactionSource = interactionSource,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-        shape = shape,
-        color = Color.Transparent,
-        contentColor = onHero,
-        border = colors.heroBorder(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.heroGradient(), shape)
-                .padding(18.dp),
-        ) {
-            HeroOrbits(
-                modifier = Modifier.matchParentSize(),
-                color = onHero,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Animated miniature viewfinder reticle
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(onHero.copy(alpha = 0.13f)),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-                        val bracketLen = size.minDimension * 0.28f
-                        val strokePx = 2.6.dp.toPx()
-                        val bracketStroke = Stroke(
-                            width = strokePx,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        )
-                        val bracketColor = onHero.copy(alpha = 0.85f)
-
-                        // Top-left bracket
-                        drawPath(
-                            Path().apply {
-                                moveTo(0f, bracketLen)
-                                lineTo(0f, 0f)
-                                lineTo(bracketLen, 0f)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        // Top-right bracket
-                        drawPath(
-                            Path().apply {
-                                moveTo(size.width - bracketLen, 0f)
-                                lineTo(size.width, 0f)
-                                lineTo(size.width, bracketLen)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        // Bottom-left bracket
-                        drawPath(
-                            Path().apply {
-                                moveTo(0f, size.height - bracketLen)
-                                lineTo(0f, size.height)
-                                lineTo(bracketLen, size.height)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-                        // Bottom-right bracket
-                        drawPath(
-                            Path().apply {
-                                moveTo(size.width - bracketLen, size.height)
-                                lineTo(size.width, size.height)
-                                lineTo(size.width, size.height - bracketLen)
-                            },
-                            color = bracketColor,
-                            style = bracketStroke,
-                        )
-
-                        // Subtle animated scan beam
-                        val beamY = size.height * scanLineY
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    onHero.copy(alpha = 0.72f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                            start = Offset(4.dp.toPx(), beamY),
-                            end = Offset(size.width - 4.dp.toPx(), beamY),
-                            strokeWidth = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
                     Surface(
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier.size(32.dp),
                         shape = SquircleShape,
-                        color = onHero.copy(alpha = 0.18f),
-                        contentColor = onHero,
+                        color = bento.butterAccent.copy(alpha = 0.22f),
+                        contentColor = bento.butterContent,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.QrCodeScanner,
-                                contentDescription = null,
-                                modifier = Modifier.size(21.dp),
-                            )
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
                         }
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Preview",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "Demo campus",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = bento.butterContent.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            KoBentoTile(
+                tone = if (probedInstitution?.serverUrl?.contains("10.0.2.2") == true) BentoTone.Cobalt else BentoTone.Mint,
+                shape = RoundedCornerShape(18.dp),
+                ledgeDepth = 3.5.dp,
+                onClick = if (!probing) onUseLocalDev else null,
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(
-                        text = if (probedInstitution != null) "SCAN ANOTHER PASS" else "FASTEST SETUP",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = onHero.copy(alpha = 0.76f),
-                    )
-                    Text(
-                        text = "Scan Campus QR",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = onHero,
-                    )
-                    Text(
-                        text = "Instant palette, logo & portal link from your school's web QR.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onHero.copy(alpha = 0.84f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Surface(
+                        modifier = Modifier.size(32.dp),
+                        shape = SquircleShape,
+                        color = bento.mintAccent.copy(alpha = 0.22f),
+                        contentColor = bento.mintContent,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Terminal, contentDescription = null, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dev Host",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "10.0.2.2:8000",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = bento.mintContent.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun BentoQrPortalGate(
+    probing: Boolean,
+    probedInstitution: InstitutionBrandConfig?,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
+    val onHero = colors.onHero()
+
+    val transition = rememberInfiniteTransition(label = "bentoQrSweep")
+    val scanLineY by transition.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "bentoQrScanLine",
+    )
+
+    KoBentoTile(
+        tone = BentoTone.Hero,
+        shape = RoundedCornerShape(28.dp),
+        ledgeDepth = 5.dp,
+        showDotTexture = true,
+        onClick = if (!probing) onClick else null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Illustrated 3D Viewfinder Lens + Animated Scan Laser + School Swatch Orbs
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(onHero.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                    val bracketLen = size.minDimension * 0.28f
+                    val bracketStroke = Stroke(
+                        width = 2.8.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    val bracketColor = onHero.copy(alpha = 0.90f)
+
+                    drawPath(
+                        Path().apply {
+                            moveTo(0f, bracketLen); lineTo(0f, 0f); lineTo(bracketLen, 0f)
+                        },
+                        color = bracketColor,
+                        style = bracketStroke,
+                    )
+                    drawPath(
+                        Path().apply {
+                            moveTo(size.width - bracketLen, 0f); lineTo(size.width, 0f); lineTo(size.width, bracketLen)
+                        },
+                        color = bracketColor,
+                        style = bracketStroke,
+                    )
+                    drawPath(
+                        Path().apply {
+                            moveTo(0f, size.height - bracketLen); lineTo(0f, size.height); lineTo(bracketLen, size.height)
+                        },
+                        color = bracketColor,
+                        style = bracketStroke,
+                    )
+                    drawPath(
+                        Path().apply {
+                            moveTo(size.width - bracketLen, size.height); lineTo(size.width, size.height); lineTo(size.width, size.height - bracketLen)
+                        },
+                        color = bracketColor,
+                        style = bracketStroke,
+                    )
+
+                    // Playful mini QR matrix squares behind icon
+                    val cell = 5.dp.toPx()
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    drawRoundRect(
+                        color = bento.butterAccent.copy(alpha = 0.65f),
+                        topLeft = Offset(cx - 18.dp.toPx(), cy - 18.dp.toPx()),
+                        size = Size(cell, cell),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    drawRoundRect(
+                        color = bento.mintAccent.copy(alpha = 0.70f),
+                        topLeft = Offset(cx + 13.dp.toPx(), cy + 12.dp.toPx()),
+                        size = Size(cell, cell),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+
+                    // Glowing scan beam
+                    val beamY = size.height * scanLineY
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, bento.butterSurface, Color.Transparent),
+                        ),
+                        start = Offset(4.dp.toPx(), beamY),
+                        end = Offset(size.width - 4.dp.toPx(), beamY),
+                        strokeWidth = 2.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = SquircleShape,
+                    color = onHero.copy(alpha = 0.22f),
+                    contentColor = onHero,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCodeScanner,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = bento.butterSurface,
+                    contentColor = bento.butterContent,
+                ) {
+                    Text(
+                        text = if (probedInstitution != null) "SCAN ANOTHER" else "1-TAP QR GATE",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = "Scan Campus QR",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = onHero,
+                )
+                Text(
+                    text = "Auto-tunes your school's colors, crest & portal link.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onHero.copy(alpha = 0.86f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 /**
- * Standalone Campus Link screen using the same Living Campus Pass layout when invoked directly
- * outside onboarding (e.g., previews or unlocked builds resuming before a campus is selected).
+ * Standalone Campus Link screen using the same Playful Bento Studio layout.
  */
 @Composable
 fun FindSchoolScreen(
@@ -487,7 +530,7 @@ fun FindSchoolScreen(
                 val chosen = probedInstitution
                 KoButton(
                     text = when {
-                        chosen != null -> "Continue to ${chosen.shortCode}"
+                        chosen != null -> "Enter ${chosen.shortCode}"
                         serverInput.isNotBlank() -> "Connect & continue"
                         else -> "Continue with Preview"
                     },
@@ -512,8 +555,8 @@ fun FindSchoolScreen(
                 .padding(bottom = innerPadding.calculateBottomPadding())
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -537,23 +580,24 @@ fun FindSchoolScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.bento.coralSurface,
+                    contentColor = MaterialTheme.bento.coralContent,
+                ) {
+                    Text(
+                        text = "CONNECT CAMPUS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    )
+                }
                 Text(
-                    text = "LINK YOUR CAMPUS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = colors.primary,
-                )
-                Text(
-                    text = "Connect your\nschool portal.",
+                    text = "Link your school\nin one scan.",
                     style = MaterialTheme.typography.displaySmall,
                     color = colors.onBackground,
-                )
-                Text(
-                    text = "Scan your school's QR link or enter its domain to tune KoAkademy to your campus.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
                 )
             }
 

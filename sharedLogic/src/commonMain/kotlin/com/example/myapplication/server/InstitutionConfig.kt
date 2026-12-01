@@ -44,7 +44,7 @@ data class WhiteLabelBrand(
     val appName: String = "KoAkademy",
     val shortCode: String = "K",
     val lockedServerUrl: String? = null,
-    val defaultPrimaryHex: String = "#9C4128",
+    val defaultPrimaryHex: String = "#3B5BDB",
     val supportEmail: String = "registrar@school.edu",
     val supportPhone: String = "+63285550142",
     /** GitHub owner/repo whose latest release this build self-updates from. */
@@ -123,7 +123,7 @@ object InstitutionDirectory {
             name = "Local Laravel Dev",
             shortCode = "KO",
             subtitle = "10.0.2.2:8000 · Local composer dev",
-            primaryColorHex = "#9C4128",
+            primaryColorHex = "#3B5BDB",
             supportEmail = "registrar@school.edu",
             supportPhone = "+63285550142",
             isDemo = false,

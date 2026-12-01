@@ -13,7 +13,7 @@ enum class ThemePreference(val label: String) {
  */
 enum class AppTheme(val label: String, val description: String) {
     Material("Material", "Google's baseline Material 3 palette"),
-    KoAkademy("KoAkademy", "Warm terracotta brand palette"),
+    KoAkademy("KoAkademy", "Playful cobalt bento studio"),
     Ocean("Ocean", "Cool blue palette"),
     Forest("Forest", "Calm green palette"),
     Sunset("Sunset", "Warm amber palette"),

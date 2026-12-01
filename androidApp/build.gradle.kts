@@ -66,7 +66,7 @@ android {
     val brandAppName = brandProp("brand.appName", "KoAkademy")
     val brandShortCode = brandProp("brand.shortCode", "K")
     val brandLockedUrl = brandProps.getProperty("brand.lockedServerUrl")?.trim().orEmpty()
-    val brandPrimaryHex = brandProp("brand.defaultPrimaryHex", "#9C4128")
+    val brandPrimaryHex = brandProp("brand.defaultPrimaryHex", "#3B5BDB")
     val brandSupportEmail = brandProp("brand.supportEmail", "registrar@school.edu")
     val brandSupportPhone = brandProp("brand.supportPhone", "+63285550142")
     val brandUpdateRepo = brandProp("brand.updateRepo", "koamishin/koakademy-mobile")

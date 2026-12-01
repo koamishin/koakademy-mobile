@@ -106,16 +106,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.ui.theme.BentoDotBackdrop
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.TicketCutoutShape
 import com.example.myapplication.ui.theme.TimelineCardShape
+import com.example.myapplication.ui.theme.bento
 import com.example.myapplication.ui.theme.heroBorder
 import com.example.myapplication.ui.theme.heroGradient
 import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.pageGradient
 import com.example.myapplication.ui.theme.pressScale
+import androidx.compose.ui.draw.drawBehind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -190,6 +193,12 @@ fun PortalPage(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.pageGradient()),
     ) {
+        BentoDotBackdrop(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.04f),
+            spacing = 24.dp,
+            dotRadius = 1.3.dp,
+        )
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             state = refreshState,
@@ -304,20 +313,38 @@ fun SectionTitle(
     }
 }
 
-/** Calm grouped surface for lists of rows separated by dividers. */
+/** Sculpted Playful Bento Studio grouped card with 3D tactile bottom ledge. */
 @Composable
 fun GroupedCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+    val edge = MaterialTheme.bento.cardEdge
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val ledge = 3.5.dp.toPx()
+                val r = 24.dp.toPx()
+                drawRoundRect(
+                    color = edge,
+                    topLeft = Offset(0f, ledge),
+                    size = Size(size.width, (size.height - ledge).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius(r, r),
+                )
+            }
+            .padding(bottom = 3.5.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.72f)),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
     }
 }
 
@@ -405,17 +432,31 @@ fun StatTile(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
+    val edge = if (containerColor == colors.surfaceContainerLow) bento.cardEdge else containerColor.copy(alpha = 0.65f)
     val border = if (containerColor == colors.surfaceContainerLow) {
-        BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+        BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.72f))
     } else {
-        null
+        BorderStroke(1.5.dp, contentColor.copy(alpha = 0.16f))
     }
     val interactionSource = remember { MutableInteractionSource() }
     val scale = if (onClick != null) pressScale(interactionSource) else 1f
-    val tileModifier = modifier.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
+    val tileModifier = modifier
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawBehind {
+            val ledge = 3.5.dp.toPx()
+            val r = 24.dp.toPx()
+            drawRoundRect(
+                color = edge,
+                topLeft = Offset(0f, ledge),
+                size = Size(size.width, (size.height - ledge).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(r, r),
+            )
+        }
+        .padding(bottom = 3.5.dp)
     val trailingIcon = icon ?: if (onClick != null) Icons.Outlined.ChevronRight else null
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -907,6 +948,11 @@ fun TicketHeroCard(
 
     val body: @Composable () -> Unit = {
         Box(modifier = Modifier.background(colors.heroGradient(), shape)) {
+            BentoDotBackdrop(
+                modifier = Modifier.matchParentSize(),
+                color = onHero.copy(alpha = 0.12f),
+                spacing = 18.dp,
+            )
             HeroOrbits(
                 modifier = Modifier.matchParentSize(),
                 color = onHero,
@@ -1336,16 +1382,31 @@ fun FloatingDock(
     badges: Map<PortalTab, Int> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    val edge = MaterialTheme.bento.cardEdge
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        shape = CircleShape,
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-        shadowElevation = 8.dp,
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .drawBehind {
+                val ledge = 4.dp.toPx()
+                val r = (size.height - ledge) / 2f
+                drawRoundRect(
+                    color = edge,
+                    topLeft = Offset(0f, ledge),
+                    size = Size(size.width, (size.height - ledge).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius(r, r),
+                )
+            }
+            .padding(bottom = 4.dp),
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.78f)),
+            shadowElevation = 6.dp,
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1434,6 +1495,7 @@ fun FloatingDock(
                     }
                 }
             }
+        }
         }
     }
 }

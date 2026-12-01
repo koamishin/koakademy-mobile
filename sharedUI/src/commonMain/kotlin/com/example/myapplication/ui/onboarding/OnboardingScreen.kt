@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.onboarding
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -18,8 +19,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,9 +42,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,9 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -74,21 +81,19 @@ import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.ServerProbeResult
+import com.example.myapplication.ui.components.BentoTone
+import com.example.myapplication.ui.components.KoBentoTile
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
-import com.example.myapplication.ui.components.KoProgressTrack
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
-import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.BentoDotBackdrop
 import com.example.myapplication.ui.theme.KoMotion
-import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.TicketCutoutShape
-import com.example.myapplication.ui.theme.heroBorder
-import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.bento
 import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.pressScale
 import kotlin.math.abs
@@ -98,11 +103,12 @@ import myapplication.sharedui.generated.resources.koakademy_mark
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * "The Living Campus Pass" — Unified 3-beat interactive onboarding & campus link stage:
- * - Beat 1: Miniature perforated Class Pass (TicketCutoutShape) with pager-offset parallax.
- * - Beat 2: Editorial 64sp GWA figure + SoftStarburstShape seal + tuition progress track.
- * - Beat 3: Tactile QR Viewfinder Pass + clean KoTextField domain bar that live-morphs
- *           the app palette on probe (or ready-to-enter card for locked white-label builds).
+ * Playful Bento Studio Onboarding — proper, hyper-visual 3-beat interactive stage:
+ * - Beat 1: Multi-color 3D Bento illustration grid (Isometric Timetable Stack + Offline Cloud
+ *           Shield Canvas art + 18-Week Term Streak matrix + floating starburst sticker)
+ * - Beat 2: Multi-color 3D Bento data-art stage (Animated rising grade spline/bars + 1.51 GWA
+ *           Honors Starburst Medal + 71% 3D Donut Ring + upward grade delta stack)
+ * - Beat 3: Interactive 3D QR Portal Gate + concentric domain bar + Butter/Mint quick-pick tiles
  */
 @Composable
 fun OnboardingScreen(
@@ -164,7 +170,6 @@ fun OnboardingScreen(
     Scaffold(
         containerColor = colors.background,
         topBar = {
-            // Minimal edge-to-edge brand row (zero TopAppBar chrome)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,13 +181,14 @@ fun OnboardingScreen(
                 if (activeBrand != null && !activeBrand.isDemo) {
                     InstitutionLogoBadge(
                         institution = activeBrand,
-                        size = 34.dp,
+                        size = 36.dp,
                     )
                 } else {
                     Surface(
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(36.dp),
                         shape = SquircleShape,
                         color = colors.primaryContainer,
+                        border = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.25f)),
                     ) {
                         Image(
                             painter = painterResource(Res.drawable.koakademy_mark),
@@ -193,14 +199,20 @@ fun OnboardingScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = probedInstitution?.name ?: fallbackBrand.appName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = probedInstitution?.name ?: fallbackBrand.appName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Step ${pagerState.currentPage + 1} of $totalBeats",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
 
                 if (!isLastBeat) {
                     val skipInteraction = remember { MutableInteractionSource() }
@@ -220,8 +232,9 @@ fun OnboardingScreen(
                             scaleY = skipScale
                         },
                         shape = CircleShape,
-                        color = colors.surfaceContainerHigh,
+                        color = colors.surfaceContainerLow,
                         contentColor = colors.onSurfaceVariant,
+                        border = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.7f)),
                     ) {
                         Text(
                             text = "Skip",
@@ -233,40 +246,45 @@ fun OnboardingScreen(
             }
         },
         bottomBar = {
-            // Thumb-zone spring-morphing capsule indicators + shape-morphing KoButton
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = 22.dp)
                     .padding(top = 8.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                // Playful multi-color pill step indicator
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val beatColors = listOf(
+                        colors.primary,
+                        MaterialTheme.bento.mintAccent,
+                        MaterialTheme.bento.coralAccent,
+                    )
                     for (index in 0 until totalBeats) {
                         val active = index == pagerState.currentPage
                         val width by animateDpAsState(
-                            targetValue = if (active) 28.dp else 8.dp,
-                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
-                            label = "beatIndicatorW",
+                            targetValue = if (active) 30.dp else 10.dp,
+                            animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f),
+                            label = "beatPillW",
                         )
                         val fill by animateColorAsState(
                             targetValue = if (active) {
-                                colors.primary
+                                beatColors[index]
                             } else {
                                 colors.outlineVariant.copy(alpha = 0.75f)
                             },
                             animationSpec = KoMotion.color,
-                            label = "beatIndicatorColor",
+                            label = "beatPillColor",
                         )
                         Box(
                             modifier = Modifier
-                                .height(8.dp)
+                                .height(9.dp)
                                 .width(width)
                                 .clip(CircleShape)
                                 .background(fill)
@@ -278,11 +296,11 @@ fun OnboardingScreen(
                 }
 
                 val primaryLabel = when {
-                    !isLastBeat -> "Continue"
+                    !isLastBeat -> "Next"
                     fallbackBrand.isLocked -> "Sign in"
                     probedInstitution != null -> "Enter ${probedInstitution!!.shortCode}"
                     serverInput.isNotBlank() -> "Connect"
-                    else -> "Use preview"
+                    else -> "Try preview"
                 }
 
                 KoButton(
@@ -313,431 +331,831 @@ fun OnboardingScreen(
             }
         },
     ) { innerPadding ->
-        HorizontalPager(
-            state = pagerState,
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            beyondViewportPageCount = 1,
-        ) { index ->
-            val pageOffset = (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
-            when (index) {
-                0 -> BeatScheduleArtifact(pageOffset = pageOffset)
-                1 -> BeatStandingArtifact(pageOffset = pageOffset)
-                else -> BeatCampusLink(
-                    pageOffset = pageOffset,
-                    brand = fallbackBrand,
-                    serverInput = serverInput,
-                    onServerInputChange = {
-                        serverInput = it
-                        feedback = null
-                        isError = false
-                        if (probedInstitution != null && !probedInstitution!!.isDemo) {
-                            probedInstitution = null
+        ) {
+            // Subtle studio dot-paper backdrop across the whole onboarding stage
+            BentoDotBackdrop(
+                modifier = Modifier.fillMaxSize(),
+                color = colors.onBackground.copy(alpha = 0.045f),
+                spacing = 24.dp,
+                dotRadius = 1.4.dp,
+            )
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+            ) { index ->
+                val pageOffset = (pagerState.currentPage - index) + pagerState.currentPageOffsetFraction
+                when (index) {
+                    0 -> BentoScheduleStage(pageOffset = pageOffset)
+                    1 -> BentoPulseStage(pageOffset = pageOffset)
+                    else -> BentoCampusLinkStage(
+                        pageOffset = pageOffset,
+                        brand = fallbackBrand,
+                        serverInput = serverInput,
+                        onServerInputChange = {
+                            serverInput = it
+                            feedback = null
+                            isError = false
+                            if (probedInstitution != null && !probedInstitution!!.isDemo) {
+                                probedInstitution = null
+                            }
+                        },
+                        probing = probing,
+                        probedInstitution = probedInstitution,
+                        feedback = feedback,
+                        isError = isError,
+                        onScanQr = {
+                            platformActions.openQrConnect(
+                                onLinkFound = { scanned ->
+                                    serverInput = scanned
+                                    probeUrl(scanned, autoFinish = false)
+                                },
+                                onInfo = { info ->
+                                    feedback = info
+                                    isError = false
+                                },
+                            )
+                        },
+                        onProbeUrl = { probeUrl(it, autoFinish = false) },
+                        onUsePreview = {
+                            val preview = InstitutionDirectory.defaultPreview(fallbackBrand)
+                            probedInstitution = preview
+                            feedback = null
+                            isError = false
+                            onPreviewInstitution(preview)
+                        },
+                        onUseLocalDev = {
+                            serverInput = "http://10.0.2.2:8000"
+                            probeUrl("http://10.0.2.2:8000", autoFinish = false)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BEAT 1 — Multi-Color 3D Bento Timetable, Offline Cloud Shield & Term Streak Matrix
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun BentoScheduleStage(pageOffset: Float) {
+    val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
+    val onHero = colors.onHero()
+
+    val infinite = rememberInfiniteTransition(label = "beat1Motion")
+    val floatY by infinite.animateFloat(
+        initialValue = -4f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "beat1Float",
+    )
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "beat1Pulse",
+    )
+
+    val stageScale = (1f - 0.04f * abs(pageOffset)).coerceIn(0.92f, 1f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Rich 2-column Asymmetrical 3D Bento Illustration Composition
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .graphicsLayer {
+                    scaleX = stageScale
+                    scaleY = stageScale
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // LEFT HERO COBALT TILE — 3D Animated Timetable Stack
+                KoBentoTile(
+                    tone = BentoTone.Hero,
+                    shape = RoundedCornerShape(30.dp),
+                    ledgeDepth = 5.dp,
+                    showDotTexture = true,
+                    modifier = Modifier
+                        .weight(1.22f)
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = pageOffset * -36f },
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "TODAY",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                color = onHero.copy(alpha = 0.80f),
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = bento.butterSurface,
+                                contentColor = bento.butterContent,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .graphicsLayer { alpha = pulseAlpha }
+                                            .clip(CircleShape)
+                                            .background(bento.coralAccent),
+                                    )
+                                    Text(
+                                        text = "LIVE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                }
+                            }
                         }
-                    },
-                    probing = probing,
-                    probedInstitution = probedInstitution,
-                    feedback = feedback,
-                    isError = isError,
-                    onScanQr = {
-                        platformActions.openQrConnect(
-                            onLinkFound = { scanned ->
-                                serverInput = scanned
-                                probeUrl(scanned, autoFinish = false)
-                            },
-                            onInfo = { info ->
-                                feedback = info
-                                isError = false
-                            },
+
+                        // Layered 3D Timetable Blocks Illustration
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { translationY = floatY },
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            MiniTimetableBlock(
+                                time = "08:00",
+                                code = "MATH 102",
+                                room = "Rm 201",
+                                bg = onHero.copy(alpha = 0.16f),
+                                fg = onHero,
+                                accent = bento.mintSurface,
+                                highlighted = false,
+                            )
+                            MiniTimetableBlock(
+                                time = "10:00",
+                                code = "CS 201",
+                                room = "Room 304 · Next",
+                                bg = bento.butterSurface,
+                                fg = bento.butterContent,
+                                accent = bento.coralAccent,
+                                highlighted = true,
+                            )
+                            MiniTimetableBlock(
+                                time = "13:00",
+                                code = "CS 210",
+                                room = "Comp Lab 2",
+                                bg = onHero.copy(alpha = 0.16f),
+                                fg = onHero,
+                                accent = bento.lavenderSurface,
+                                highlighted = false,
+                            )
+                        }
+
+                        Text(
+                            text = "3 classes · 4h 30m",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = onHero.copy(alpha = 0.84f),
                         )
-                    },
-                    onProbeUrl = { probeUrl(it, autoFinish = false) },
-                    onUsePreview = {
-                        val preview = InstitutionDirectory.defaultPreview(fallbackBrand)
-                        probedInstitution = preview
-                        feedback = null
-                        isError = false
-                        onPreviewInstitution(preview)
-                    },
-                    onUseLocalDev = {
-                        serverInput = "http://10.0.2.2:8000"
-                        probeUrl("http://10.0.2.2:8000", autoFinish = false)
-                    },
+                    }
+                }
+
+                // RIGHT STACKED COLUMN — Mint Offline Cloud Shield + Butter 18-Week Matrix
+                Column(
+                    modifier = Modifier
+                        .weight(0.86f)
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = pageOffset * -64f },
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // TOP RIGHT: Mint Cloud-Shield Canvas Illustration
+                    KoBentoTile(
+                        tone = BentoTone.Mint,
+                        shape = RoundedCornerShape(28.dp),
+                        ledgeDepth = 5.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1.05f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .graphicsLayer { translationY = -floatY * 0.8f },
+                            ) {
+                                val cx = size.width * 0.50f
+                                val cy = size.height * 0.54f
+                                val r = size.minDimension * 0.25f
+
+                                // Soft 3D cloud shadow base
+                                drawRoundRect(
+                                    color = bento.mintEdge,
+                                    topLeft = Offset(cx - r * 1.45f, cy - r * 0.10f),
+                                    size = Size(r * 2.9f, r * 1.25f),
+                                    cornerRadius = CornerRadius(r * 0.65f, r * 0.65f),
+                                )
+                                // Fluffy 3D cloud lobes
+                                drawCircle(color = Color.White, radius = r * 0.78f, center = Offset(cx - r * 0.72f, cy + r * 0.10f))
+                                drawCircle(color = Color.White, radius = r * 1.02f, center = Offset(cx, cy - r * 0.24f))
+                                drawCircle(color = Color.White, radius = r * 0.74f, center = Offset(cx + r * 0.76f, cy + r * 0.14f))
+                                drawRoundRect(
+                                    color = Color.White,
+                                    topLeft = Offset(cx - r * 1.42f, cy - r * 0.05f),
+                                    size = Size(r * 2.84f, r * 0.98f),
+                                    cornerRadius = CornerRadius(r * 0.55f, r * 0.55f),
+                                )
+                                // Emerald verified check badge
+                                val badgeCenter = Offset(cx + r * 0.85f, cy + r * 0.58f)
+                                drawCircle(color = bento.mintAccent, radius = r * 0.54f, center = badgeCenter)
+                                val checkPath = Path().apply {
+                                    moveTo(badgeCenter.x - r * 0.22f, badgeCenter.y + r * 0.02f)
+                                    lineTo(badgeCenter.x - r * 0.04f, badgeCenter.y + r * 0.20f)
+                                    lineTo(badgeCenter.x + r * 0.26f, badgeCenter.y - r * 0.16f)
+                                }
+                                drawPath(
+                                    path = checkPath,
+                                    color = Color.White,
+                                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                )
+                            }
+                            Text(
+                                text = "Offline-first",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = bento.mintContent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // BOTTOM RIGHT: Butter 18-Week Streak Calendar Matrix
+                    KoBentoTile(
+                        tone = BentoTone.Butter,
+                        shape = RoundedCornerShape(28.dp),
+                        ledgeDepth = 5.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(0.95f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "TERM",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                    ),
+                                    color = bento.butterContent.copy(alpha = 0.72f),
+                                )
+                                Text(
+                                    text = "Wk 12",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = bento.butterContent,
+                                )
+                            }
+
+                            // 3x6 Week Progress Dot Grid
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                            ) {
+                                val cols = 6
+                                val rows = 3
+                                val gapX = size.width / cols
+                                val gapY = size.height / rows
+                                val pillR = 5.2.dp.toPx()
+                                var week = 1
+                                for (r in 0 until rows) {
+                                    for (c in 0 until cols) {
+                                        val center = Offset(gapX * (c + 0.5f), gapY * (r + 0.5f))
+                                        when {
+                                            week == 12 -> {
+                                                drawCircle(color = bento.coralAccent.copy(alpha = 0.25f), radius = pillR * 1.55f, center = center)
+                                                drawCircle(color = bento.coralAccent, radius = pillR * 1.05f, center = center)
+                                            }
+                                            week < 12 -> {
+                                                drawCircle(color = bento.butterAccent, radius = pillR, center = center)
+                                            }
+                                            else -> {
+                                                drawCircle(color = bento.butterContent.copy(alpha = 0.16f), radius = pillR * 0.85f, center = center)
+                                            }
+                                        }
+                                        week++
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "6 wks to finals",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bento.butterContent.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Editorial Narrative Block
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 22.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = bento.cobaltSurface,
+                contentColor = bento.cobaltContent,
+            ) {
+                Text(
+                    text = "CAMPUS STUDIO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.3.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            Text(
+                text = "Your campus day,\nsculpted.",
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.onBackground,
+            )
+            Text(
+                text = "Live timetable blocks, room radar, and offline caching that works even when campus Wi-Fi drops.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniTimetableBlock(
+    time: String,
+    code: String,
+    room: String,
+    bg: Color,
+    fg: Color,
+    accent: Color,
+    highlighted: Boolean,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        contentColor = fg,
+        shadowElevation = if (highlighted) 4.dp else 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = code,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = fg.copy(alpha = 0.78f),
+                    )
+                }
+                Text(
+                    text = room,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// BEAT 2 — Multi-Color 3D Bento Trajectory Chart, Honors Starburst & Donut Ring
+// ─────────────────────────────────────────────────────────────────────────────
+
 @Composable
-private fun BeatScheduleArtifact(pageOffset: Float) {
+private fun BentoPulseStage(pageOffset: Float) {
     val colors = MaterialTheme.colorScheme
-    val onHero = colors.onHero()
-    val pulse = rememberInfiniteTransition(label = "liveDot")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.3f,
+    val bento = MaterialTheme.bento
+
+    val infinite = rememberInfiniteTransition(label = "beat2Motion")
+    val sealBob by infinite.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "liveDotAlpha",
+        label = "beat2SealBob",
     )
-
-    val cardScale = (1f - 0.05f * abs(pageOffset)).coerceIn(0.92f, 1f)
-    val heroParallax = pageOffset * -48f
-    val secondaryParallax = pageOffset * -84f
+    val stageScale = (1f - 0.04f * abs(pageOffset)).coerceIn(0.92f, 1f)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Living miniature Perforated Class Pass with pager-offset parallax
-        Box(
+        // Multi-Color 3D Bento Data-Art Grid
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 30.dp),
+                .padding(top = 6.dp)
+                .graphicsLayer {
+                    scaleX = stageScale
+                    scaleY = stageScale
+                },
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val ticketShape = TicketCutoutShape(cutoutFraction = 0.66f, cornerRadius = 26.dp, notchRadius = 9.dp)
-            Surface(
+            // TOP WIDE LAVENDER TILE — 3D Rising Grade Trajectory + 1.51 GWA + Floating Honors Seal
+            KoBentoTile(
+                tone = BentoTone.Lavender,
+                shape = RoundedCornerShape(30.dp),
+                ledgeDepth = 5.dp,
+                showDotTexture = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        translationX = heroParallax
-                        scaleX = cardScale
-                        scaleY = cardScale
-                    },
-                shape = ticketShape,
-                color = Color.Transparent,
-                contentColor = onHero,
-                border = colors.heroBorder(),
+                    .height(190.dp)
+                    .graphicsLayer { translationX = pageOffset * -34f },
             ) {
-                Box(modifier = Modifier.background(colors.heroGradient(), ticketShape)) {
-                    HeroOrbits(modifier = Modifier.matchParentSize(), color = onHero)
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "UP NEXT · 10:00 AM",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        letterSpacing = 1.1.sp,
-                                        fontFeatureSettings = "tnum",
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = onHero.copy(alpha = 0.80f),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = onHero.copy(alpha = 0.18f),
-                                    contentColor = onHero,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .graphicsLayer { alpha = dotAlpha }
-                                                .clip(CircleShape)
-                                                .background(onHero),
-                                        )
-                                        Text(
-                                            text = "LIVE",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.8.sp,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
                             Text(
-                                text = "CS 201 · Data Structures",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = onHero,
+                                text = "TERM GWA",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                color = bento.lavenderAccent,
                             )
-                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Prof. M. Cruz · 1h 30m lecture",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = onHero.copy(alpha = 0.82f),
+                                text = "1.51",
+                                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                                color = bento.lavenderContent,
                             )
                         }
 
-                        // Dashed perforation tear line
+                        // Illustrated 3D Rising Trajectory Bars
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp)
-                                .height(1.dp),
+                                .height(56.dp),
                         ) {
-                            drawLine(
-                                color = onHero.copy(alpha = 0.30f),
-                                start = Offset.Zero,
-                                end = Offset(size.width, 0f),
-                                strokeWidth = 1.2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f),
+                            val heights = listOf(0.45f, 0.58f, 0.72f, 0.84f, 1.0f)
+                            val barColors = listOf(
+                                bento.cobaltAccent.copy(alpha = 0.45f),
+                                bento.cobaltAccent.copy(alpha = 0.65f),
+                                bento.lavenderAccent.copy(alpha = 0.78f),
+                                bento.mintAccent.copy(alpha = 0.85f),
+                                bento.coralAccent,
                             )
-                        }
+                            val count = heights.size
+                            val slotW = size.width / count
+                            val barW = slotW * 0.58f
+                            val points = mutableListOf<Offset>()
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Room 304  ·  BSCS 2A",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = onHero.copy(alpha = 0.92f),
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CloudOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = onHero.copy(alpha = 0.85f),
+                            heights.forEachIndexed { i, h ->
+                                val barH = size.height * h
+                                val x = i * slotW + (slotW - barW) / 2f
+                                val y = size.height - barH
+                                drawRoundRect(
+                                    color = barColors[i],
+                                    topLeft = Offset(x, y),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
                                 )
-                                Text(
-                                    text = "Offline-ready",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = onHero.copy(alpha = 0.85f),
-                                )
+                                points.add(Offset(x + barW / 2f, y + 6.dp.toPx()))
+                            }
+
+                            // Crisp white trajectory dots at bar crowns
+                            points.forEach { pt ->
+                                drawCircle(color = Color.White, radius = 3.dp.toPx(), center = pt)
                             }
                         }
                     }
-                }
-            }
 
-            // Secondary floating next-session chip with deeper spring parallax
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(y = 26.dp)
-                    .padding(end = 12.dp)
-                    .graphicsLayer {
-                        translationX = secondaryParallax
-                    },
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurface,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "1:00 PM",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFeatureSettings = "tnum",
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = colors.primary,
-                    )
-                    Text(
-                        text = "CS 210 · Lab 2",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = "CAMPUS PORTAL",
-            style = MaterialTheme.typography.labelSmall.copy(
-                letterSpacing = 1.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = colors.primary,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Your term,\nin your pocket.",
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.onBackground,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Schedules, grades & tuition—even when campus Wi-Fi drops.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun BeatStandingArtifact(pageOffset: Float) {
-    val colors = MaterialTheme.colorScheme
-    val cardScale = (1f - 0.05f * abs(pageOffset)).coerceIn(0.92f, 1f)
-    val cardParallax = pageOffset * -44f
-    val sealParallax = pageOffset * -96f
-    val sealRotation = pageOffset * -14f
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Living miniature 64sp GWA + Starburst Seal + Tuition Bar artifact
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        translationX = cardParallax
-                        scaleX = cardScale
-                        scaleY = cardScale
-                    },
-                shape = NotchShape,
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Floating 3D Golden Starburst Honors Medal
+                    Box(
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                translationY = sealBob
+                                rotationZ = -6f + pageOffset * -12f
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "FIRST SEMESTER GWA",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 1.2.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = colors.primary,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "1.51",
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                text = "17 units · Dean's list standing",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-
-                        // SoftStarburstShape celebration seal with differential parallax & rotation
-                        Surface(
+                        // Subtle offset shadow starburst behind medal
+                        Box(
                             modifier = Modifier
-                                .size(82.dp)
-                                .graphicsLayer {
-                                    translationX = sealParallax * 0.25f
-                                    rotationZ = sealRotation
-                                },
-                            shape = SoftStarburstShape(lobes = 10, depthFraction = 0.085f),
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
+                                .offset(y = 6.dp)
+                                .size(112.dp)
+                                .clip(SoftStarburstShape(lobes = 10, depthFraction = 0.09f))
+                                .background(bento.butterEdge),
+                        )
+                        Surface(
+                            modifier = Modifier.size(112.dp),
+                            shape = SoftStarburstShape(lobes = 10, depthFraction = 0.09f),
+                            color = bento.butterSurface,
+                            contentColor = bento.butterContent,
+                            border = BorderStroke(2.dp, bento.butterAccent.copy(alpha = 0.45f)),
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Verified,
+                                    imageVector = Icons.Outlined.Star,
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = colors.primary,
+                                    tint = bento.coralAccent,
+                                    modifier = Modifier.size(26.dp),
                                 )
-                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "HONORS",
+                                    text = "DEAN'S",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.6.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.8.sp,
                                     ),
-                                    color = colors.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = "LIST",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = bento.coralAccent,
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    // Concentric inset tuition card
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = colors.surfaceContainerHigh,
+            // BOTTOM 2-TILE ROW — Coral Tuition 3D Donut Ring + Mint Grade Delta Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(142.dp)
+                    .graphicsLayer { translationX = pageOffset * -58f },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // LEFT: Coral 3D Donut Ring Tuition Tile
+                KoBentoTile(
+                    tone = BentoTone.Coral,
+                    shape = RoundedCornerShape(28.dp),
+                    ledgeDepth = 5.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
+                            modifier = Modifier.size(66.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            KoProgressTrack(
-                                progress = 0.71f,
-                                label = "Tuition settled",
-                                valueLabel = "71% · ₱12,450 due",
-                                color = colors.tertiary,
+                            Canvas(Modifier.fillMaxSize()) {
+                                val stroke = 9.dp.toPx()
+                                val inset = stroke / 2f
+                                val arcSize = Size(size.width - stroke, size.height - stroke)
+                                drawArc(
+                                    color = bento.coralEdge,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                                drawArc(
+                                    color = bento.coralAccent,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * 0.71f,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                            }
+                            Text(
+                                text = "71%",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = bento.coralContent,
                             )
                         }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tuition",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = bento.coralContent,
+                            )
+                            Text(
+                                text = "₱12.4k",
+                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                color = bento.coralAccent,
+                            )
+                            Text(
+                                text = "Due Nov 15",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bento.coralContent.copy(alpha = 0.74f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // RIGHT: Mint Grade Momentum Tile
+                KoBentoTile(
+                    tone = BentoTone.Mint,
+                    shape = RoundedCornerShape(28.dp),
+                    ledgeDepth = 5.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "CS 201",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = bento.mintContent,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = bento.mintAccent,
+                                contentColor = Color.White,
+                            ) {
+                                Text(
+                                    text = "↑ 0.25",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = "1.25",
+                            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+                            color = bento.mintContent,
+                        )
+                        Text(
+                            text = "What-if ready",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = bento.mintContent.copy(alpha = 0.78f),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = "ACADEMIC STANDING",
-            style = MaterialTheme.typography.labelSmall.copy(
-                letterSpacing = 1.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = colors.primary,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Grades and tuition,\ntogether.",
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.onBackground,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Ratings as they post, what-if GWA projections, and every receipt in one calm feed.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurfaceVariant,
-        )
+        // Bottom Editorial Narrative Block
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 22.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = bento.mintSurface,
+                contentColor = bento.mintContent,
+            ) {
+                Text(
+                    text = "ACADEMIC PULSE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.3.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            Text(
+                text = "Grades & tuition,\nin full color.",
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.onBackground,
+            )
+            Text(
+                text = "Track ratings as they post, simulate finals with What-If GWA, and keep every receipt in one calm feed.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurfaceVariant,
+            )
+        }
     }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// BEAT 3 — Visual 3D QR Portal Gate + Live Palette Morphing Campus Link
+// ─────────────────────────────────────────────────────────────────────────────
+
 @Composable
-private fun BeatCampusLink(
+private fun BentoCampusLinkStage(
     pageOffset: Float,
     brand: WhiteLabelBrand,
     serverInput: String,
@@ -752,32 +1170,32 @@ private fun BeatCampusLink(
     onUseLocalDev: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val cardParallax = pageOffset * -32f
+    val bento = MaterialTheme.bento
+    val cardParallax = pageOffset * -28f
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         if (brand.isLocked) {
-            // Locked white-label builds skip URL input and show a crisp ready-to-sign-in pass
-            Surface(
+            KoBentoTile(
+                tone = BentoTone.Cobalt,
+                shape = RoundedCornerShape(30.dp),
+                ledgeDepth = 5.dp,
+                showDotTexture = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { translationX = cardParallax },
-                shape = RoundedCornerShape(28.dp),
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
-                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.28f)),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Surface(
-                        modifier = Modifier.size(52.dp),
+                        modifier = Modifier.size(54.dp),
                         shape = SquircleShape,
                         color = colors.primary,
                         contentColor = colors.onPrimary,
@@ -789,11 +1207,12 @@ private fun BeatCampusLink(
                     Text(
                         text = brand.appName,
                         style = MaterialTheme.typography.headlineSmall,
+                        color = bento.cobaltContent,
                     )
                     Text(
                         text = "Pre-configured for your institution. Sign in with your registrar-issued credentials to open your portal.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onPrimaryContainer.copy(alpha = 0.84f),
+                        color = bento.cobaltContent.copy(alpha = 0.84f),
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -818,17 +1237,23 @@ private fun BeatCampusLink(
                 modifier = Modifier.graphicsLayer { translationX = cardParallax },
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = bento.coralSurface,
+                        contentColor = bento.coralContent,
+                    ) {
+                        Text(
+                            text = "CONNECT CAMPUS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.3.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
                     Text(
-                        text = "LINK YOUR CAMPUS",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = colors.primary,
-                    )
-                    Text(
-                        text = "Connect your\nschool portal.",
+                        text = "Link your school\nin one scan.",
                         style = MaterialTheme.typography.displaySmall,
                         color = colors.onBackground,
                     )
@@ -851,7 +1276,7 @@ private fun BeatCampusLink(
     }
 }
 
-@Preview(name = "Living Campus Pass Onboarding")
+@Preview(name = "Playful Bento Studio Onboarding")
 @Composable
 private fun OnboardingPreview() {
     AppTheme {

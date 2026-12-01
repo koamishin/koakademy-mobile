@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -55,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,11 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -89,19 +92,21 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoLoginResult
+import com.example.myapplication.ui.components.BentoTone
+import com.example.myapplication.ui.components.KoBentoTile
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
-import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.exchangeSocialAuthCode
 import com.example.myapplication.ui.fetchAuthMethods
 import com.example.myapplication.ui.loginToKoAkademy
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.BentoDotBackdrop
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
-import com.example.myapplication.ui.theme.TicketCutoutShape
+import com.example.myapplication.ui.theme.bento
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.verifyMagicLink
 import kotlinx.coroutines.launch
@@ -131,13 +136,12 @@ private fun compactCampusHost(institution: InstitutionBrandConfig): String {
 }
 
 /**
- * Minimalist Expressive Authentication ("Matriculation Pass"):
- * - Interactive Campus Pill header (1-tap server switch + Live/Preview indicator)
- * - Clean typographic hero directly on the canvas so fields stay 100% visible above the keyboard
- * - Perforated [TicketCutoutShape] credential card with concentric [KoTextField]s, dynamic
- *   credential-sensing squircle badge (Student ID / Faculty / Admin / Email), and shape-morphing
- *   [KoButton] below the dashed tear line
- * - Quiet bottom tonal pills for Passkey / Email code / Social auth (or 1-row Preview Role chips)
+ * Playful Bento Studio Authentication ("Access Pass"):
+ * - Tactile 3D Campus Switcher Pill + vibrant Mint/Butter Live/Preview status pill
+ * - Compact illustrated keycard emblem alongside editorial display title (100% keyboard-friendly)
+ * - 3D sculpted Bento credential card with concentric [KoTextField]s, multi-color credential-sensing
+ *   squircle badge, dashed tear divider, and 3D-edged [KoButton]
+ * - Multi-color Cobalt / Mint / Coral Preview Role Bento Tiles (or quiet bottom auth pills in live mode)
  */
 @Composable
 fun LoginScreen(
@@ -163,6 +167,7 @@ fun LoginScreen(
     var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
 
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val passwordFocus = remember { FocusRequester() }
@@ -269,150 +274,205 @@ fun LoginScreen(
     }
 
     Scaffold(containerColor = colors.background) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            // 1. Interactive Campus Pill + Live/Preview badge
-            CampusSwitcherRow(
-                institution = institution,
-                useLiveAuth = useLiveAuth,
-                canChangeServer = canChangeServer,
-                onChangeServer = onChangeServer,
+        Box(modifier = Modifier.fillMaxSize()) {
+            BentoDotBackdrop(
+                modifier = Modifier.fillMaxSize(),
+                color = colors.onBackground.copy(alpha = 0.045f),
+                spacing = 24.dp,
+                dotRadius = 1.4.dp,
             )
 
-            // 2. Calm editorial headline directly on the background canvas
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Text(
-                    text = "MATRICULATION & STAFF ACCESS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = colors.primary,
+                // 1. Tactile Campus Switcher Pill + Status Pill
+                CampusSwitcherRow(
+                    institution = institution,
+                    useLiveAuth = useLiveAuth,
+                    canChangeServer = canChangeServer,
+                    onChangeServer = onChangeServer,
                 )
-                Text(
-                    text = "Step into\nyour term.",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = colors.onBackground,
-                )
-            }
 
-            // 3. Perforated Credential Card (TicketCutoutShape: 28.dp outer, 14.dp inner fields)
-            PerforatedCredentialCard(
-                account = account,
-                onAccountChange = {
-                    account = it
-                    accountError = null
-                    authError = null
-                },
-                accountError = accountError,
-                credentialKind = credentialKind,
-                password = password,
-                onPasswordChange = {
-                    password = it
-                    passwordError = null
-                    authError = null
-                },
-                passwordVisible = passwordVisible,
-                onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
-                passwordError = passwordError,
-                passwordFocus = passwordFocus,
-                authError = authError,
-                isAuthenticating = isAuthenticating,
-                onForgotPassword = { showResetDialog = true },
-                onSubmit = ::submit,
-            )
-
-            // 4. Quiet bottom tonal pills (Live auth alternatives OR compact 1-row Preview Role chips)
-            if (useLiveAuth) {
-                AlternativeSignInSection(
-                    methods = authMethods,
-                    serverUrl = institution.serverUrl,
-                    accountInput = account,
-                    busy = isAuthenticating,
-                    onBusyChange = { isAuthenticating = it },
-                    onLoginResult = ::handleLoginResult,
-                    onError = { authError = it.ifBlank { null } },
-                    onOpenEmailSheet = { showEmailSheet = true },
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                // 2. Editorial Headline + Playful 3D Illustrated Keycard Emblem
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(
-                        text = "QUICK PREVIEW ROLES",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.3.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = colors.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        KoMorphChip(
-                            label = "Student",
-                            selected = account == "2024-00123",
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                account = "2024-00123"
-                                password = previewPassword
-                                accountError = null
-                                passwordError = null
-                                authError = null
-                            },
-                            icon = Icons.Outlined.Person,
-                            modifier = Modifier.weight(1f),
-                        )
-                        KoMorphChip(
-                            label = "Faculty",
-                            selected = account == "F-2019-004",
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                account = "F-2019-004"
-                                password = previewPassword
-                                accountError = null
-                                passwordError = null
-                                authError = null
-                            },
-                            icon = Icons.Outlined.School,
-                            modifier = Modifier.weight(1f),
-                        )
-                        KoMorphChip(
-                            label = "Admin",
-                            selected = account == "A-2024-001",
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                account = "A-2024-001"
-                                password = previewPassword
-                                accountError = null
-                                passwordError = null
-                                authError = null
-                            },
-                            icon = Icons.Outlined.AdminPanelSettings,
-                            modifier = Modifier.weight(1f),
+                        Surface(
+                            shape = CircleShape,
+                            color = bento.cobaltSurface,
+                            contentColor = bento.cobaltContent,
+                        ) {
+                            Text(
+                                text = "CAMPUS ACCESS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.3.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        Text(
+                            text = "Step into\nyour term.",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = colors.onBackground,
                         )
                     }
-                    Text(
-                        text = "Tap a role to fill demo credentials ($previewPassword)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.80f),
+
+                    // Illustrated 3D Butter Keycard Emblem
+                    KoBentoTile(
+                        tone = BentoTone.Butter,
+                        shape = SquircleShape,
+                        ledgeDepth = 4.dp,
+                        modifier = Modifier.size(76.dp),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                                // Miniature sculpted ID pass bars
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    topLeft = Offset(2.dp.toPx(), 6.dp.toPx()),
+                                    size = Size(size.width - 4.dp.toPx(), size.height - 12.dp.toPx()),
+                                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                                )
+                                drawCircle(
+                                    color = bento.coralAccent,
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(size.width * 0.76f, size.height * 0.28f),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
+
+                // 3. 3D Sculpted Bento Credential Card
+                BentoCredentialCard(
+                    account = account,
+                    onAccountChange = {
+                        account = it
+                        accountError = null
+                        authError = null
+                    },
+                    accountError = accountError,
+                    credentialKind = credentialKind,
+                    password = password,
+                    onPasswordChange = {
+                        password = it
+                        passwordError = null
+                        authError = null
+                    },
+                    passwordVisible = passwordVisible,
+                    onTogglePasswordVisibility = { passwordVisible = !passwordVisible },
+                    passwordError = passwordError,
+                    passwordFocus = passwordFocus,
+                    authError = authError,
+                    isAuthenticating = isAuthenticating,
+                    onForgotPassword = { showResetDialog = true },
+                    onSubmit = ::submit,
+                )
+
+                // 4. Live Auth Alternatives OR Multi-Color Preview Role Bento Tiles
+                if (useLiveAuth) {
+                    AlternativeSignInSection(
+                        methods = authMethods,
+                        serverUrl = institution.serverUrl,
+                        accountInput = account,
+                        busy = isAuthenticating,
+                        onBusyChange = { isAuthenticating = it },
+                        onLoginResult = ::handleLoginResult,
+                        onError = { authError = it.ifBlank { null } },
+                        onOpenEmailSheet = { showEmailSheet = true },
                     )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "QUICK PREVIEW ROLES",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.3.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = colors.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PreviewRoleBentoTile(
+                                label = "Student",
+                                icon = Icons.Outlined.Person,
+                                tone = BentoTone.Cobalt,
+                                selected = account == "2024-00123",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    account = "2024-00123"
+                                    password = previewPassword
+                                    accountError = null
+                                    passwordError = null
+                                    authError = null
+                                },
+                            )
+                            PreviewRoleBentoTile(
+                                label = "Faculty",
+                                icon = Icons.Outlined.School,
+                                tone = BentoTone.Mint,
+                                selected = account == "F-2019-004",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    account = "F-2019-004"
+                                    password = previewPassword
+                                    accountError = null
+                                    passwordError = null
+                                    authError = null
+                                },
+                            )
+                            PreviewRoleBentoTile(
+                                label = "Admin",
+                                icon = Icons.Outlined.AdminPanelSettings,
+                                tone = BentoTone.Coral,
+                                selected = account == "A-2024-001",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    account = "A-2024-001"
+                                    password = previewPassword
+                                    accountError = null
+                                    passwordError = null
+                                    authError = null
+                                },
+                            )
+                        }
+                        Text(
+                            text = "Tap a tile to prefill demo credentials ($previewPassword)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.80f),
+                        )
+                    }
                 }
             }
         }
@@ -459,6 +519,44 @@ fun LoginScreen(
 }
 
 @Composable
+private fun PreviewRoleBentoTile(
+    label: String,
+    icon: ImageVector,
+    tone: BentoTone,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    KoBentoTile(
+        tone = if (selected) BentoTone.Hero else tone,
+        shape = RoundedCornerShape(20.dp),
+        ledgeDepth = 3.5.dp,
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CampusSwitcherRow(
     institution: InstitutionBrandConfig,
     useLiveAuth: Boolean,
@@ -466,6 +564,7 @@ private fun CampusSwitcherRow(
     onChangeServer: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val scale = if (canChangeServer) pressScale(interactionSource) else 1f
@@ -492,9 +591,10 @@ private fun CampusSwitcherRow(
                     scaleY = scale
                 },
             shape = CircleShape,
-            color = colors.surfaceContainerHigh,
+            color = colors.surfaceContainerLow,
             contentColor = colors.onSurface,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f)),
+            border = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.72f)),
+            shadowElevation = 2.dp,
         ) {
             Row(
                 modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -525,29 +625,33 @@ private fun CampusSwitcherRow(
 
         Spacer(Modifier.width(10.dp))
 
-        // Live / Preview status indicator
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 4.dp),
+        Surface(
+            shape = CircleShape,
+            color = if (useLiveAuth) bento.mintSurface else bento.butterSurface,
+            contentColor = if (useLiveAuth) bento.mintContent else bento.butterContent,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (useLiveAuth) colors.primary else colors.tertiary),
-            )
-            Text(
-                text = if (useLiveAuth) "Live" else "Preview",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (useLiveAuth) bento.mintAccent else bento.coralAccent),
+                )
+                Text(
+                    text = if (useLiveAuth) "Live" else "Preview",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun PerforatedCredentialCard(
+private fun BentoCredentialCard(
     account: String,
     onAccountChange: (String) -> Unit,
     accountError: String?,
@@ -564,33 +668,17 @@ private fun PerforatedCredentialCard(
     onSubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var topHeightPx by remember { mutableIntStateOf(0) }
-    var totalHeightPx by remember { mutableIntStateOf(0) }
-    val cutoutFraction = if (totalHeightPx > 0 && topHeightPx > 0) {
-        (topHeightPx.toFloat() / totalHeightPx).coerceIn(0.48f, 0.86f)
-    } else {
-        0.72f
-    }
-    val cardShape = TicketCutoutShape(
-        cutoutFraction = cutoutFraction,
-        cornerRadius = 28.dp,
-        notchRadius = 9.dp,
-    )
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onSizeChanged { totalHeightPx = it.height },
-        shape = cardShape,
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+    KoBentoTile(
+        tone = BentoTone.Canvas,
+        shape = RoundedCornerShape(30.dp),
+        ledgeDepth = 5.dp,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Top credential compartment
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { topHeightPx = it.height }
                     .padding(horizontal = 18.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -622,7 +710,7 @@ private fun PerforatedCredentialCard(
                         Text(
                             text = "Forgot?",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             ),
                             color = colors.primary,
                             modifier = Modifier
@@ -705,11 +793,11 @@ private fun PerforatedCredentialCard(
                 }
             }
 
-            // Perforation dashed tear line aligned with TicketCutoutShape notches
+            // Crisp dashed studio perforation separator
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 18.dp)
                     .height(1.dp),
             ) {
                 drawLine(
@@ -721,7 +809,6 @@ private fun PerforatedCredentialCard(
                 )
             }
 
-            // Bottom action compartment
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -745,18 +832,19 @@ private fun PerforatedCredentialCard(
 @Composable
 private fun CredentialSenseBadge(kind: CredentialKind) {
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
     val targetBg = when (kind) {
-        CredentialKind.StudentId -> colors.primaryContainer
-        CredentialKind.Faculty -> colors.tertiaryContainer
-        CredentialKind.Admin -> colors.primaryContainer
-        CredentialKind.Email -> colors.secondaryContainer
+        CredentialKind.StudentId -> bento.cobaltSurface
+        CredentialKind.Faculty -> bento.mintSurface
+        CredentialKind.Admin -> bento.coralSurface
+        CredentialKind.Email -> bento.lavenderSurface
         CredentialKind.Default -> colors.surfaceContainerHighest
     }
     val targetFg = when (kind) {
-        CredentialKind.StudentId -> colors.onPrimaryContainer
-        CredentialKind.Faculty -> colors.onTertiaryContainer
-        CredentialKind.Admin -> colors.onPrimaryContainer
-        CredentialKind.Email -> colors.onSecondaryContainer
+        CredentialKind.StudentId -> bento.cobaltAccent
+        CredentialKind.Faculty -> bento.mintAccent
+        CredentialKind.Admin -> bento.coralAccent
+        CredentialKind.Email -> bento.lavenderAccent
         CredentialKind.Default -> colors.onSurfaceVariant
     }
     val bg by animateColorAsState(targetValue = targetBg, animationSpec = KoMotion.color, label = "credBg")
@@ -819,7 +907,7 @@ private fun validatePassword(value: String): String? = when {
     else -> null
 }
 
-@Preview(name = "Matriculation Pass Login")
+@Preview(name = "Playful Bento Studio Login")
 @Composable
 private fun LoginPreview() {
     AppTheme {

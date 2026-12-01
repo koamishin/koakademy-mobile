@@ -40,12 +40,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import com.example.myapplication.ui.components.BentoTone
+import com.example.myapplication.ui.components.KoBentoTile
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.theme.bento
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -281,6 +284,7 @@ fun StudentHomeScreen(
         )
 
         if (canViewGrades || canViewFinance) {
+            val bento = MaterialTheme.bento
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -288,14 +292,14 @@ fun StudentHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (canViewGrades) {
-                    Surface(
+                    KoBentoTile(
+                        tone = BentoTone.Mint,
+                        shape = NotchShape,
+                        ledgeDepth = 4.dp,
+                        onClick = { onOpenTab(PortalTab.StudentGrades) },
                         modifier = Modifier
                             .weight(0.95f)
                             .fillMaxHeight(),
-                        shape = NotchShape,
-                        color = colors.tertiaryContainer,
-                        contentColor = colors.onTertiaryContainer,
-                        onClick = { onOpenTab(PortalTab.StudentGrades) },
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -305,14 +309,14 @@ fun StudentHomeScreen(
                                 Text(
                                     text = "STANDING",
                                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                                    color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                                    color = bento.mintContent.copy(alpha = 0.78f),
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.ChevronRight,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = colors.onTertiaryContainer.copy(alpha = 0.72f),
+                                    tint = bento.mintContent.copy(alpha = 0.72f),
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
@@ -320,14 +324,14 @@ fun StudentHomeScreen(
                                 progress = gpa?.let(::ratingProgress) ?: 0f,
                                 valueText = gpa?.let(::formatRating) ?: "—",
                                 caption = data.academicStanding,
-                                color = colors.onTertiaryContainer,
-                                trackColor = colors.onTertiaryContainer.copy(alpha = 0.16f),
+                                color = bento.mintAccent,
+                                trackColor = bento.mintEdge,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = "${data.units} units · ${data.courses.size} courses",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                                color = bento.mintContent.copy(alpha = 0.80f),
                                 maxLines = 1,
                             )
                         }
@@ -341,14 +345,14 @@ fun StudentHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (canViewFinance) {
-                        Surface(
+                        KoBentoTile(
+                            tone = BentoTone.Coral,
+                            shape = RoundedCornerShape(24.dp),
+                            ledgeDepth = 4.dp,
+                            onClick = { onOpenTab(PortalTab.StudentFinance) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            shape = RoundedCornerShape(22.dp),
-                            color = colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-                            onClick = { onOpenTab(PortalTab.StudentFinance) },
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -357,12 +361,15 @@ fun StudentHomeScreen(
                                 ProgressRing(
                                     progress = data.paidFraction,
                                     diameter = 46.dp,
-                                    strokeWidth = 5.dp,
+                                    strokeWidth = 5.5.dp,
+                                    color = bento.coralAccent,
+                                    trackColor = bento.coralEdge,
                                     accessibilityLabel = "Tuition $paidPercent percent paid",
                                 ) {
                                     Text(
                                         text = "$paidPercent%",
                                         style = MaterialTheme.typography.labelSmall,
+                                        color = bento.coralContent,
                                     )
                                 }
                                 Spacer(Modifier.width(10.dp))
@@ -370,18 +377,19 @@ fun StudentHomeScreen(
                                     Text(
                                         text = "Balance",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
+                                        color = bento.coralContent.copy(alpha = 0.78f),
                                     )
                                     Text(
                                         text = data.tuitionBalance,
                                         style = MaterialTheme.typography.titleMedium,
+                                        color = bento.coralContent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = data.tuitionDue,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = colors.primary,
+                                        color = bento.coralAccent,
                                         maxLines = 1,
                                     )
                                 }
@@ -389,12 +397,12 @@ fun StudentHomeScreen(
                         }
                     }
 
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = colors.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                    KoBentoTile(
+                        tone = BentoTone.Butter,
+                        shape = RoundedCornerShape(24.dp),
+                        ledgeDepth = 4.dp,
                         onClick = { showSearch = true },
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
@@ -403,19 +411,20 @@ fun StudentHomeScreen(
                             IconBadge(
                                 icon = Icons.Outlined.Search,
                                 size = 34.dp,
-                                containerColor = colors.primaryContainer,
-                                contentColor = colors.onPrimaryContainer,
+                                containerColor = bento.butterAccent.copy(alpha = 0.20f),
+                                contentColor = bento.butterContent,
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Quick find",
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = bento.butterContent,
                                 )
                                 Text(
                                     text = "Courses & notices",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
+                                    color = bento.butterContent.copy(alpha = 0.78f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

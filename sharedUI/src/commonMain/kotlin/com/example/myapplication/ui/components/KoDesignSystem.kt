@@ -74,6 +74,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -105,16 +107,157 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.theme.BentoDotBackdrop
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.bento
+import com.example.myapplication.ui.theme.heroGradient
 import com.example.myapplication.ui.theme.isDarkSurface
+import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.pressScale
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Brush
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 // ─────────────────────────────────────────────────────────────────────────────
-// KoButton — Tactile M3 Expressive button with pressScale, corner morph & width-locked loading
+// KoBentoTile — Playful Bento Studio 3D sculpted tile with tactile bottom ledge
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum class BentoTone { Canvas, Cobalt, Mint, Coral, Butter, Lavender, Hero }
+
+@Composable
+fun KoBentoTile(
+    modifier: Modifier = Modifier,
+    tone: BentoTone = BentoTone.Canvas,
+    shape: Shape = RoundedCornerShape(26.dp),
+    ledgeDepth: Dp = 4.dp,
+    showDotTexture: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val (surfaceColor, contentColor, edgeColor, borderColor) = when (tone) {
+        BentoTone.Canvas -> listOf(
+            colors.surfaceContainerLow,
+            colors.onSurface,
+            bento.cardEdge,
+            colors.outlineVariant.copy(alpha = 0.72f),
+        )
+        BentoTone.Cobalt -> listOf(
+            bento.cobaltSurface,
+            bento.cobaltContent,
+            bento.cobaltEdge,
+            bento.cobaltAccent.copy(alpha = 0.28f),
+        )
+        BentoTone.Mint -> listOf(
+            bento.mintSurface,
+            bento.mintContent,
+            bento.mintEdge,
+            bento.mintAccent.copy(alpha = 0.28f),
+        )
+        BentoTone.Coral -> listOf(
+            bento.coralSurface,
+            bento.coralContent,
+            bento.coralEdge,
+            bento.coralAccent.copy(alpha = 0.28f),
+        )
+        BentoTone.Butter -> listOf(
+            bento.butterSurface,
+            bento.butterContent,
+            bento.butterEdge,
+            bento.butterAccent.copy(alpha = 0.30f),
+        )
+        BentoTone.Lavender -> listOf(
+            bento.lavenderSurface,
+            bento.lavenderContent,
+            bento.lavenderEdge,
+            bento.lavenderAccent.copy(alpha = 0.28f),
+        )
+        BentoTone.Hero -> listOf(
+            colors.primary,
+            colors.onHero(),
+            bento.primaryEdge,
+            colors.onHero().copy(alpha = 0.16f),
+        )
+    }
+
+    val pressOffset by animateDpAsState(
+        targetValue = if (pressed && onClick != null) ledgeDepth * 0.75f else 0.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 580f),
+        label = "bentoPressOffset",
+    )
+
+    Box(
+        modifier = modifier,
+        propagateMinConstraints = true,
+    ) {
+        // Solid 3D bottom ledge resting beneath the sculpted face
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(top = ledgeDepth)
+                .clip(shape)
+                .background(edgeColor),
+        )
+
+        val faceModifier = Modifier
+            .padding(bottom = ledgeDepth)
+            .offset(y = pressOffset)
+
+        val faceBody: @Composable () -> Unit = {
+            Box(
+                modifier = if (tone == BentoTone.Hero) {
+                    Modifier.background(colors.heroGradient(), shape)
+                } else {
+                    Modifier
+                },
+            ) {
+                if (showDotTexture) {
+                    BentoDotBackdrop(
+                        modifier = Modifier.matchParentSize(),
+                        color = contentColor.copy(alpha = if (tone == BentoTone.Hero) 0.12f else 0.07f),
+                    )
+                }
+                content()
+            }
+        }
+
+        if (onClick != null) {
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+                interactionSource = interactionSource,
+                modifier = faceModifier,
+                shape = shape,
+                color = if (tone == BentoTone.Hero) Color.Transparent else surfaceColor,
+                contentColor = contentColor,
+                border = BorderStroke(1.5.dp, borderColor),
+                content = faceBody,
+            )
+        } else {
+            Surface(
+                modifier = faceModifier,
+                shape = shape,
+                color = if (tone == BentoTone.Hero) Color.Transparent else surfaceColor,
+                contentColor = contentColor,
+                border = BorderStroke(1.5.dp, borderColor),
+                content = faceBody,
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KoButton — Playful Bento Studio 3D tactile button with bottom ledge, press depression & loading
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum class KoButtonVariant { Primary, Tonal, Subtle, Danger }
@@ -124,10 +267,11 @@ enum class KoButtonSize(
     val horizontalPadding: Dp,
     val restCorner: Dp,
     val iconSize: Dp,
+    val ledgeDepth: Dp,
 ) {
-    Large(height = 54.dp, horizontalPadding = 22.dp, restCorner = 18.dp, iconSize = 18.dp),
-    Medium(height = 48.dp, horizontalPadding = 18.dp, restCorner = 16.dp, iconSize = 17.dp),
-    Small(height = 40.dp, horizontalPadding = 14.dp, restCorner = 14.dp, iconSize = 16.dp),
+    Large(height = 54.dp, horizontalPadding = 22.dp, restCorner = 18.dp, iconSize = 18.dp, ledgeDepth = 4.dp),
+    Medium(height = 48.dp, horizontalPadding = 18.dp, restCorner = 16.dp, iconSize = 17.dp, ledgeDepth = 3.5.dp),
+    Small(height = 40.dp, horizontalPadding = 14.dp, restCorner = 14.dp, iconSize = 16.dp, ledgeDepth = 3.dp),
 }
 
 @Composable
@@ -145,36 +289,54 @@ fun KoButton(
     hapticOnClick: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
+    val bento = MaterialTheme.bento
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val effectiveEnabled = enabled && !loading
-    val scale = if (effectiveEnabled) pressScale(interactionSource, pressedScale = 0.97f) else 1f
+    val scale = if (effectiveEnabled) pressScale(interactionSource, pressedScale = 0.985f) else 1f
 
     val targetCorner = if (pressed && effectiveEnabled) size.height / 2 else size.restCorner
     val cornerRadius by animateDpAsState(
         targetValue = targetCorner,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "koButtonCorner",
     )
+    val pressOffsetY by animateDpAsState(
+        targetValue = if (pressed && effectiveEnabled) size.ledgeDepth * 0.8f else 0.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 620f),
+        label = "koButtonPressY",
+    )
 
-    val (activeBg, activeFg, activeBorder) = when (variant) {
-        KoButtonVariant.Primary -> Triple(colors.primary, colors.onPrimary, null)
-        KoButtonVariant.Tonal -> Triple(
-            colors.primaryContainer,
-            colors.onPrimaryContainer,
-            if (colors.isDarkSurface()) BorderStroke(1.dp, colors.primary.copy(alpha = 0.24f)) else null,
-        )
-        KoButtonVariant.Subtle -> Triple(
-            colors.surfaceContainerHigh,
-            colors.onSurface,
-            BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
-        )
-        KoButtonVariant.Danger -> Triple(
-            colors.errorContainer,
-            colors.onErrorContainer,
-            BorderStroke(1.dp, colors.error.copy(alpha = 0.24f)),
-        )
+    val activeBg: Color
+    val activeFg: Color
+    val activeEdge: Color
+    val activeBorder: BorderStroke?
+    when (variant) {
+        KoButtonVariant.Primary -> {
+            activeBg = colors.primary
+            activeFg = colors.onPrimary
+            activeEdge = bento.primaryEdge
+            activeBorder = BorderStroke(1.2.dp, bento.primaryEdge.copy(alpha = 0.55f))
+        }
+        KoButtonVariant.Tonal -> {
+            activeBg = colors.primaryContainer
+            activeFg = colors.onPrimaryContainer
+            activeEdge = bento.cobaltEdge
+            activeBorder = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.28f))
+        }
+        KoButtonVariant.Subtle -> {
+            activeBg = colors.surfaceContainerLow
+            activeFg = colors.onSurface
+            activeEdge = bento.cardEdge
+            activeBorder = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.75f))
+        }
+        KoButtonVariant.Danger -> {
+            activeBg = colors.errorContainer
+            activeFg = colors.onErrorContainer
+            activeEdge = lerp(colors.errorContainer, colors.error, 0.38f)
+            activeBorder = BorderStroke(1.5.dp, colors.error.copy(alpha = 0.34f))
+        }
     }
 
     val containerColor by animateColorAsState(
@@ -186,6 +348,11 @@ fun KoButton(
         targetValue = if (enabled || loading) activeFg else colors.onSurface.copy(alpha = 0.38f),
         animationSpec = KoMotion.color,
         label = "koButtonFg",
+    )
+    val edgeColor by animateColorAsState(
+        targetValue = if (enabled || loading) activeEdge else colors.onSurface.copy(alpha = 0.08f),
+        animationSpec = KoMotion.color,
+        label = "koButtonEdge",
     )
     val idleAlpha by animateFloatAsState(
         targetValue = if (loading) 0f else 1f,
@@ -203,80 +370,98 @@ fun KoButton(
         KoButtonSize.Medium -> MaterialTheme.typography.labelLarge
         KoButtonSize.Small -> MaterialTheme.typography.labelMedium
     }
+    val shape = RoundedCornerShape(cornerRadius)
 
-    Surface(
-        onClick = {
-            if (hapticOnClick) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-            onClick()
-        },
-        enabled = effectiveEnabled,
-        interactionSource = interactionSource,
+    Box(
         modifier = modifier
-            .defaultMinSize(minHeight = size.height)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-            },
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        contentColor = contentColor,
-        border = if (enabled || loading) activeBorder else null,
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = size.horizontalPadding, vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Width-locked idle content keeps intrinsic width constant while loading
-            Row(
-                modifier = Modifier.graphicsLayer { alpha = idleAlpha },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                if (leadingIcon != null) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(size.iconSize),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = text,
-                    style = textStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (trailingIcon != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = trailingIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(size.iconSize),
-                    )
-                }
             }
-
-            if (loadingAlpha > 0.01f) {
+            .drawBehind {
+                val ledgePx = size.ledgeDepth.toPx()
+                val radiusPx = cornerRadius.toPx().coerceAtMost((this.size.height - ledgePx) / 2f)
+                drawRoundRect(
+                    color = edgeColor,
+                    topLeft = Offset(0f, ledgePx),
+                    size = Size(this.size.width, (this.size.height - ledgePx).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+            }
+            .padding(bottom = size.ledgeDepth),
+        propagateMinConstraints = true,
+    ) {
+        Surface(
+            onClick = {
+                if (hapticOnClick) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onClick()
+            },
+            enabled = effectiveEnabled,
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .offset(y = pressOffsetY)
+                .defaultMinSize(minHeight = size.height - size.ledgeDepth),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = if (enabled || loading) activeBorder else null,
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = size.horizontalPadding, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Width-locked idle content keeps intrinsic width constant while loading
                 Row(
-                    modifier = Modifier.graphicsLayer { alpha = loadingAlpha },
+                    modifier = Modifier.graphicsLayer { alpha = idleAlpha },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(size.iconSize),
-                        strokeWidth = 2.dp,
-                        color = contentColor,
-                    )
-                    if (!loadingText.isNullOrBlank()) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = loadingText,
-                            style = textStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (leadingIcon != null) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(size.iconSize),
                         )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = text,
+                        style = textStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (trailingIcon != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = trailingIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(size.iconSize),
+                        )
+                    }
+                }
+
+                if (loadingAlpha > 0.01f) {
+                    Row(
+                        modifier = Modifier.graphicsLayer { alpha = loadingAlpha },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(size.iconSize),
+                            strokeWidth = 2.dp,
+                            color = contentColor,
+                        )
+                        if (!loadingText.isNullOrBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = loadingText,
+                                style = textStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -711,13 +896,13 @@ fun <T> KoSegmentedTrack(
         modifier = modifier.fillMaxWidth(),
         shape = CircleShape,
         color = colors.surfaceContainerHighest,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.42f)),
+        border = BorderStroke(1.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp)
-                .height(44.dp),
+                .height(46.dp),
         ) {
             val segmentWidth = maxWidth / items.size
             val thumbOffset by animateDpAsState(
@@ -726,15 +911,16 @@ fun <T> KoSegmentedTrack(
                 label = "koSegmentThumbOffset",
             )
 
-            // Sliding tonal indicator thumb
+            // Raised studio thumb popping off the recessed tray
             Surface(
                 modifier = Modifier
                     .offset(x = thumbOffset)
                     .width(segmentWidth)
                     .fillMaxHeight(),
                 shape = CircleShape,
-                color = colors.primaryContainer,
-                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
+                color = colors.primary,
+                border = BorderStroke(1.dp, MaterialTheme.bento.primaryEdge.copy(alpha = 0.5f)),
+                shadowElevation = 2.dp,
             ) {}
 
             // Fixed-centered segment labels (zero horizontal checkmark shift)
@@ -742,7 +928,7 @@ fun <T> KoSegmentedTrack(
                 items.forEach { item ->
                     val isSelected = item == selected
                     val fg by animateColorAsState(
-                        targetValue = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
                         animationSpec = KoMotion.color,
                         label = "koSegmentFg",
                     )

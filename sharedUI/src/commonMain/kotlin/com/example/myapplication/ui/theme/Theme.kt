@@ -9,7 +9,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -70,14 +73,15 @@ private fun seedFor(theme: AppTheme): Seed = when (theme) {
     )
 
     AppTheme.KoAkademy -> Seed(
-        primaryHue = 16f,
-        primarySaturation = 0.70f,
-        secondaryHue = 30f,
-        secondarySaturation = 0.38f,
-        tertiaryHue = 88f,
-        tertiarySaturation = 0.34f,
-        neutralHue = 30f,
-        neutralSaturation = 0.06f,
+        primaryHue = 234f,
+        primarySaturation = 0.78f,
+        secondaryHue = 16f,
+        secondarySaturation = 0.80f,
+        tertiaryHue = 158f,
+        tertiarySaturation = 0.62f,
+        neutralHue = 232f,
+        neutralSaturation = 0.10f,
+        neutralVariantSaturation = 0.16f,
     )
 
     AppTheme.Ocean -> Seed(
@@ -129,46 +133,46 @@ private fun lightScheme(seed: Seed): ColorScheme {
     val neutralVariant = TonalFamily(seed.neutralHue, seed.neutralVariantSaturation)
     val error = TonalFamily(8f, 0.68f)
 
-    val primaryTone = if (seed.primaryHue in 60f..175f) 30 else 38
-    val tertiaryTone = if (seed.tertiaryHue in 40f..175f) 30 else 36
+    val primaryTone = if (seed.primaryHue in 60f..175f) 32 else 46
+    val tertiaryTone = if (seed.tertiaryHue in 40f..175f) 34 else 42
 
     return lightColorScheme(
         primary = primary.at(primaryTone),
         onPrimary = primary.at(100),
-        primaryContainer = primary.at(88),
-        onPrimaryContainer = primary.at(12),
+        primaryContainer = primary.at(91),
+        onPrimaryContainer = primary.at(16),
         inversePrimary = primary.at(80),
-        secondary = secondary.at(38),
+        secondary = secondary.at(48),
         onSecondary = secondary.at(100),
-        secondaryContainer = secondary.at(90),
-        onSecondaryContainer = secondary.at(12),
+        secondaryContainer = secondary.at(91),
+        onSecondaryContainer = secondary.at(16),
         tertiary = tertiary.at(tertiaryTone),
         onTertiary = tertiary.at(100),
-        tertiaryContainer = tertiary.at(88),
-        onTertiaryContainer = tertiary.at(12),
-        background = neutral.at(98),
-        onBackground = neutral.at(10),
-        surface = neutral.at(98),
-        onSurface = neutral.at(10),
-        surfaceVariant = neutralVariant.at(90),
-        onSurfaceVariant = neutralVariant.at(32),
+        tertiaryContainer = tertiary.at(90),
+        onTertiaryContainer = tertiary.at(14),
+        background = neutral.at(97),
+        onBackground = neutral.at(12),
+        surface = neutral.at(97),
+        onSurface = neutral.at(12),
+        surfaceVariant = neutralVariant.at(91),
+        onSurfaceVariant = neutralVariant.at(36),
         surfaceTint = primary.at(primaryTone),
-        inverseSurface = neutral.at(20),
+        inverseSurface = neutral.at(18),
         inverseOnSurface = neutral.at(95),
-        error = error.at(40),
+        error = error.at(44),
         onError = error.at(100),
-        errorContainer = error.at(90),
-        onErrorContainer = error.at(10),
-        outline = neutralVariant.at(52),
-        outlineVariant = neutralVariant.at(82),
+        errorContainer = error.at(92),
+        onErrorContainer = error.at(14),
+        outline = neutralVariant.at(56),
+        outlineVariant = neutralVariant.at(83),
         scrim = Color.Black,
-        surfaceBright = neutral.at(98),
-        surfaceDim = neutral.at(86),
+        surfaceBright = Color.White,
+        surfaceDim = neutral.at(88),
         surfaceContainerLowest = Color.White,
-        surfaceContainerLow = neutral.at(96),
+        surfaceContainerLow = Color.White,
         surfaceContainer = neutral.at(94),
         surfaceContainerHigh = neutral.at(92),
-        surfaceContainerHighest = neutral.at(89),
+        surfaceContainerHighest = neutral.at(88),
     )
 }
 
@@ -235,19 +239,122 @@ private fun dynamicSchoolSeed(brandHex: String?): Seed {
     )
 }
 
+private val LegacyDefaultBrandHexes = setOf("#9C4128", "#3B5BDB")
+
+/**
+ * Multi-color Playful Bento Studio tokens derived harmoniously from the active light/dark mode
+ * and primary seed so every Bento composition has vibrant cobalt, mint, coral, butter, and
+ * lavender surfaces with matching 3D tactile edge colors.
+ */
+@Immutable
+data class BentoStudioPalette(
+    val cobaltSurface: Color,
+    val cobaltContent: Color,
+    val cobaltAccent: Color,
+    val cobaltEdge: Color,
+    val mintSurface: Color,
+    val mintContent: Color,
+    val mintAccent: Color,
+    val mintEdge: Color,
+    val coralSurface: Color,
+    val coralContent: Color,
+    val coralAccent: Color,
+    val coralEdge: Color,
+    val butterSurface: Color,
+    val butterContent: Color,
+    val butterAccent: Color,
+    val butterEdge: Color,
+    val lavenderSurface: Color,
+    val lavenderContent: Color,
+    val lavenderAccent: Color,
+    val lavenderEdge: Color,
+    val cardEdge: Color,
+    val primaryEdge: Color,
+)
+
+private fun bentoPaletteFor(scheme: ColorScheme, dark: Boolean): BentoStudioPalette {
+    val mint = TonalFamily(156f, if (dark) 0.52f else 0.64f)
+    val coral = TonalFamily(14f, if (dark) 0.64f else 0.80f)
+    val butter = TonalFamily(42f, if (dark) 0.66f else 0.86f)
+    val lavender = TonalFamily(266f, if (dark) 0.56f else 0.68f)
+
+    return if (dark) {
+        BentoStudioPalette(
+            cobaltSurface = scheme.primaryContainer,
+            cobaltContent = scheme.onPrimaryContainer,
+            cobaltAccent = scheme.primary,
+            cobaltEdge = Color.Black.copy(alpha = 0.55f),
+            mintSurface = mint.at(20),
+            mintContent = mint.at(90),
+            mintAccent = mint.at(68),
+            mintEdge = mint.at(10),
+            coralSurface = coral.at(22),
+            coralContent = coral.at(92),
+            coralAccent = coral.at(72),
+            coralEdge = coral.at(12),
+            butterSurface = butter.at(22),
+            butterContent = butter.at(92),
+            butterAccent = butter.at(72),
+            butterEdge = butter.at(12),
+            lavenderSurface = lavender.at(22),
+            lavenderContent = lavender.at(92),
+            lavenderAccent = lavender.at(74),
+            lavenderEdge = lavender.at(12),
+            cardEdge = Color.Black.copy(alpha = 0.58f),
+            primaryEdge = Color.Black.copy(alpha = 0.52f),
+        )
+    } else {
+        BentoStudioPalette(
+            cobaltSurface = scheme.primaryContainer,
+            cobaltContent = scheme.onPrimaryContainer,
+            cobaltAccent = scheme.primary,
+            cobaltEdge = androidx.compose.ui.graphics.lerp(scheme.primaryContainer, scheme.primary, 0.34f),
+            mintSurface = mint.at(90),
+            mintContent = mint.at(16),
+            mintAccent = mint.at(38),
+            mintEdge = mint.at(76),
+            coralSurface = coral.at(91),
+            coralContent = coral.at(18),
+            coralAccent = coral.at(50),
+            coralEdge = coral.at(78),
+            butterSurface = butter.at(90),
+            butterContent = butter.at(18),
+            butterAccent = butter.at(44),
+            butterEdge = butter.at(75),
+            lavenderSurface = lavender.at(92),
+            lavenderContent = lavender.at(18),
+            lavenderAccent = lavender.at(48),
+            lavenderEdge = lavender.at(80),
+            cardEdge = scheme.outlineVariant.copy(alpha = 0.85f),
+            primaryEdge = androidx.compose.ui.graphics.lerp(scheme.primary, Color.Black, 0.28f),
+        )
+    }
+}
+
+val LocalBentoPalette = staticCompositionLocalOf {
+    bentoPaletteFor(lightScheme(seedFor(AppTheme.KoAkademy)), dark = false)
+}
+
+/** Convenient accessor for the active Playful Bento Studio multi-color palette. */
+val MaterialTheme.bento: BentoStudioPalette
+    @Composable get() = LocalBentoPalette.current
+
 /** Full colour roles of a theme, for the larger palette cards in appearance settings. */
 fun themePalette(theme: AppTheme, schoolBrandHex: String? = null): List<Color> {
-    val seed = if (theme == AppTheme.KoAkademy && schoolBrandHex != null) {
+    val useCustomSchoolSeed = theme == AppTheme.KoAkademy &&
+        schoolBrandHex != null &&
+        LegacyDefaultBrandHexes.none { it.equals(schoolBrandHex, ignoreCase = true) }
+    val seed = if (useCustomSchoolSeed) {
         dynamicSchoolSeed(schoolBrandHex)
     } else {
         seedFor(theme)
     }
     return listOf(
-        TonalFamily(seed.primaryHue, seed.primarySaturation).at(40),
-        TonalFamily(seed.primaryHue, seed.primarySaturation).at(88),
-        TonalFamily(seed.secondaryHue, seed.secondarySaturation).at(40),
-        TonalFamily(seed.tertiaryHue, seed.tertiarySaturation).at(40),
-        TonalFamily(seed.neutralHue, seed.neutralSaturation).at(12),
+        TonalFamily(seed.primaryHue, seed.primarySaturation).at(46),
+        TonalFamily(seed.secondaryHue, seed.secondarySaturation).at(52),
+        TonalFamily(seed.tertiaryHue, seed.tertiarySaturation).at(42),
+        TonalFamily(42f, 0.84f).at(58),
+        TonalFamily(seed.neutralHue, seed.neutralSaturation).at(14),
     )
 }
 
@@ -344,19 +451,27 @@ fun AppTheme(
         null
     }
     val colorScheme = dynamicScheme ?: remember(theme, darkTheme, schoolBrandHex) {
-        val seed = if (theme == AppTheme.KoAkademy && schoolBrandHex != null) {
+        val useCustomSchoolSeed = theme == AppTheme.KoAkademy &&
+            schoolBrandHex != null &&
+            LegacyDefaultBrandHexes.none { it.equals(schoolBrandHex, ignoreCase = true) }
+        val seed = if (useCustomSchoolSeed) {
             dynamicSchoolSeed(schoolBrandHex)
         } else {
             seedFor(theme)
         }
         if (darkTheme) darkScheme(seed) else lightScheme(seed)
     }
+    val bentoPalette = remember(colorScheme, darkTheme) {
+        bentoPaletteFor(colorScheme, darkTheme)
+    }
     val typography = koakademyTypography()
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = KoShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalBentoPalette provides bentoPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = KoShapes,
+            content = content,
+        )
+    }
 }

@@ -748,7 +748,8 @@ private fun ThemeCard(
     val customBrandActive = theme == AppColorTheme.KoAkademy &&
         !schoolBrandName.isNullOrBlank() &&
         !schoolBrandHex.isNullOrBlank() &&
-        !schoolBrandHex.equals("#9C4128", ignoreCase = true)
+        !schoolBrandHex.equals("#9C4128", ignoreCase = true) &&
+        !schoolBrandHex.equals("#3B5BDB", ignoreCase = true)
     val labelText = if (customBrandActive) schoolBrandName else theme.label
     val descriptionText = if (customBrandActive) "Connected school brand palette" else theme.description
     val shape = MaterialTheme.shapes.large

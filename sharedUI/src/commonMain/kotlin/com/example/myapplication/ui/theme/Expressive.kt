@@ -247,18 +247,18 @@ fun pressScale(interactionSource: InteractionSource, pressedScale: Float = 0.97f
 fun ColorScheme.isDarkSurface(): Boolean = surface.luminance() < 0.5f
 
 /**
- * Adaptive hero wash: saturated primary gradient in light mode, rich tonal container gradient
- * in dark mode so hero cards stay grounded against dark surfaces.
+ * Adaptive hero wash: vibrant Playful Bento Studio cobalt-to-violet gradient in light mode,
+ * rich tonal studio depth in dark mode.
  */
 fun ColorScheme.heroGradient(): Brush = if (isDarkSurface()) {
     Brush.linearGradient(
-        colors = listOf(primaryContainer, lerp(primaryContainer, tertiaryContainer, 0.35f)),
+        colors = listOf(primaryContainer, lerp(primaryContainer, tertiaryContainer, 0.32f)),
         start = Offset.Zero,
         end = Offset.Infinite,
     )
 } else {
     Brush.linearGradient(
-        colors = listOf(primary, lerp(primary, secondary, 0.35f)),
+        colors = listOf(primary, lerp(primary, Color(0xFF6741D9), 0.34f)),
         start = Offset.Zero,
         end = Offset.Infinite,
     )
@@ -302,5 +302,34 @@ fun HeroOrbits(
             center = Offset(size.width * 0.88f, size.height * 0.28f),
             style = Stroke(width = stroke),
         )
+    }
+}
+
+/**
+ * Subtle studio dot-matrix texture drawn behind playful bento illustrations and hero tiles.
+ */
+@Composable
+fun BentoDotBackdrop(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+    spacing: Dp = 18.dp,
+    dotRadius: Dp = 1.6.dp,
+) {
+    Canvas(modifier = modifier) {
+        val step = spacing.toPx().coerceAtLeast(8f)
+        val radius = dotRadius.toPx()
+        var y = step * 0.5f
+        while (y < size.height) {
+            var x = step * 0.5f
+            while (x < size.width) {
+                drawCircle(
+                    color = color,
+                    radius = radius,
+                    center = Offset(x, y),
+                )
+                x += step
+            }
+            y += step
+        }
     }
 }
