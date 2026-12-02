@@ -287,6 +287,12 @@ expect suspend fun publishAdminClassGrades(
     classId: String,
 ): Result<String>
 
+/** Configures client headers (`X-KoAkademy-Client`, version, variant) sent on every API request. */
+expect fun configureKoClientIdentity(appVersion: String, isWhitelabel: Boolean)
+
+/** Lightweight foreground presence heartbeat (`POST /api/v1/auth/heartbeat`). */
+expect suspend fun sendPresenceHeartbeat(serverUrl: String, token: String)
+
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)
 

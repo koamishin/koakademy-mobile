@@ -29,6 +29,9 @@ class AdminPortalParserTest {
                   "online_students": 80,
                   "online_faculty": 11,
                   "online_admins": 4,
+                  "online_web": 40,
+                  "online_mobile": 65,
+                  "online_both": 10,
                   "php_version": "8.4.5",
                   "laravel_version": "12.4",
                   "environment": "production",
@@ -44,6 +47,22 @@ class AdminPortalParserTest {
                   {"label": "Mon", "value": 410},
                   {"label": "Tue", "value": 520}
                 ],
+                "platform_usage": {
+                  "period_days": 7,
+                  "web_users": 120,
+                  "mobile_users": 210,
+                  "both_users": 45,
+                  "total_active_users": 285,
+                  "web_share_percent": 36,
+                  "mobile_share_percent": 64,
+                  "popular_platform": "mobile",
+                  "daily_trend": [
+                    {"date": "2026-12-01", "label": "Dec 1", "web": 40, "mobile": 72}
+                  ],
+                  "app_versions": [
+                    {"version": "0.2.2", "users": 180}
+                  ]
+                },
                 "users": [
                   {
                     "id": "42",
@@ -55,7 +74,9 @@ class AdminPortalParserTest {
                     "is_suspended": false,
                     "email_verified": false,
                     "last_active_at": "Active now",
-                    "active_tokens": 2
+                    "active_tokens": 2,
+                    "last_platform": "mobile_android",
+                    "last_app_version": "0.2.2"
                   }
                 ],
                 "audit_logs": [
@@ -119,6 +140,13 @@ class AdminPortalParserTest {
 
         val parsed = assertNotNull(parseCachedAdminPortal(json))
         assertEquals(95, parsed.serverMetrics.onlineTotal)
+        assertEquals(40, parsed.serverMetrics.onlineWeb)
+        assertEquals(65, parsed.serverMetrics.onlineMobile)
+        assertEquals(10, parsed.serverMetrics.onlineBoth)
+        assertEquals("mobile", parsed.platformUsage7d.popularPlatform)
+        assertEquals(64, parsed.platformUsage7d.mobileSharePercent)
+        assertEquals("0.2.2", parsed.platformUsage7d.appVersions.first().version)
+        assertEquals("mobile_android", parsed.managedUsers.first().lastPlatform)
         assertEquals(80, parsed.serverMetrics.onlineStudents)
         assertEquals(11, parsed.serverMetrics.onlineFaculty)
         assertEquals(4, parsed.serverMetrics.onlineAdmins)

@@ -159,6 +159,9 @@ data class AdminServerMetrics(
     val onlineStudents: Int = 0,
     val onlineFaculty: Int = 0,
     val onlineAdmins: Int = 0,
+    val onlineWeb: Int = 0,
+    val onlineMobile: Int = 0,
+    val onlineBoth: Int = 0,
     val phpVersion: String = "8.4",
     val laravelVersion: String = "12.x",
     val environment: String = "production",
@@ -169,6 +172,33 @@ data class AdminServerMetrics(
     val failedJobs: Int = 0,
     val diskUsedPercent: Int = 42,
     val memoryMb: Int = 64,
+)
+
+/** Daily unique active users comparing Mobile App vs. Web Portal. */
+data class AdminPlatformTrendPoint(
+    val label: String,
+    val web: Int,
+    val mobile: Int,
+)
+
+/** Count of active mobile users on a given app version. */
+data class AdminAppVersionStat(
+    val version: String,
+    val users: Int,
+)
+
+/** Historical platform popularity breakdown (Mobile vs. Web) over [periodDays]. */
+data class AdminPlatformUsage(
+    val periodDays: Int = 7,
+    val webUsers: Int = 0,
+    val mobileUsers: Int = 0,
+    val bothUsers: Int = 0,
+    val totalActiveUsers: Int = 0,
+    val webSharePercent: Int = 0,
+    val mobileSharePercent: Int = 0,
+    val popularPlatform: String = "tie",
+    val dailyTrend: List<AdminPlatformTrendPoint> = emptyList(),
+    val appVersions: List<AdminAppVersionStat> = emptyList(),
 )
 
 /** Single labeled point for native mobile dashboard bar/trend charts. */
@@ -197,6 +227,8 @@ data class AdminManagedUser(
     val twoFactorEnabled: Boolean = false,
     val canEdit: Boolean = true,
     val canDelete: Boolean = true,
+    val lastPlatform: String = "",
+    val lastAppVersion: String = "",
 )
 
 /** Assignable system role option returned for the signed-in administrator's hierarchy level. */
@@ -972,6 +1004,8 @@ data class AdminPortalData(
     val totalUsers: Int = activeStudents + activeFaculty + 24,
     val suspendedUsers: Int = 2,
     val serverMetrics: AdminServerMetrics = AdminServerMetrics(),
+    val platformUsage7d: AdminPlatformUsage = AdminPlatformUsage(),
+    val platformUsage30d: AdminPlatformUsage = AdminPlatformUsage(periodDays = 30),
     val activitySeries: List<AdminChartPoint> = emptyList(),
     val managedUsers: List<AdminManagedUser> = emptyList(),
     val tickets: List<AdminHelpTicket> = emptyList(),

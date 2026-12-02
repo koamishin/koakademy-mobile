@@ -40,6 +40,7 @@ import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
+import com.example.myapplication.ui.configureKoClientIdentity
 import com.example.myapplication.ui.fetchStudentPortalFromServer
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.logoutFromKoAkademy
@@ -48,6 +49,7 @@ import com.example.myapplication.ui.parseCachedAdminPortal
 import com.example.myapplication.ui.parseCachedFacultyPortal
 import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.sendPresenceHeartbeat
 import com.example.myapplication.ui.serializeAccountCache
 import com.example.myapplication.auth.MagicLinkTarget
 import com.example.myapplication.auth.SocialCallbackTarget
@@ -61,6 +63,7 @@ import com.example.myapplication.ui.profile.ProfileScreen
 import com.example.myapplication.ui.profile.ProfileTab
 import com.example.myapplication.ui.theme.AppTheme
 import com.example.myapplication.ui.update.AppUpdateHost
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface Destination {
@@ -191,6 +194,24 @@ fun App(
         ThemePreference.System -> isSystemInDarkTheme()
         ThemePreference.Light -> false
         ThemePreference.Dark -> true
+    }
+
+    LaunchedEffect(brand.appVersionName, brand.isLocked) {
+        configureKoClientIdentity(
+            appVersion = brand.appVersionName,
+            isWhitelabel = brand.isLocked,
+        )
+    }
+
+    LaunchedEffect(institution.serverUrl, institution.isDemo, authToken) {
+        val token = authToken?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (institution.isDemo || institution.serverUrl.isBlank()) return@LaunchedEffect
+        while (true) {
+            if (!preferences.offlineOnlyMode && platformActions.isNetworkAvailable()) {
+                sendPresenceHeartbeat(institution.serverUrl, token)
+            }
+            delay(5 * 60_000L)
+        }
     }
 
     LaunchedEffect(institution) {

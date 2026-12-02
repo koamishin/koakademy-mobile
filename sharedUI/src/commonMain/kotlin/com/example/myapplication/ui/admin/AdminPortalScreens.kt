@@ -474,6 +474,13 @@ fun AdminOverviewScreen(
             )
         }
 
+        // 3. Platform Popularity & Live Presence (Mobile vs. Web)
+        AdminPlatformAdoptionCard(
+            metrics = data.serverMetrics,
+            usage7d = data.platformUsage7d,
+            usage30d = data.platformUsage30d,
+        )
+
         // 4. Cardless Editorial Latest Campus Alert (left accent rule + spring expand)
         allBroadcasts.firstOrNull()?.let { latest ->
             EditorialLatestAlertStrip(

@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.portal.AdminAiReply
+import com.example.myapplication.portal.AdminAppVersionStat
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
@@ -28,6 +29,8 @@ import com.example.myapplication.portal.AdminFinanceSummary
 import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPlatformTrendPoint
+import com.example.myapplication.portal.AdminPlatformUsage
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
@@ -1177,6 +1180,9 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             onlineStudents = metricsObj.int("online_students", 0),
             onlineFaculty = metricsObj.int("online_faculty", 0),
             onlineAdmins = metricsObj.int("online_admins", 0),
+            onlineWeb = metricsObj.int("online_web", 0),
+            onlineMobile = metricsObj.int("online_mobile", 0),
+            onlineBoth = metricsObj.int("online_both", 0),
             phpVersion = metricsObj.str("php_version")?.trim()?.ifEmpty { "8.4" } ?: "8.4",
             laravelVersion = metricsObj.str("laravel_version")?.trim()?.ifEmpty { "12.x" } ?: "12.x",
             environment = metricsObj.str("environment")?.trim()?.ifEmpty { "production" } ?: "production",
@@ -1429,6 +1435,8 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         totalUsers = stats?.int("total_users", activeStudentsCount + activeFacultyCount) ?: (activeStudentsCount + activeFacultyCount),
         suspendedUsers = stats?.int("suspended_users", 0) ?: 0,
         serverMetrics = serverMetrics,
+        platformUsage7d = parsePlatformUsage(data.obj("platform_usage"), defaultDays = 7),
+        platformUsage30d = parsePlatformUsage(data.obj("platform_usage_30d"), defaultDays = 30),
         activitySeries = activitySeries,
         managedUsers = managedUsers,
         tickets = tickets,
@@ -1462,6 +1470,8 @@ private fun parseManagedUserFromObj(u: KoJson.Obj): AdminManagedUser = AdminMana
     twoFactorEnabled = u.bool("two_factor_enabled", false),
     canEdit = u.bool("can_edit", true),
     canDelete = u.bool("can_delete", true),
+    lastPlatform = u.str("last_platform")?.trim().orEmpty(),
+    lastAppVersion = u.str("last_app_version")?.trim().orEmpty(),
 )
 
 actual suspend fun toggleAdminUserSuspension(
@@ -2477,6 +2487,57 @@ internal fun extractApiSuccessMessage(body: String): String? {
     return obj.str("message")?.trim()?.takeIf { it.isNotEmpty() }
 }
 
+@Volatile
+private var koClientAppVersion: String = CURRENT_MOBILE_VERSION
+
+@Volatile
+private var koClientAppVariant: String = "official"
+
+actual fun configureKoClientIdentity(appVersion: String, isWhitelabel: Boolean) {
+    koClientAppVersion = appVersion.trim().ifEmpty { CURRENT_MOBILE_VERSION }
+    koClientAppVariant = if (isWhitelabel) "whitelabel" else "official"
+}
+
+actual suspend fun sendPresenceHeartbeat(serverUrl: String, token: String) {
+    withContext(Dispatchers.IO) {
+        val cleanBase = serverUrl.trim().trimEnd('/')
+        if (cleanBase.isEmpty() || token.isBlank()) return@withContext
+        executeApiRequest(
+            endpoint = "$cleanBase/api/v1/auth/heartbeat",
+            method = "POST",
+            bearerToken = token,
+            jsonBody = "{}",
+        )
+    }
+}
+
+private fun parsePlatformUsage(obj: KoJson.Obj?, defaultDays: Int): AdminPlatformUsage {
+    if (obj == null) return AdminPlatformUsage(periodDays = defaultDays)
+    val trend = obj.arr("daily_trend").filterIsInstance<KoJson.Obj>().map { pt ->
+        AdminPlatformTrendPoint(
+            label = pt.str("label")?.trim().orEmpty(),
+            web = pt.int("web", 0),
+            mobile = pt.int("mobile", 0),
+        )
+    }
+    val versions = obj.arr("app_versions").filterIsInstance<KoJson.Obj>().mapNotNull { v ->
+        val ver = v.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminAppVersionStat(version = ver, users = v.int("users", 0))
+    }
+    return AdminPlatformUsage(
+        periodDays = obj.int("period_days", defaultDays),
+        webUsers = obj.int("web_users", 0),
+        mobileUsers = obj.int("mobile_users", 0),
+        bothUsers = obj.int("both_users", 0),
+        totalActiveUsers = obj.int("total_active_users", 0),
+        webSharePercent = obj.int("web_share_percent", 0),
+        mobileSharePercent = obj.int("mobile_share_percent", 0),
+        popularPlatform = obj.str("popular_platform")?.trim()?.lowercase()?.ifEmpty { "tie" } ?: "tie",
+        dailyTrend = trend,
+        appVersions = versions,
+    )
+}
+
 internal fun executeApiRequest(
     endpoint: String,
     method: String,
@@ -2502,7 +2563,10 @@ internal fun executeApiRequest(
                 readTimeout = readTimeoutMs
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+                setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
+            setRequestProperty("X-KoAkademy-Client", "android")
+            setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
+            setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
                 if (attempt > 1) {
                     setRequestProperty("Connection", "close")
                 }
@@ -2667,7 +2731,10 @@ internal fun executeMultiFileMultipartApiRequest(
             readTimeout = readTimeoutMs
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
+            setRequestProperty("X-KoAkademy-Client", "android")
+            setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
+            setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
             setRequestProperty("Authorization", "Bearer $bearerToken")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
 
@@ -2768,7 +2835,10 @@ internal fun executeBinaryGetRequest(
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             setRequestProperty("Accept", "*/*")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
+            setRequestProperty("X-KoAkademy-Client", "android")
+            setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
+            setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
             setRequestProperty("Authorization", "Bearer $bearerToken")
         }
         val code = conn.responseCode
