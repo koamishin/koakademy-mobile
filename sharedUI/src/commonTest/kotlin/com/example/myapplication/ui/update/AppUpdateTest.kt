@@ -124,5 +124,39 @@ class AppUpdateTest {
         val fallback = embeddedReleaseChangelogFor("0.4.0", "koamishin/koakademy-mobile")
         assertTrue(fallback.fromFallback)
         assertTrue(parseReleaseNotesMarkdown(fallback.notes).sections.isNotEmpty())
+
+        val fallback052 = embeddedReleaseChangelogFor("0.5.2", "koamishin/koakademy-mobile")
+        assertTrue(fallback052.notes.contains("Student Information & Direct Editor"))
+        assertTrue(fallback052.notes.contains("Visual Room Timetable Planner"))
+    }
+
+    @Test
+    fun parsesCategorizedChangelogNotesStripsRulesLinksAndTrailingShas() {
+        val raw = """
+            ## What's New
+            - **Visual Room Timetable**: Added weekly grid & list views (`b781cf7`)
+            - Synced with [KoAkademy Mobile v0.5.2](https://github.com/koamishin/koakademy-mobile/releases/tag/v0.5.2)
+
+            ---
+
+            ## Bug Fixes
+            - fix(auth): normalize trailing slashes on deep links
+
+            **Full Changelog**: https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2
+        """.trimIndent()
+
+        val parsed = parseReleaseNotesMarkdown(raw)
+        assertEquals(2, parsed.sections.size)
+        assertEquals("What's New", parsed.sections[0].heading)
+        assertEquals(2, parsed.sections[0].items.size)
+        assertEquals("Visual Room Timetable: Added weekly grid & list views", parsed.sections[0].items[0].text)
+        assertEquals("Synced with KoAkademy Mobile v0.5.2", parsed.sections[0].items[1].text)
+        assertEquals("Bug Fixes", parsed.sections[1].heading)
+        assertEquals("Normalize trailing slashes on deep links", parsed.sections[1].items[0].text)
+        assertEquals("Fix", parsed.sections[1].items[0].badge)
+        assertEquals(
+            "https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2",
+            parsed.fullChangelogUrl,
+        )
     }
 }

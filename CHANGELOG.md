@@ -1,0 +1,168 @@
+# Changelog
+
+All notable changes to **KoAkademy Mobile** are documented in this file.
+
+This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+Release notes on GitHub Releases are automatically generated from the matching section in this file (or directly from Conventional Commits since the previous tag when no manual entry is present).
+
+## [Unreleased]
+
+## [v0.5.2] - 2026-12-02
+
+### What's New
+- **Student Information & Direct Editor**: Redesigned Admin Student Records (detail sheet, record cards, and Quick Directory) to showcase full academic, personal, family/emergency, education, enrolled classes, and document records with a 4-section direct editor instead of tuition balances.
+- **Full Admin User Management**: Added complete user lifecycle controls — create accounts, inspect details and active device tokens, edit profile/role/department/password/email verification/2FA, suspend or reactivate, revoke all sessions, send password resets, archive/restore accounts, and jump directly to linked student records.
+- **Native Social Login**: Added Android Credential Manager Google Sign-In and themed Chrome Custom Tab OAuth flows for all school-configured Socialite providers (Google, GitHub, Facebook, LinkedIn, X/Twitter) with single-use deep-link code exchange and automatic multi-institution fallback.
+- **Visual Room Timetable Planner**: Added a dedicated Admin Timetable tab with weekly visual grid and compact list views (**By Room** and **By Subject**), plus creating, editing, status-toggling (`Active`, `Rescheduled`, `Cancelled`), and removing schedule slots with live physical room and instructor conflict detection.
+
+### Improvements
+- Wired direct schedule editing onto schedule cards inside **Admin Records -> Schedules**.
+- Added `sharedLogic` unit tests for social auth deep-link parsing/provider deduplication and room/faculty schedule conflict logic.
+
+## [v0.5.1] - 2026-12-02
+
+### What's New
+- **Admin Pulse Analytics**: Redesigned Admin Pulse with Material 3 Expressive telemetry charts, room utilization, payment health, enrollment funnel, and live operational cards.
+- **Admin Records Hub**: Added a unified searchable Records hub with dedicated drill-down sheets for Students, Classes, Schedules, Faculty, Departments, Courses, Enrollments, Documents, Holds, and Payments.
+
+## [v0.5.0] - 2026-12-02
+
+### What's New
+- **Google Play Distribution Readiness**: Switched default Android application ID to `com.koamishin.koakademy` and split distribution into `direct` (GitHub self-updating APK) and `play` (Google Play AAB without `REQUEST_INSTALL_PACKAGES`) product flavors.
+
+### Build & CI
+- Added automated Play release manifest compliance checks and dual APK + AAB artifact publishing in the GitHub release workflow.
+
+## [v0.4.4] - 2026-12-02
+
+### What's New
+- **Redesigned Student Finance & Tuition Deduction Workflow**: Streamlined Student Finance layout and added a receipt-based tuition update/deduction workflow synced between student submissions and admin approval queues.
+
+## [v0.4.3] - 2026-12-02
+
+### What's New
+- **Upgraded About Screen**: Added live app version telemetry, connected campus server version & API probing, 1-tap version diagnostics copy, and release changelog viewer.
+
+## [v0.4.2] - 2026-12-02
+
+### What's New
+- **Native Camera QR & Barcode Scanner**: Added an in-app camera QR/barcode scanner across Admin Gate Verify, Student Lookup, Quick Cashier, and Campus Connect workflows.
+
+## [v0.4.1] - 2026-12-02
+
+### What's New
+- **M3 Expressive Student Finance & A4 SOA PDF**: Revamped Student Finance with past billing history, breakdown cards, and a native A4 Statement of Account PDF preview & export flow.
+
+## [v0.4.0] - 2026-12-02
+
+### What's New
+- **Profile Photo Studio**: Added Material 3 Expressive avatar capture/upload with live preview synced across headers, profile cards, and the Digital Campus ID.
+- **Student Document Vault**: Added camera/file upload for required student documents (PSA, Form 138, IDs) with live registrar verification status tracking.
+
+## [v0.3.5] - 2026-12-02
+
+### What's New
+- **Compact Curriculum Checklist Ledger**: Redesigned the student curriculum checklist into a compact Material 3 Expressive ledger layout for faster scanning across semesters.
+
+## [v0.3.4] - 2026-12-02
+
+### What's New
+- **Student Curriculum Checklist**: Added full curriculum tracking showing subject grades, completion status, units, and retake history.
+
+## [v0.3.3] - 2026-12-02
+
+### Bug Fixes
+- Ignored boolean `error` flags when parsing KoAkademy API error payloads so human-readable server messages display reliably.
+
+### Build & CI
+- Added Google Maven Central mirror and automatic retry handling for transient Gradle network errors in CI.
+
+## [v0.3.2] - 2026-12-02
+
+### What's New
+- **Structured API Diagnostics**: Added categorized API error banners, detailed diagnostic inspector sheets, and a session error log for rapid campus troubleshooting.
+
+## [v0.3.1] - 2026-12-01
+
+### What's New
+- **Universal Profile & Account Editing**: Built a Material 3 Expressive universal Profile screen backed by live KoAkademy APIs with full account and personal information editing.
+
+## [v0.3.0] - 2026-12-01
+
+### What's New
+- **Full Admin Command Center**: Added Material 3 Expressive role desk, finance pulse, term switcher, rooms/events sheets, student dossiers, hold placement, class capacity lookup, persisted incident reports, Campus AI Assistant, and Grade Release Publishing.
+- **Auto-Dispatched MFA Feedback**: Improved 2FA email OTP delivery feedback during mobile sign-in.
+
+## [v0.2.3] - 2026-12-01
+
+### What's New
+- **Live Mobile Admin Wiring**: Wired live admin approvals, campus broadcasts, user search and account actions, gate ID verification, audit logs, and Glance home-screen widget.
+
+### Bug Fixes
+- Added fallback to existing KoAkademy student API endpoints when `/api/v1/student/portal` returns `404`.
+- Replaced standard modal sheets with `KoBottomSheet` and resolved merge conflict markers.
+
+## [v0.2.2] - 2026-12-01
+
+### What's New
+- **M3 Expressive In-App Updater**: Upgraded app updates with `ContainedLoadingIndicator`, `WavyProgressIndicator`, APK signature checks, releases list fallback, and manual update checks.
+
+### Build & CI
+- Stripped UTF-8 BOM and CRLF from keystore password/alias secrets during CI signing.
+
+## [v0.2.1] - 2026-12-01
+
+### What's New
+- **Material 3 Expressive Design System**: Rolled out `KoDesignSystem` primitives, Living Campus Pass 3-beat onboarding with QR Campus Link, Matriculation Pass login (`KoOtpField`, `KoModalSheet`), offline-first ETag caching, and pull-to-refresh sync across Student, Faculty, and Admin portals.
+
+## [v0.2.0] - 2026-12-01
+
+### What's New
+- **Admin Portal**: Introduced the 3-tab Material 3 Expressive Admin portal (Pulse, Unified Inbox, and Tools).
+
+## [v0.1.4] - 2026-12-01
+
+### Build & CI
+- Hardened persistent release signing keystore decoding, logged SHA-256 certificate fingerprints, and added keystore bootstrap tooling for seamless in-place updates across white-label repos.
+
+## [v0.1.3] - 2026-12-01
+
+### What's New
+- **Native Authentication Suite**: Added Material 3 Expressive 2FA verification, passkey management, forgot/change password, magic link, email OTP, and Google sign-in support.
+
+## [v0.1.2] - 2026-11-30
+
+### What's New
+- **In-App Auto-Update**: Added self-update check, APK download, and install flow sourced directly from the app's configured GitHub Releases repository.
+
+### Build & CI
+- Added reusable white-label sync/release workflows, dynamic server-logo launcher icon generation, and automated APK/AAB signing.
+
+## [v0.1] - 2026-11-30
+
+### What's New
+- Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
+
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...HEAD
+[v0.5.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2
+[v0.5.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.0...v0.5.1
+[v0.5.0]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.4...v0.5.0
+[v0.4.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.3...v0.4.4
+[v0.4.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.2...v0.4.3
+[v0.4.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.1...v0.4.2
+[v0.4.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.0...v0.4.1
+[v0.4.0]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.5...v0.4.0
+[v0.3.5]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.4...v0.3.5
+[v0.3.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.3...v0.3.4
+[v0.3.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.2...v0.3.3
+[v0.3.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.1...v0.3.2
+[v0.3.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.3.0...v0.3.1
+[v0.3.0]: https://github.com/koamishin/koakademy-mobile/compare/v0.2.3...v0.3.0
+[v0.2.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.2.2...v0.2.3
+[v0.2.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.2.1...v0.2.2
+[v0.2.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.2.0...v0.2.1
+[v0.2.0]: https://github.com/koamishin/koakademy-mobile/compare/v0.1.4...v0.2.0
+[v0.1.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.1.3...v0.1.4
+[v0.1.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.1.2...v0.1.3
+[v0.1.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.1...v0.1.2
+[v0.1]: https://github.com/koamishin/koakademy-mobile/releases/tag/v0.1

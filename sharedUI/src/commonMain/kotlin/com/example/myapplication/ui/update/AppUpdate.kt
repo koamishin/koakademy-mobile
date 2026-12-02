@@ -290,10 +290,18 @@ suspend fun fetchCurrentReleaseChangelog(
                 ?.let { parseReleaseChangelog(it, cleanVersion, slug) }
 
         if (resolved != null) {
-            val effectiveNotes = resolved.notes.ifBlank {
-                embeddedReleaseNotesFor(resolved.versionName)
+            val parsed = parseReleaseNotesMarkdown(resolved.notes)
+            val effectiveNotes = if (parsed.sections.isEmpty()) {
+                val fallback = embeddedReleaseNotesFor(resolved.versionName)
+                val compareFooter = parsed.fullChangelogUrl?.let { "\n\n**Full Changelog**: $it" }.orEmpty()
+                fallback + compareFooter
+            } else {
+                resolved.notes
             }
-            return resolved.copy(notes = effectiveNotes)
+            return resolved.copy(
+                notes = effectiveNotes,
+                fromFallback = parsed.sections.isEmpty(),
+            )
         }
     }
 
@@ -326,12 +334,32 @@ internal fun embeddedReleaseChangelogFor(
 private fun embeddedReleaseNotesFor(versionName: String): String {
     val clean = versionName.trim().trimStart('v', 'V')
     return when {
+        clean.startsWith("0.5.2") || compareVersions(clean, "0.5.2") >= 0 -> """
+            ## What's New
+            - Student Information & Direct Editor — view full academic, personal, family/emergency, education, classes, and document records with 4-section direct editing
+            - Full Admin User Management — create users, inspect device tokens, edit roles/departments/2FA, suspend, archive/restore, and jump to linked student records
+            - Native Social Login — Android Credential Manager Google Sign-In and themed Custom Tab OAuth for campus-enabled Socialite providers
+            - Visual Room Timetable Planner — weekly visual grid & list views (By Room / By Subject) with slot create, edit, status, remove, and room/instructor conflict checks
+        """.trimIndent()
+
+        clean.startsWith("0.5.1") -> """
+            ## What's New
+            - Redesigned Admin Pulse with Material 3 Expressive analytics, room utilization, payment health, and enrollment funnel telemetry
+            - Added unified searchable Admin Records hub with drill-down detail sheets for Students, Classes, Schedules, Faculty, Departments, Documents, Holds, and Payments
+        """.trimIndent()
+
+        clean.startsWith("0.5.0") -> """
+            ## What's New
+            - Configured official Android package `com.koamishin.koakademy` with `direct` (GitHub self-updating APK) and `play` (Google Play AAB) distribution flavors
+            - Added automated Play manifest compliance checks and dual APK + AAB release artifacts
+        """.trimIndent()
+
         clean.startsWith("0.4") -> """
             ## What's New
             - Profile Photo Studio — upload or capture a profile portrait with live Material 3 Expressive preview across your header, profile, and Digital Campus ID
             - Student Record Document Vault — scan or upload ID photos, PSA birth certificates, Form 138, and track registrar review status right from your phone
-            - Improved About screen — view live app version, connected campus server version, and release changelogs
-            - Full profile editing support synced directly with KoAkademy Server
+            - Upgraded Student Finance with A4 SOA PDF preview and receipt-based tuition deduction workflow
+            - Native camera QR & barcode scanner across admin workflows and upgraded About screen with live server version & release changelogs
         """.trimIndent()
 
         else -> """
@@ -346,6 +374,9 @@ private fun embeddedReleaseNotesFor(versionName: String): String {
 private val fullChangelogRegex = Regex(
     """(?i)(?:\*\*)?full\s+changelog(?:\*\*)?\s*:\s*(https?://\S+)""",
 )
+private val horizontalRuleRegex = Regex("""^([-*_])\1{2,}$""")
+private val markdownLinkRegex = Regex("""\[([^\]]+)]\((https?://[^)]+)\)""")
+private val trailingCommitShaRegex = Regex("""\s+\(`?[0-9a-f]{7,10}`?\)\s*$""", RegexOption.IGNORE_CASE)
 private val prLinkSuffixRegex = Regex(
     """\s+(?:by\s+@[\w-]+\s+)?in\s+https?://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)\s*$""",
     RegexOption.IGNORE_CASE,
@@ -360,8 +391,8 @@ private val conventionalPrefixRegex = Regex(
 )
 
 /**
- * Parses GitHub release notes Markdown (including `--generate-notes`) into structured sections,
- * human-readable bullet lines, optional PR/category badges, and an extracted compare URL.
+ * Parses GitHub release notes Markdown (including `--generate-notes` and CHANGELOG.md sections)
+ * into structured sections, human-readable bullet lines, optional PR/category badges, and an extracted compare URL.
  */
 fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
     if (raw.isBlank()) return ParsedReleaseNotes(emptyList(), null)
@@ -382,6 +413,7 @@ fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
         val line = rawLine.trim()
         if (line.isEmpty()) continue
         if (line.startsWith("<!--") && line.endsWith("-->")) continue
+        if (horizontalRuleRegex.matches(line)) continue
 
         val changelogMatch = fullChangelogRegex.find(line)
         if (changelogMatch != null) {
@@ -418,6 +450,8 @@ fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
             cleaned = commitLinkSuffixRegex.replace(cleaned, "").trim()
         }
 
+        cleaned = trailingCommitShaRegex.replace(cleaned, "").trim()
+
         val convMatch = conventionalPrefixRegex.find(cleaned)
         if (convMatch != null) {
             val type = convMatch.groupValues[1].lowercase()
@@ -434,7 +468,7 @@ fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
             cleaned = cleaned.removeRange(convMatch.range).trim()
         }
 
-        cleaned = cleaned
+        cleaned = markdownLinkRegex.replace(cleaned, "$1")
             .replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1")
             .replace(Regex("`([^`]+)`"), "$1")
             .trim()

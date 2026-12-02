@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -115,6 +117,17 @@ jobs:
           name: koakademy-mobile-android
           path: dist/*
 
+      - name: Generate release notes from CHANGELOG.md or git commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/generate_release_notes.py \
+            --tag "${RELEASE_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --output dist/release-notes.md
+          echo "=== Generated Release Notes (${RELEASE_TAG}) ==="
+          cat dist/release-notes.md
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,11 +140,15 @@ jobs:
           fi
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" "${FILES[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "KoAkademy Mobile ${RELEASE_TAG}" \
+              --notes-file dist/release-notes.md
           else
             gh release create "${RELEASE_TAG}" "${FILES[@]}" \
               --repo "${GITHUB_REPOSITORY}" \
               --title "KoAkademy Mobile ${RELEASE_TAG}" \
-              --generate-notes
+              --notes-file dist/release-notes.md
           fi
 
   notify-whitelabel-subscribers:
