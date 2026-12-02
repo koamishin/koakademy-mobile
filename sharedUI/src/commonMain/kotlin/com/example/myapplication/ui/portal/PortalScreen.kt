@@ -27,17 +27,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import com.example.myapplication.ui.components.KoPortalHeader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,12 +81,24 @@ import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
+import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.KoNotificationItem
+import com.example.myapplication.ui.KoPusherRealtimeConfig
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.PusherConnectionState
 import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
+import com.example.myapplication.ui.deleteNotificationItem
+import com.example.myapplication.ui.fetchNotificationInbox
 import com.example.myapplication.ui.hasSyncFailure
+import com.example.myapplication.ui.markAllNotificationsRead
+import com.example.myapplication.ui.markNotificationRead
+import com.example.myapplication.ui.notifications.NotificationCenterSheet
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.runPusherNotificationStream
+import com.example.myapplication.ui.sampleNotifications
+import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
@@ -353,8 +369,77 @@ fun PortalScreen(
         selectedTab == PortalTab.FacultyGrading ||
         selectedTab == PortalTab.AdminApprovals
     var showCampusId by rememberSaveable { mutableStateOf(false) }
+    var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
+
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val isLiveNotifications = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank() && !offlineOnlyMode
+    var notificationItems by remember(isLiveNotifications) {
+        mutableStateOf(if (isLiveNotifications) emptyList() else sampleNotifications().items)
+    }
+    var unreadNotificationCount by remember(isLiveNotifications) {
+        mutableIntStateOf(if (isLiveNotifications) 0 else sampleNotifications().unreadCount)
+    }
+    var notificationsLoading by remember { mutableStateOf(false) }
+    var notificationsError by remember { mutableStateOf<String?>(null) }
+    var notifRefreshNonce by remember { mutableIntStateOf(0) }
+    var pusherConfig by remember { mutableStateOf(KoPusherRealtimeConfig()) }
+    var pusherState by remember { mutableStateOf(PusherConnectionState.Disabled) }
+
+    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifRefreshNonce) {
+        if (!isLiveNotifications || authToken.isNullOrBlank()) return@LaunchedEffect
+        notificationsLoading = true
+        notificationsError = null
+        when (val res = fetchNotificationInbox(institution.serverUrl, authToken)) {
+            is KoApiResult.Success -> {
+                notificationItems = res.value.items
+                unreadNotificationCount = res.value.unreadCount
+                if (res.value.realtime.isUsable) {
+                    pusherConfig = res.value.realtime
+                }
+            }
+
+            is KoApiResult.Failure -> {
+                if (!res.unsupported) {
+                    notificationsError = res.message
+                }
+            }
+        }
+        notificationsLoading = false
+    }
+
+    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, pusherConfig) {
+        if (!isLiveNotifications || authToken.isNullOrBlank() || !pusherConfig.isUsable) {
+            pusherState = PusherConnectionState.Disabled
+            return@LaunchedEffect
+        }
+        runPusherNotificationStream(
+            serverUrl = institution.serverUrl,
+            bearerToken = authToken,
+            config = pusherConfig,
+            onStateChange = { state -> pusherState = state },
+            onNotificationEvent = { incoming ->
+                if (incoming != null) {
+                    notificationItems = listOf(incoming) + notificationItems.filterNot { it.id == incoming.id }
+                    unreadNotificationCount += 1
+                    if (!showNotificationsSheet) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = if (incoming.message.isNotBlank()) {
+                                    "${incoming.title} · ${incoming.message}"
+                                } else {
+                                    incoming.title
+                                },
+                            )
+                        }
+                    }
+                }
+                notifRefreshNonce++
+            },
+        )
+    }
 
     DisposableEffect(platformActions, biometricLockEnabled, isSensitiveTab) {
         val secure = biometricLockEnabled && isSensitiveTab
@@ -401,6 +486,7 @@ fun PortalScreen(
 
     Scaffold(
         containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             val subtitle = when {
                 !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
@@ -439,6 +525,11 @@ fun PortalScreen(
                 onToggleOfflineMode = onToggleOfflineMode,
                 onRetrySync = onRetrySync,
                 onOpenCampusId = { showCampusId = true },
+                unreadNotificationCount = unreadNotificationCount,
+                onOpenNotifications = {
+                    showNotificationsSheet = true
+                    if (isLiveNotifications) notifRefreshNonce++
+                },
             )
         },
         bottomBar = {
@@ -533,6 +624,59 @@ fun PortalScreen(
                 }
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        NotificationCenterSheet(
+            items = notificationItems,
+            unreadCount = unreadNotificationCount,
+            loading = notificationsLoading,
+            errorMessage = notificationsError,
+            isLive = isLiveNotifications,
+            pusherState = pusherState,
+            onRefresh = { notifRefreshNonce++ },
+            onMarkRead = { item ->
+                notificationItems = notificationItems.map {
+                    if (it.id == item.id) it.copy(readAt = "Just now") else it
+                }
+                unreadNotificationCount = (unreadNotificationCount - 1).coerceAtLeast(0)
+                if (isLiveNotifications && !authToken.isNullOrBlank()) {
+                    scope.launch {
+                        when (val res = markNotificationRead(institution.serverUrl, authToken, item.id)) {
+                            is KoApiResult.Success -> unreadNotificationCount = res.value
+                            is KoApiResult.Failure -> notificationsError = res.message
+                        }
+                    }
+                }
+            },
+            onMarkAllRead = {
+                notificationItems = notificationItems.map { it.copy(readAt = it.readAt ?: "Just now") }
+                unreadNotificationCount = 0
+                if (isLiveNotifications && !authToken.isNullOrBlank()) {
+                    scope.launch {
+                        when (val res = markAllNotificationsRead(institution.serverUrl, authToken)) {
+                            is KoApiResult.Success -> unreadNotificationCount = res.value
+                            is KoApiResult.Failure -> notificationsError = res.message
+                        }
+                    }
+                }
+            },
+            onDelete = { item ->
+                notificationItems = notificationItems.filterNot { it.id == item.id }
+                if (item.isUnread) {
+                    unreadNotificationCount = (unreadNotificationCount - 1).coerceAtLeast(0)
+                }
+                if (isLiveNotifications && !authToken.isNullOrBlank()) {
+                    scope.launch {
+                        when (val res = deleteNotificationItem(institution.serverUrl, authToken, item.id)) {
+                            is KoApiResult.Success -> unreadNotificationCount = res.value
+                            is KoApiResult.Failure -> notificationsError = res.message
+                        }
+                    }
+                }
+            },
+            onDismiss = { showNotificationsSheet = false },
+        )
     }
 
     if (showCampusId) {

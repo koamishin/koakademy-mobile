@@ -1,0 +1,431 @@
+package com.example.myapplication.ui
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.SecureRandom
+import java.util.Base64
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+
+private fun notifBaseUrl(serverUrl: String): String = serverUrl.trim().trimEnd('/')
+
+private fun notifFailureFrom(res: ApiHttpResponse, fallback: String): KoApiResult.Failure {
+    val unsupported = res.code == 404 || res.code == 405 || res.code == 501
+    val err = res.toKoApiError(actionLabel = fallback, record = !unsupported)
+    val msg = if (res.code == 401 || res.code == 422 || res.code == 403) {
+        err.detail
+    } else {
+        err.compactBannerMessage
+    }
+    return KoApiResult.Failure(message = msg, unsupported = unsupported, error = err)
+}
+
+actual suspend fun fetchNotificationInbox(
+    serverUrl: String,
+    bearerToken: String,
+    status: String,
+    perPage: Int,
+): KoApiResult<KoNotificationFeed> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val safeStatus = when (status.lowercase()) {
+        "unread", "read" -> status.lowercase()
+        else -> "all"
+    }
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications?status=$safeStatus&per_page=$perPage",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext notifFailureFrom(res, "Could not load notifications.")
+    }
+    KoApiResult.Success(parseNotificationFeed(res.body))
+}
+
+actual suspend fun markNotificationRead(
+    serverUrl: String,
+    bearerToken: String,
+    notificationId: String,
+): KoApiResult<Int> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/${notificationId.trim()}/read",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not mark notification as read.")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    KoApiResult.Success(root?.int("unread_count") ?: 0)
+}
+
+actual suspend fun markAllNotificationsRead(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<Int> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/read-all",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not mark all notifications as read.")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    KoApiResult.Success(root?.int("unread_count") ?: 0)
+}
+
+actual suspend fun deleteNotificationItem(
+    serverUrl: String,
+    bearerToken: String,
+    notificationId: String,
+): KoApiResult<Int> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/${notificationId.trim()}",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not remove notification.")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    KoApiResult.Success(root?.int("unread_count") ?: 0)
+}
+
+actual suspend fun runPusherNotificationStream(
+    serverUrl: String,
+    bearerToken: String,
+    config: KoPusherRealtimeConfig,
+    onStateChange: (PusherConnectionState) -> Unit,
+    onNotificationEvent: (KoNotificationItem?) -> Unit,
+) = withContext(Dispatchers.IO) {
+    if (!config.isUsable) {
+        onStateChange(PusherConnectionState.Disabled)
+        return@withContext
+    }
+
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) {
+        onStateChange(PusherConnectionState.Disabled)
+        return@withContext
+    }
+
+    var attempt = 0
+    while (currentCoroutineContext().isActive) {
+        onStateChange(
+            if (attempt == 0) PusherConnectionState.Connecting else PusherConnectionState.Reconnecting,
+        )
+        var socket: Socket? = null
+        try {
+            socket = openPusherSocket(config)
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            val writeLock = Any()
+
+            performWebSocketHandshake(
+                host = config.wsHost,
+                port = config.wsPort,
+                useTls = config.useTls,
+                path = "/app/${config.key}?protocol=7&client=koakademy-android&version=1.0&flash=false",
+                input = input,
+                output = output,
+            )
+
+            val pingJob = launch {
+                while (isActive) {
+                    delay(30_000L)
+                    synchronized(writeLock) {
+                        writeWsFrame(
+                            output = output,
+                            opcode = 0x1,
+                            payload = """{"event":"pusher:ping","data":{}}""".toByteArray(Charsets.UTF_8),
+                        )
+                    }
+                }
+            }
+
+            try {
+                while (currentCoroutineContext().isActive) {
+                    val frame = readWsFrame(input) ?: break
+                    when (frame.opcode) {
+                        0x8 -> break // Close
+                        0x9 -> synchronized(writeLock) {
+                            writeWsFrame(output, opcode = 0xA, payload = frame.payload)
+                        }
+
+                        0x1 -> {
+                            val text = frame.payload.toString(Charsets.UTF_8)
+                            val msg = parseKoJson(text) as? KoJson.Obj ?: continue
+                            val eventName = msg.str("event").orEmpty()
+                            val dataRaw = msg.str("data")
+                                ?: msg.obj("data")?.toJsonText()
+                                ?: ""
+
+                            when (eventName) {
+                                "pusher:connection_established" -> {
+                                    val established = parseKoJson(dataRaw) as? KoJson.Obj
+                                    val socketId = established?.str("socket_id")?.trim().orEmpty()
+                                    if (socketId.isNotEmpty()) {
+                                        val authToken = authorizePusherChannel(
+                                            baseUrl = base,
+                                            bearerToken = bearerToken,
+                                            authEndpoint = config.authEndpoint,
+                                            socketId = socketId,
+                                            channelName = config.channel,
+                                        )
+                                        if (authToken != null) {
+                                            val subscribeJson = KoJson.Obj(
+                                                mapOf(
+                                                    "event" to KoJson.Str("pusher:subscribe"),
+                                                    "data" to KoJson.Obj(
+                                                        mapOf(
+                                                            "auth" to KoJson.Str(authToken),
+                                                            "channel" to KoJson.Str(config.channel),
+                                                        ),
+                                                    ),
+                                                ),
+                                            ).toJsonText()
+                                            synchronized(writeLock) {
+                                                writeWsFrame(output, opcode = 0x1, payload = subscribeJson.toByteArray(Charsets.UTF_8))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                "pusher_internal:subscription_succeeded" -> {
+                                    attempt = 0
+                                    onStateChange(PusherConnectionState.Connected)
+                                }
+
+                                "pusher:pong", "pusher:error" -> Unit
+
+                                else -> {
+                                    if (!eventName.startsWith("pusher:") && !eventName.startsWith("pusher_internal:")) {
+                                        val parsed = parseRealtimeBroadcastNotification(dataRaw)
+                                        onNotificationEvent(parsed)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                pingJob.cancel()
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Reconnect cleanly with exponential backoff below.
+        } finally {
+            runCatching { socket?.close() }
+        }
+
+        if (!currentCoroutineContext().isActive) break
+        attempt++
+        val backoffMs = when (attempt) {
+            1 -> 3_000L
+            2 -> 6_000L
+            3 -> 12_000L
+            else -> 25_000L
+        }
+        onStateChange(PusherConnectionState.Reconnecting)
+        delay(backoffMs)
+    }
+}
+
+private fun authorizePusherChannel(
+    baseUrl: String,
+    bearerToken: String,
+    authEndpoint: String,
+    socketId: String,
+    channelName: String,
+): String? {
+    val endpoint = if (authEndpoint.startsWith("http://") || authEndpoint.startsWith("https://")) {
+        authEndpoint
+    } else {
+        "$baseUrl/${authEndpoint.trimStart('/')}"
+    }
+    val payload = KoJson.Obj(
+        mapOf(
+            "socket_id" to KoJson.Str(socketId),
+            "channel_name" to KoJson.Str(channelName),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = endpoint,
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = payload,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) return null
+    val root = parseKoJson(res.body) as? KoJson.Obj ?: return null
+    return root.str("auth")?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+private fun openPusherSocket(config: KoPusherRealtimeConfig): Socket {
+    val rawSocket = Socket()
+    rawSocket.connect(InetSocketAddress(config.wsHost, config.wsPort), 12_000)
+    rawSocket.soTimeout = 75_000
+    if (!config.useTls) return rawSocket
+
+    val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+    val sslSocket = sslFactory.createSocket(rawSocket, config.wsHost, config.wsPort, true) as SSLSocket
+    val params = sslSocket.sslParameters
+    runCatching {
+        params.serverNames = listOf(SNIHostName(config.wsHost))
+    }
+    sslSocket.sslParameters = params
+    sslSocket.startHandshake()
+    return sslSocket
+}
+
+private fun performWebSocketHandshake(
+    host: String,
+    port: Int,
+    useTls: Boolean,
+    path: String,
+    input: InputStream,
+    output: OutputStream,
+) {
+    val nonce = ByteArray(16)
+    SecureRandom().nextBytes(nonce)
+    val wsKey = Base64.getEncoder().encodeToString(nonce)
+    val hostHeader = if ((useTls && port == 443) || (!useTls && port == 80)) host else "$host:$port"
+
+    val req = buildString {
+        append("GET ").append(path).append(" HTTP/1.1\r\n")
+        append("Host: ").append(hostHeader).append("\r\n")
+        append("Upgrade: websocket\r\n")
+        append("Connection: Upgrade\r\n")
+        append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
+        append("Sec-WebSocket-Version: 13\r\n")
+        append("\r\n")
+    }
+    output.write(req.toByteArray(Charsets.US_ASCII))
+    output.flush()
+
+    val statusLine = readAsciiLine(input) ?: throw EOFException("WebSocket closed during handshake")
+    if (!statusLine.contains(" 101 ")) {
+        throw IllegalStateException("WebSocket handshake rejected: $statusLine")
+    }
+    while (true) {
+        val line = readAsciiLine(input) ?: throw EOFException("Incomplete WebSocket headers")
+        if (line.isEmpty()) break
+    }
+}
+
+private fun readAsciiLine(input: InputStream): String? {
+    val buf = ByteArrayOutputStream()
+    var prev = -1
+    while (true) {
+        val b = input.read()
+        if (b == -1) return if (buf.size() == 0) null else buf.toString(Charsets.US_ASCII.name())
+        if (b == '\n'.code) {
+            val bytes = buf.toByteArray()
+            val len = if (prev == '\r'.code && bytes.isNotEmpty()) bytes.size - 1 else bytes.size
+            return String(bytes, 0, len, Charsets.US_ASCII)
+        }
+        buf.write(b)
+        prev = b
+    }
+}
+
+private data class WsFrame(val opcode: Int, val payload: ByteArray)
+
+private fun readWsFrame(input: InputStream): WsFrame? {
+    val b0 = input.read()
+    if (b0 == -1) return null
+    val b1 = input.read()
+    if (b1 == -1) return null
+
+    val opcode = b0 and 0x0F
+    val masked = (b1 and 0x80) != 0
+    var length = (b1 and 0x7F).toLong()
+    if (length == 126L) {
+        val hi = input.read()
+        val lo = input.read()
+        if (hi == -1 || lo == -1) return null
+        length = ((hi shl 8) or lo).toLong()
+    } else if (length == 127L) {
+        length = 0L
+        repeat(8) {
+            val next = input.read()
+            if (next == -1) return null
+            length = (length shl 8) or (next.toLong() and 0xFF)
+        }
+    }
+    if (length < 0 || length > 2_000_000L) return null
+
+    val maskKey = if (masked) ByteArray(4).also { readFully(input, it) } else null
+    val payload = ByteArray(length.toInt())
+    if (payload.isNotEmpty()) {
+        readFully(input, payload)
+        if (maskKey != null) {
+            for (i in payload.indices) {
+                payload[i] = (payload[i].toInt() xor maskKey[i % 4].toInt()).toByte()
+            }
+        }
+    }
+    return WsFrame(opcode = opcode, payload = payload)
+}
+
+private fun readFully(input: InputStream, dest: ByteArray) {
+    var offset = 0
+    while (offset < dest.size) {
+        val n = input.read(dest, offset, dest.size - offset)
+        if (n < 0) throw EOFException("Unexpected EOF in WebSocket frame")
+        offset += n
+    }
+}
+
+private fun writeWsFrame(output: OutputStream, opcode: Int, payload: ByteArray) {
+    val maskKey = ByteArray(4)
+    SecureRandom().nextBytes(maskKey)
+
+    val out = ByteArrayOutputStream(payload.size + 14)
+    out.write(0x80 or (opcode and 0x0F))
+    when {
+        payload.size < 126 -> out.write(0x80 or payload.size)
+        payload.size <= 0xFFFF -> {
+            out.write(0x80 or 126)
+            out.write((payload.size ushr 8) and 0xFF)
+            out.write(payload.size and 0xFF)
+        }
+
+        else -> {
+            out.write(0x80 or 127)
+            val len = payload.size.toLong()
+            for (shift in 56 downTo 0 step 8) {
+                out.write(((len ushr shift) and 0xFF).toInt())
+            }
+        }
+    }
+    out.write(maskKey)
+    for (i in payload.indices) {
+        out.write(payload[i].toInt() xor maskKey[i % 4].toInt())
+    }
+    output.write(out.toByteArray())
+    output.flush()
+}

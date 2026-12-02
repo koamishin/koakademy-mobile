@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1385,6 +1386,8 @@ fun KoPortalHeader(
     onToggleOfflineMode: ((Boolean) -> Unit)? = null,
     onRetrySync: (() -> Unit)? = null,
     onOpenCampusId: (() -> Unit)? = null,
+    unreadNotificationCount: Int = 0,
+    onOpenNotifications: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -1517,6 +1520,61 @@ fun KoPortalHeader(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                     )
+                }
+            }
+        }
+
+        if (onOpenNotifications != null) {
+            val notifInteraction = remember { MutableInteractionSource() }
+            val notifScale = pressScale(notifInteraction)
+            Box {
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenNotifications()
+                    },
+                    interactionSource = notifInteraction,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            scaleX = notifScale
+                            scaleY = notifScale
+                        }
+                        .semantics {
+                            contentDescription = if (unreadNotificationCount > 0) {
+                                "Open notifications ($unreadNotificationCount unread)"
+                            } else {
+                                "Open notifications"
+                            }
+                        },
+                    shape = SquircleShape,
+                    color = if (unreadNotificationCount > 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                    contentColor = if (unreadNotificationCount > 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.42f)),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notifications,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                if (unreadNotificationCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.error,
+                        contentColor = colors.onError,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp),
+                    ) {
+                        Text(
+                            text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
                 }
             }
         }
