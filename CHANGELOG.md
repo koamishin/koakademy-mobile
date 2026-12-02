@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.5] - 2026-12-02
+
+### What's New
+- **auth**: Redesign login screen with cardless editorial Material 3 Expressive layout (`890590f`)
+  - Replace card-wrapped login layout with a full-bleed sculpted tonal top stage (asymmetric 40dp/14dp bottom sweep and subtle contour rings) over an open-canvas surface
+  - Add inline live-morphing MaterialShapes role token, AnimatedContent role eyebrow, and displayMedium headline
+  - Introduce cardless EditorialOpenField inputs with animated focus/error bottom rules, soft focus wash, and role-aware leading icons
+  - Update AlternativeSignIn with an editorial left-aligned divider rule and balanced full-width 2-column OAuth pill grid beneath Passkey
+  - Add Light and Dark @Preview composables for LoginScreen
+
 ## [v0.5.4] - 2026-12-02
 
 ### Bug Fixes
@@ -163,7 +173,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.5...HEAD
+[v0.5.5]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.4...v0.5.5
 [v0.5.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...v0.5.4
 [v0.5.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...v0.5.3
 [v0.5.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2

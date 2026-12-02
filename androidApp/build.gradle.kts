@@ -71,10 +71,10 @@ android {
     val brandSupportPhone = brandProp("brand.supportPhone", "+63285550142")
     val brandUpdateRepo = brandProp("brand.updateRepo", "koamishin/koakademy-mobile")
     val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
-        ?: brandProp("brand.versionCode", "504").toIntOrNull()
-        ?: 504
+        ?: brandProp("brand.versionCode", "505").toIntOrNull()
+        ?: 505
     val brandVersionName = project.findProperty("brandVersionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        ?: brandProp("brand.versionName", "0.5.4")
+        ?: brandProp("brand.versionName", "0.5.5")
     val derivedHost = brandLockedUrl.takeIf { it.isNotBlank() }?.let { rawUrl ->
         runCatching { URI(rawUrl).host?.takeIf { it.isNotBlank() } }.getOrNull()
     }
