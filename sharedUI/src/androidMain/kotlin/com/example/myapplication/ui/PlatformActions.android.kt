@@ -27,6 +27,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.hardware.camera2.CameraCharacteristics
@@ -36,7 +37,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -225,6 +229,60 @@ private class AndroidPlatformActions(
             renderA4Pdf(spec, file)
         }
     }
+
+    override fun openPdfInViewer(spec: PdfDocumentSpec) {
+        val opened = runCatching {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, spec.fileName)
+            renderA4Pdf(spec, file)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (viewIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(viewIntent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!opened) {
+            exportAndSharePdf(spec)
+        }
+    }
+
+    override fun renderPdfPreviewPages(spec: PdfDocumentSpec): List<ImageBitmap> =
+        runCatching {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, spec.fileName)
+            renderA4Pdf(spec, file)
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    buildList {
+                        for (index in 0 until renderer.pageCount) {
+                            renderer.openPage(index).use { page ->
+                                val scale = 2
+                                val bitmap = Bitmap.createBitmap(
+                                    page.width * scale,
+                                    page.height * scale,
+                                    Bitmap.Config.ARGB_8888,
+                                )
+                                Canvas(bitmap).drawColor(Color.WHITE)
+                                page.render(
+                                    bitmap,
+                                    null,
+                                    null,
+                                    PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+                                )
+                                add(bitmap.asImageBitmap())
+                            }
+                        }
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
 
     override fun setSecureWindow(enabled: Boolean) {
         val window = activity?.window ?: return

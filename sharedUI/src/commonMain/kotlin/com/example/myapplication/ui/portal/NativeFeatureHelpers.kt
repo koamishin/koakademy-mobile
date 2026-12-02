@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.portal
 
+import com.example.myapplication.portal.BillingTerm
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.FacultyPortalData
@@ -244,34 +245,57 @@ fun buildGradeSlipPdfSpec(account: PortalAccount, data: StudentPortalData): PdfD
     )
 
 fun buildBillingStatementPdfSpec(account: PortalAccount, data: StudentPortalData): PdfDocumentSpec =
-    PdfDocumentSpec(
-        fileName = "koakademy-statement-${account.id}.pdf",
-        shareTitle = "KoAkademy Billing Statement PDF",
-        eyebrow = "STUDENT BILLING STATEMENT",
-        title = account.name ?: account.id,
-        subtitle = "${account.id} · ${data.program} (${data.section})",
-        metaLeftLabel = "Total assessed / Paid",
-        metaLeftValue = "${formatMoney(data.tuitionTotal)} / ${formatMoney(data.tuitionPaid)}",
-        metaRightLabel = "Due schedule",
-        metaRightValue = data.tuitionDue,
-        highlightLabel = "Remaining Balance Due",
-        highlightValue = data.tuitionBalance,
-        columnLeftTitle = "Assessment item",
-        columnMiddleTitle = "Category",
-        columnRightTitle = "Amount",
-        rows = data.fees.map { fee ->
-            PdfTableRow(
-                label = fee.label,
-                detail = "Assessed fee",
-                value = fee.amount,
-            )
-        } + PdfTableRow(
-            label = "Payments posted (${data.payments.size})",
-            detail = "Less total credited",
-            value = "-${formatMoney(data.tuitionPaid)}",
-        ),
-        footerNote = "Present your student ID (${account.id}) at the university cashier or online payment partner before ${data.tuitionDue}.",
+    buildTermSoaPdfSpec(account, data, data.effectiveBillingTerms.first())
+
+fun buildTermSoaPdfSpec(
+    account: PortalAccount,
+    data: StudentPortalData,
+    term: BillingTerm,
+): PdfDocumentSpec {
+    val safeTermSlug = term.id.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').ifEmpty { "term" }
+    val feeRows = term.fees.map { fee ->
+        PdfTableRow(
+            label = fee.label,
+            detail = "Assessment",
+            value = fee.amount,
+        )
+    }
+    val paymentRows = term.payments.map { payment ->
+        PdfTableRow(
+            label = "${payment.method} (${payment.reference})",
+            detail = payment.date,
+            value = "-${payment.amount}",
+        )
+    }
+    val summaryRow = PdfTableRow(
+        label = "Total credited (${term.payments.size} payments)",
+        detail = term.status,
+        value = "-${formatMoney(term.tuitionPaid)}",
     )
+    val rows = feeRows + (if (paymentRows.isNotEmpty()) paymentRows else emptyList()) + summaryRow
+    return PdfDocumentSpec(
+        fileName = "koakademy-soa-${account.id}-$safeTermSlug.pdf",
+        shareTitle = "KoAkademy Statement of Account (${term.termLabel})",
+        eyebrow = "STATEMENT OF ACCOUNT (SOA)",
+        title = account.name ?: account.id,
+        subtitle = "${account.id} · ${data.program} (${data.section}) · ${term.termFull}",
+        metaLeftLabel = "Assessed / Total Paid",
+        metaLeftValue = "${formatMoney(term.tuitionTotal)} / ${formatMoney(term.tuitionPaid)}",
+        metaRightLabel = "Billing status",
+        metaRightValue = if (term.isSettled) "Settled" else term.tuitionDue,
+        highlightLabel = if (term.isSettled) "Account Balance (Settled)" else "Remaining Balance Due",
+        highlightValue = term.tuitionBalance,
+        columnLeftTitle = "Particulars",
+        columnMiddleTitle = "Category / Date",
+        columnRightTitle = "Amount",
+        rows = rows,
+        footerNote = if (term.isSettled) {
+            "Statement of Account for ${term.termFull}. Account settled in full — keep this PDF for registrar & clearance records."
+        } else {
+            "Statement of Account for ${term.termFull}. Present student ID (${account.id}) at the cashier or partner bank (${term.tuitionDue})."
+        },
+    )
+}
 
 fun buildReceiptPdfSpec(account: PortalAccount, payment: Payment, term: String): PdfDocumentSpec =
     PdfDocumentSpec(

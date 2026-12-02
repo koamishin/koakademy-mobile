@@ -67,6 +67,41 @@ data class FeeItem(val label: String, val amount: String)
 
 data class Payment(val date: String, val method: String, val reference: String, val amount: String)
 
+data class InstallmentItem(
+    val label: String,
+    val amount: String,
+    val amountValue: Double = 0.0,
+    val paid: Boolean = false,
+)
+
+data class BillingTerm(
+    val id: String,
+    val schoolYear: String,
+    val semester: Int,
+    val termLabel: String,
+    val termFull: String,
+    val isCurrent: Boolean = false,
+    val status: String = "Partial",
+    val tuitionTotal: Double = 0.0,
+    val tuitionPaid: Double = 0.0,
+    val tuitionBalanceAmount: Double = 0.0,
+    val tuitionBalance: String = "₱0.00",
+    val tuitionDue: String = "Up to date",
+    val fees: List<FeeItem> = emptyList(),
+    val installments: List<InstallmentItem> = emptyList(),
+    val payments: List<Payment> = emptyList(),
+) {
+    val isSettled: Boolean
+        get() = tuitionBalanceAmount <= 0.009 || status.equals("Settled", ignoreCase = true) || status.equals("Paid", ignoreCase = true)
+
+    val paidFraction: Float
+        get() = if (tuitionTotal <= 0.0) {
+            1f
+        } else {
+            (tuitionPaid / tuitionTotal).toFloat().coerceIn(0f, 1f)
+        }
+}
+
 enum class ChecklistSubjectStatus(val label: String) {
     Passed("Passed"),
     InProgress("In Progress"),
@@ -215,8 +250,34 @@ data class StudentPortalData(
     ),
     val holdNote: String? = null,
     val checklist: StudentChecklistData = StudentChecklistData(),
+    val billingTerms: List<BillingTerm> = emptyList(),
 ) {
     val units: Int get() = courses.sumOf { it.units }
+
+    /** All billing semesters (current + previous), synthesizing the active term when connected to older servers. */
+    val effectiveBillingTerms: List<BillingTerm>
+        get() = billingTerms.ifEmpty {
+            val remaining = (tuitionTotal - tuitionPaid).coerceAtLeast(0.0)
+            listOf(
+                BillingTerm(
+                    id = "current",
+                    schoolYear = "",
+                    semester = 1,
+                    termLabel = termShort.ifBlank { "Current Term" },
+                    termFull = term,
+                    isCurrent = true,
+                    status = if (remaining <= 0.009) "Settled" else "Partial",
+                    tuitionTotal = tuitionTotal,
+                    tuitionPaid = tuitionPaid,
+                    tuitionBalanceAmount = remaining,
+                    tuitionBalance = tuitionBalance,
+                    tuitionDue = tuitionDue,
+                    fees = fees,
+                    installments = emptyList(),
+                    payments = payments,
+                ),
+            )
+        }
     val paidFraction: Float
         get() = if (tuitionTotal <= 0.0) {
             1f
@@ -597,6 +658,94 @@ val SampleStudentPortal = StudentPortalData(
                         ),
                     ),
                 ),
+            ),
+        ),
+    ),
+    billingTerms = listOf(
+        BillingTerm(
+            id = "2026-2027-1",
+            schoolYear = "2026–2027",
+            semester = 1,
+            termLabel = "1st Sem · 26–27",
+            termFull = "First Semester · A.Y. 2026–2027",
+            isCurrent = true,
+            status = "Partial",
+            tuitionTotal = 42_600.0,
+            tuitionPaid = 30_150.0,
+            tuitionBalanceAmount = 12_450.0,
+            tuitionBalance = "₱12,450.00",
+            tuitionDue = "Finals installment · Due Nov 15",
+            fees = listOf(
+                FeeItem("Tuition (17 units)", "₱32,000.00"),
+                FeeItem("Miscellaneous fees", "₱6,400.00"),
+                FeeItem("Laboratory fees", "₱3,200.00"),
+                FeeItem("Athletic and cultural fee", "₱1,000.00"),
+            ),
+            installments = listOf(
+                InstallmentItem("Prelim", "₱10,150.00", 10_150.0, paid = true),
+                InstallmentItem("Midterm", "₱10,000.00", 10_000.0, paid = true),
+                InstallmentItem("Finals", "₱12,450.00", 12_450.0, paid = false),
+            ),
+            payments = listOf(
+                Payment("Sep 30, 2026", "University cashier", "OR-2026-09114", "₱10,150.00"),
+                Payment("Aug 12, 2026", "Bank transfer", "BT-884201", "₱20,000.00"),
+            ),
+        ),
+        BillingTerm(
+            id = "2025-2026-2",
+            schoolYear = "2025–2026",
+            semester = 2,
+            termLabel = "2nd Sem · 25–26",
+            termFull = "Second Semester · A.Y. 2025–2026",
+            isCurrent = false,
+            status = "Settled",
+            tuitionTotal = 39_800.0,
+            tuitionPaid = 39_800.0,
+            tuitionBalanceAmount = 0.0,
+            tuitionBalance = "₱0.00",
+            tuitionDue = "Fully settled",
+            fees = listOf(
+                FeeItem("Tuition (18 units)", "₱30,600.00"),
+                FeeItem("Miscellaneous fees", "₱6,200.00"),
+                FeeItem("Laboratory fees", "₱3,000.00"),
+            ),
+            installments = listOf(
+                InstallmentItem("Prelim", "₱10,000.00", 10_000.0, paid = true),
+                InstallmentItem("Midterm", "₱10,000.00", 10_000.0, paid = true),
+                InstallmentItem("Finals", "₱9,800.00", 9_800.0, paid = true),
+            ),
+            payments = listOf(
+                Payment("May 14, 2026", "Online transfer", "BT-741008", "₱9,800.00"),
+                Payment("Mar 18, 2026", "University cashier", "OR-2026-04122", "₱15,000.00"),
+                Payment("Jan 15, 2026", "Bank transfer", "BT-701294", "₱15,000.00"),
+            ),
+        ),
+        BillingTerm(
+            id = "2025-2026-1",
+            schoolYear = "2025–2026",
+            semester = 1,
+            termLabel = "1st Sem · 25–26",
+            termFull = "First Semester · A.Y. 2025–2026",
+            isCurrent = false,
+            status = "Settled",
+            tuitionTotal = 38_400.0,
+            tuitionPaid = 38_400.0,
+            tuitionBalanceAmount = 0.0,
+            tuitionBalance = "₱0.00",
+            tuitionDue = "Fully settled",
+            fees = listOf(
+                FeeItem("Tuition (17 units)", "₱29,400.00"),
+                FeeItem("Miscellaneous fees", "₱6,000.00"),
+                FeeItem("Laboratory fees", "₱3,000.00"),
+            ),
+            installments = listOf(
+                InstallmentItem("Prelim", "₱12,000.00", 12_000.0, paid = true),
+                InstallmentItem("Midterm", "₱12,000.00", 12_000.0, paid = true),
+                InstallmentItem("Finals", "₱14,400.00", 14_400.0, paid = true),
+            ),
+            payments = listOf(
+                Payment("Dec 02, 2025", "University cashier", "OR-2025-11809", "₱18,400.00"),
+                Payment("Aug 10, 2025", "Bank transfer", "BT-650112", "₱20,000.00"),
             ),
         ),
     ),

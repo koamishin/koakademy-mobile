@@ -479,4 +479,89 @@ class KoAkademyApiParserTest {
         assertEquals(1, retaken.history[1].takeNumber)
         assertEquals(ChecklistSubjectStatus.Failed, retaken.history[1].status)
     }
+
+    @Test
+    fun parsesMultiSemesterBillingHistoryAndInstallmentsFromFinancePayload() {
+        val json = """
+            {
+              "data": {
+                "student": {
+                  "id": 1,
+                  "student_id": "20260401",
+                  "full_name": "Liam Navarro",
+                  "program": "BSIT",
+                  "year_level": "2nd Year",
+                  "section": "IT-2A"
+                },
+                "term": "First Semester · A.Y. 2026-2027",
+                "term_short": "First Semester",
+                "courses": [],
+                "finance": {
+                  "currency": "₱",
+                  "tuition_total": 30000.0,
+                  "tuition_paid": 18000.0,
+                  "tuition_balance": "₱12,000.00",
+                  "tuition_due": "Finals installment",
+                  "fees": [],
+                  "payments": [],
+                  "terms": [
+                    {
+                      "id": "11",
+                      "school_year": "2026-2027",
+                      "semester": 1,
+                      "term_label": "1st Sem · 2026-2027",
+                      "term_full": "First Semester · A.Y. 2026-2027",
+                      "is_current": true,
+                      "status": "Partial",
+                      "tuition_total": 30000.0,
+                      "tuition_paid": 18000.0,
+                      "tuition_balance_amount": 12000.0,
+                      "tuition_balance": "₱12,000.00",
+                      "tuition_due": "Finals installment",
+                      "fees": [{"label": "Tuition / Lecture fees", "amount": "₱25,000.00"}],
+                      "installments": [
+                        {"label": "Prelim", "amount": "₱8,000.00", "amount_value": 8000.0, "paid": true},
+                        {"label": "Finals", "amount": "₱12,000.00", "amount_value": 12000.0, "paid": false}
+                      ],
+                      "payments": [{"date": "Aug 10, 2026", "method": "Cashier", "reference": "OR-501", "amount": "₱18,000.00"}]
+                    },
+                    {
+                      "id": "10",
+                      "school_year": "2025-2026",
+                      "semester": 2,
+                      "term_label": "2nd Sem · 2025-2026",
+                      "term_full": "Second Semester · A.Y. 2025-2026",
+                      "is_current": false,
+                      "status": "Settled",
+                      "tuition_total": 25000.0,
+                      "tuition_paid": 25000.0,
+                      "tuition_balance_amount": 0.0,
+                      "tuition_balance": "₱0.00",
+                      "tuition_due": "Up to date",
+                      "fees": [{"label": "Tuition / Lecture fees", "amount": "₱25,000.00"}],
+                      "installments": [],
+                      "payments": []
+                    }
+                  ]
+                },
+                "announcements": []
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedStudentPortal(json))
+        assertEquals(2, parsed.billingTerms.size)
+        val current = parsed.billingTerms[0]
+        assertTrue(current.isCurrent)
+        assertFalse(current.isSettled)
+        assertEquals(2, current.installments.size)
+        assertTrue(current.installments[0].paid)
+        assertFalse(current.installments[1].paid)
+        assertEquals(1, current.payments.size)
+
+        val previous = parsed.billingTerms[1]
+        assertFalse(previous.isCurrent)
+        assertTrue(previous.isSettled)
+        assertEquals("₱0.00", previous.tuitionBalance)
+    }
 }

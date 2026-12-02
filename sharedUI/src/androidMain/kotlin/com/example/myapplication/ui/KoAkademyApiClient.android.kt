@@ -27,6 +27,7 @@ import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.Announcement
+import com.example.myapplication.portal.BillingTerm
 import com.example.myapplication.portal.CampusKeyContact
 import com.example.myapplication.portal.ChecklistAttempt
 import com.example.myapplication.portal.ChecklistGradingMeta
@@ -43,6 +44,7 @@ import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.FeeItem
 import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
+import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
@@ -1906,6 +1908,56 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         )
     }.orEmpty()
 
+    val billingTerms = finance?.arr("terms")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, t ->
+        val sem = t.int("semester", 1)
+        val sy = t.str("school_year")?.trim().orEmpty()
+        val termFees = t.arr("fees").filterIsInstance<KoJson.Obj>().map { f ->
+            FeeItem(f.str("label").orEmpty(), f.str("amount").orEmpty())
+        }
+        val termInstallments = t.arr("installments").filterIsInstance<KoJson.Obj>().map { inst ->
+            InstallmentItem(
+                label = inst.str("label")?.trim()?.ifEmpty { "Installment" } ?: "Installment",
+                amount = inst.str("amount")?.trim().orEmpty(),
+                amountValue = inst.double("amount_value", 0.0),
+                paid = inst.bool("paid", false),
+            )
+        }
+        val termPayments = t.arr("payments").filterIsInstance<KoJson.Obj>().map { p ->
+            Payment(
+                date = p.str("date").orEmpty(),
+                method = p.str("method").orEmpty(),
+                reference = p.str("reference").orEmpty(),
+                amount = p.str("amount").orEmpty(),
+            )
+        }
+        val total = t.double("tuition_total", 0.0)
+        val paid = t.double("tuition_paid", 0.0)
+        val balAmt = t.double("tuition_balance_amount", (total - paid).coerceAtLeast(0.0))
+        BillingTerm(
+            id = t.str("id")?.trim()?.ifEmpty { "term-$idx" } ?: "term-$idx",
+            schoolYear = sy,
+            semester = sem,
+            termLabel = t.str("term_label")?.trim()?.ifEmpty { null }
+                ?: listOf(if (sem == 1) "1st Sem" else if (sem == 2) "2nd Sem" else "Summer", sy)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" · "),
+            termFull = t.str("term_full")?.trim()?.ifEmpty { null }
+                ?: t.str("term_label")?.trim()?.ifEmpty { "Semester $sem" }
+                ?: "Semester $sem",
+            isCurrent = t.bool("is_current", idx == 0),
+            status = t.str("status")?.trim()?.ifEmpty { if (balAmt <= 0.009) "Settled" else "Partial" }
+                ?: if (balAmt <= 0.009) "Settled" else "Partial",
+            tuitionTotal = total,
+            tuitionPaid = paid,
+            tuitionBalanceAmount = balAmt,
+            tuitionBalance = t.str("tuition_balance")?.trim()?.ifEmpty { formatPeso(balAmt) } ?: formatPeso(balAmt),
+            tuitionDue = t.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
+            fees = termFees,
+            installments = termInstallments,
+            payments = termPayments,
+        )
+    }.orEmpty()
+
     val announcements = data.arr("announcements").filterIsInstance<KoJson.Obj>().map { a ->
         Announcement(
             source = a.str("source")?.ifBlank { "Campus" } ?: "Campus",
@@ -1957,6 +2009,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         ).dayDates,
         holdNote = holdNote,
         checklist = checklist,
+        billingTerms = billingTerms,
     )
 }
 

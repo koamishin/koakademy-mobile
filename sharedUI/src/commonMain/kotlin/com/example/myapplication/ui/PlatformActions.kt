@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.ImageBitmap
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.server.InstitutionBrandConfig
 
@@ -85,6 +86,8 @@ interface PlatformActions {
     fun exportIcsCalendar(fileName: String, icsContent: String, shareTitle: String)
     fun exportCsv(fileName: String, csvContent: String, shareTitle: String)
     fun exportAndSharePdf(spec: PdfDocumentSpec)
+    fun openPdfInViewer(spec: PdfDocumentSpec) = exportAndSharePdf(spec)
+    fun renderPdfPreviewPages(spec: PdfDocumentSpec): List<ImageBitmap> = emptyList()
     fun setSecureWindow(enabled: Boolean)
     fun setMaxBrightness(enabled: Boolean)
     fun deviceAuthCapability(): DeviceAuthCapability

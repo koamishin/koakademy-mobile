@@ -12,6 +12,7 @@ import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.buildAttendanceCsv
 import com.example.myapplication.ui.portal.buildBillingStatementPdfSpec
+import com.example.myapplication.ui.portal.buildTermSoaPdfSpec
 import com.example.myapplication.ui.portal.upcomingAssessmentFor
 import com.example.myapplication.ui.portal.buildFacultyScheduleIcs
 import com.example.myapplication.ui.portal.buildGradeSlipPdfSpec
@@ -253,5 +254,22 @@ class SharedUICommonTest {
         val credited = ChecklistSubject(6, "PE 101", "PE", 2, classification = "credited", status = ChecklistSubjectStatus.Passed, grade = "1.25", schoolName = "Metro State")
         assertFalse(hasMeaningfulChecklistDetails(plainPassed))
         assertTrue(hasMeaningfulChecklistDetails(credited))
+    }
+
+    @Test
+    fun studentFinanceBillingTermsAndSoaPdfCoverCurrentAndPreviousSemesters() {
+        val terms = SampleStudentPortal.effectiveBillingTerms
+        assertEquals(3, terms.size)
+        assertTrue(terms[0].isCurrent)
+        assertFalse(terms[0].isSettled)
+        assertTrue(terms[1].isSettled)
+        assertEquals("₱0.00", terms[1].tuitionBalance)
+
+        val account = PortalDirectory.resolve("2024-00123")
+        val pastSoa = buildTermSoaPdfSpec(account, SampleStudentPortal, terms[1])
+        assertTrue("2025-2026-2" in pastSoa.fileName)
+        assertEquals("STATEMENT OF ACCOUNT (SOA)", pastSoa.eyebrow)
+        assertEquals("₱0.00", pastSoa.highlightValue)
+        assertTrue(pastSoa.rows.isNotEmpty())
     }
 }
