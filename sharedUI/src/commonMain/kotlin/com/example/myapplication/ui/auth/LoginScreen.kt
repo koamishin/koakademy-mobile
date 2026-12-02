@@ -65,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TonalToggleButton
 import androidx.compose.material3.toShape
@@ -189,6 +190,7 @@ fun LoginScreen(
     var isAuthenticating by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showEmailSheet by remember { mutableStateOf(false) }
+    var showSignupSheet by remember { mutableStateOf(false) }
     var pendingTwoFactor by remember { mutableStateOf<KoLoginResult.TwoFactorRequired?>(null) }
     var entered by remember { mutableStateOf(false) }
 
@@ -501,6 +503,13 @@ fun LoginScreen(
                         onError = { authError = it.ifBlank { null } },
                         onOpenEmailSheet = { showEmailSheet = true },
                     )
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { showSignupSheet = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("First time here? Activate your student or faculty account")
+                    }
                 } else {
                     Spacer(Modifier.height(2.dp))
                     EditorialPreviewRoleStrip(
@@ -570,6 +579,19 @@ fun LoginScreen(
             initialEmail = account,
             onLoginResult = ::handleLoginResult,
             onDismiss = { showEmailSheet = false },
+        )
+    }
+
+    if (showSignupSheet && useLiveAuth) {
+        AccountSignupSheet(
+            serverUrl = institution.serverUrl,
+            institutionName = institution.name,
+            initialEmail = account,
+            onSignedUp = { success ->
+                showSignupSheet = false
+                onLiveSignIn(success)
+            },
+            onDismiss = { showSignupSheet = false },
         )
     }
 

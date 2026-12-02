@@ -499,6 +499,158 @@ actual suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLo
         toLoginResult(res, base, fallbackEmail = "")
     }
 
+actual suspend fun lookupSignupEmail(
+    serverUrl: String,
+    email: String,
+): KoApiResult<KoSignupLookupResult> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/signup/email-lookup",
+        fields = mapOf("email" to KoJson.Str(email.trim().lowercase())),
+    )
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    if (res.code in 200..299 && root != null) {
+        val found = root.bool("found", false)
+        KoApiResult.Success(
+            KoSignupLookupResult(
+                found = found,
+                userType = root.str("type")?.trim()?.lowercase().orEmpty(),
+                accountExists = root.bool("account_exists", false),
+                message = root.str("message")?.trim().orEmpty(),
+            ),
+        )
+    } else {
+        failureFrom(res, base, "Couldn't check that email")
+    }
+}
+
+actual suspend fun sendSignupOtp(
+    serverUrl: String,
+    email: String,
+    userType: String,
+    identifier: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val fields = buildMap<String, KoJson> {
+        put("email", KoJson.Str(email.trim().lowercase()))
+        put("user_type", KoJson.Str(userType.trim().lowercase()))
+        val cleanId = identifier.trim()
+        if (userType.equals("faculty", ignoreCase = true)) {
+            if (cleanId.isNotEmpty()) put("faculty_id_number", KoJson.Str(cleanId))
+        } else {
+            put("identifier", KoJson.Str(cleanId))
+        }
+    }
+    val res = requestJson(base = base, path = "/api/v1/auth/signup/send-otp", fields = fields)
+    if (res.code in 200..299) {
+        KoApiResult.Success(
+            extractApiErrorMessage(res.body) ?: "Verification code sent to your email.",
+        )
+    } else {
+        failureFrom(res, base, "Couldn't send verification code")
+    }
+}
+
+actual suspend fun completeAccountSignup(
+    serverUrl: String,
+    email: String,
+    userType: String,
+    name: String,
+    identifier: String,
+    otp: String,
+    password: String,
+): KoLoginResult = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+    val fields = buildMap<String, KoJson> {
+        put("email", KoJson.Str(email.trim().lowercase()))
+        put("user_type", KoJson.Str(userType.trim().lowercase()))
+        put("name", KoJson.Str(name.trim()))
+        put("otp", KoJson.Str(otp.trim()))
+        put("password", KoJson.Str(password))
+        put("password_confirmation", KoJson.Str(password))
+        val cleanId = identifier.trim()
+        if (userType.equals("faculty", ignoreCase = true)) {
+            if (cleanId.isNotEmpty()) put("faculty_id_number", KoJson.Str(cleanId))
+        } else {
+            put("identifier", KoJson.Str(cleanId))
+        }
+    }
+    val res = requestJson(base = base, path = "/api/v1/auth/signup", fields = fields)
+    toLoginResult(res, base, fallbackEmail = email.trim().lowercase())
+}
+
+actual suspend fun fetchActiveSessions(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<List<KoDeviceSession>> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/tokens",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't load active sessions")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext KoApiResult.Failure("Unexpected response from $base")
+    val list = root.arr("data").filterIsInstance<KoJson.Obj>().mapNotNull { obj ->
+        val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        KoDeviceSession(
+            id = id,
+            name = obj.str("name")?.trim()?.ifEmpty { "Mobile device" } ?: "Mobile device",
+            lastUsedAt = obj.str("last_used_at")?.trim()?.takeIf { it.isNotEmpty() },
+            createdAt = obj.str("created_at")?.trim()?.takeIf { it.isNotEmpty() },
+            expiresAt = obj.str("expires_at")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+    KoApiResult.Success(list)
+}
+
+actual suspend fun revokeDeviceSession(
+    serverUrl: String,
+    bearerToken: String,
+    tokenId: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/tokens/$tokenId",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "Device signed out.")
+    } else {
+        failureFrom(res, base, "Couldn't sign out that device")
+    }
+}
+
+actual suspend fun revokeAllDeviceSessions(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/logout-all",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = emptyMap(),
+    )
+    if (res.code in 200..299) {
+        KoApiResult.Success(extractApiErrorMessage(res.body) ?: "All mobile devices signed out.")
+    } else {
+        failureFrom(res, base, "Couldn't sign out all devices")
+    }
+}
+
 internal fun parseMfaStatusObj(obj: KoJson.Obj): KoMfaStatus {
     val appObj = obj.obj("authenticator_app")
     val emailObj = obj.obj("email_authentication")

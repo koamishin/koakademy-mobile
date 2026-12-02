@@ -167,6 +167,8 @@ fun StudentHomeScreen(
             TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
         }
 
+        StudentGlobalSearchTrigger(onClick = { showSearch = true })
+
         data.holdNote?.let { hold ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -615,17 +617,19 @@ fun StudentHomeScreen(
     }
 
     if (showSearch) {
-        StudentSearchSheet(
+        StudentGlobalSearchSheet(
             data = data,
+            onOpenTab = { tab ->
+                showSearch = false
+                onOpenTab(tab)
+            },
+            onOpenDocuments = onOpenDocuments?.let { openDocs ->
+                {
+                    showSearch = false
+                    openDocs()
+                }
+            },
             onDismiss = { showSearch = false },
-            onPickCourse = { code ->
-                showSearch = false
-                selectedCourseCode = code
-            },
-            onPickNotice = { title ->
-                showSearch = false
-                openNoticeTitle = title
-            },
         )
     }
 }

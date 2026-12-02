@@ -153,6 +153,58 @@ expect suspend fun signInWithGoogleIdToken(serverUrl: String, idToken: String): 
 /** `POST /api/v1/auth/social/exchange` — exchanges a one-time social callback code for a bearer token. */
 expect suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLoginResult
 
+/** Result of looking up an institutional email for self-service account activation. */
+data class KoSignupLookupResult(
+    val found: Boolean,
+    val userType: String = "",
+    val accountExists: Boolean = false,
+    val message: String = "",
+)
+
+/** An active Sanctum mobile device session returned by `GET /api/v1/auth/tokens`. */
+data class KoDeviceSession(
+    val id: String,
+    val name: String,
+    val lastUsedAt: String? = null,
+    val createdAt: String? = null,
+    val expiresAt: String? = null,
+)
+
+/** `POST /api/v1/auth/signup/email-lookup` — checks if the email belongs to an unactivated student/faculty record. */
+expect suspend fun lookupSignupEmail(serverUrl: String, email: String): KoApiResult<KoSignupLookupResult>
+
+/** `POST /api/v1/auth/signup/send-otp` — validates student/faculty ID and sends a 6-digit activation OTP. */
+expect suspend fun sendSignupOtp(
+    serverUrl: String,
+    email: String,
+    userType: String,
+    identifier: String,
+): KoApiResult<String>
+
+/** `POST /api/v1/auth/signup` — activates the account with the OTP + chosen password and signs the user in. */
+expect suspend fun completeAccountSignup(
+    serverUrl: String,
+    email: String,
+    userType: String,
+    name: String,
+    identifier: String,
+    otp: String,
+    password: String,
+): KoLoginResult
+
+/** `GET /api/v1/auth/tokens` — lists active mobile device tokens for the signed-in user. */
+expect suspend fun fetchActiveSessions(serverUrl: String, bearerToken: String): KoApiResult<List<KoDeviceSession>>
+
+/** `DELETE /api/v1/auth/tokens/{id}` — revokes a specific mobile device token. */
+expect suspend fun revokeDeviceSession(
+    serverUrl: String,
+    bearerToken: String,
+    tokenId: String,
+): KoApiResult<String>
+
+/** `POST /api/v1/auth/logout-all` — signs out all mobile devices for the signed-in user. */
+expect suspend fun revokeAllDeviceSessions(serverUrl: String, bearerToken: String): KoApiResult<String>
+
 /** `GET /api/v1/auth/mfa` — fetches current MFA methods, login protection state, and recovery-code count. */
 expect suspend fun fetchMfaStatus(serverUrl: String, bearerToken: String): KoApiResult<KoMfaStatus>
 
