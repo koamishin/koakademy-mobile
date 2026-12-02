@@ -69,7 +69,8 @@ class AuthMethodsTest {
 
     @Test
     fun webSocialProvidersDeduplicateNativeGoogle() {
-        val methods = AuthMethods(
+        // Default: self-hosted schools without explicit Android SHA-1 opt-in route Google through Custom Tabs
+        val defaultSelfHosted = AuthMethods(
             googleClientId = "123.apps.googleusercontent.com",
             socialProviders = listOf(
                 SocialProvider("google", "Google", "https://portal.stjude.edu.ph/auth/google/redirect?mobile=1"),
@@ -77,21 +78,31 @@ class AuthMethodsTest {
                 SocialProvider("linkedin", "LinkedIn"),
             ),
         )
-        assertTrue(methods.google)
-        assertTrue(methods.hasAlternatives)
-        assertEquals("google", methods.googleProvider?.key)
-        assertEquals(listOf("github", "linkedin"), methods.webSocialProviders.map { it.key })
+        assertFalse(defaultSelfHosted.google)
+        assertTrue(defaultSelfHosted.hasAlternatives)
+        assertEquals(listOf("google", "github", "linkedin"), defaultSelfHosted.webSocialProviders.map { it.key })
 
-        val withoutNativeGoogle = methods.copy(googleClientId = null)
-        assertFalse(withoutNativeGoogle.google)
-        assertTrue(withoutNativeGoogle.hasAlternatives)
-        assertEquals(listOf("google", "github", "linkedin"), withoutNativeGoogle.webSocialProviders.map { it.key })
+        // Opted-in native Google Credential Manager deduplicates Google from webSocialProviders while keeping fallback
+        val nativeEnabled = defaultSelfHosted.copy(googleNativeEnabled = true)
+        assertTrue(nativeEnabled.google)
+        assertTrue(nativeEnabled.hasAlternatives)
+        assertEquals("google", nativeEnabled.googleProvider?.key)
+        assertEquals(listOf("github", "linkedin"), nativeEnabled.webSocialProviders.map { it.key })
 
         val onlyGithub = AuthMethods(socialProviders = listOf(SocialProvider("github", "GitHub")))
         assertFalse(onlyGithub.google)
         assertNull(onlyGithub.googleProvider)
         assertTrue(onlyGithub.hasAlternatives)
         assertEquals(listOf("github"), onlyGithub.webSocialProviders.map { it.key })
+    }
+
+    @Test
+    fun serverUrlsMatchCampusToleratesSchemeDifferencesBehindProxies() {
+        assertTrue(serverUrlsMatchCampus(null, "https://portal.stjude.edu.ph"))
+        assertTrue(serverUrlsMatchCampus("https://portal.stjude.edu.ph/", "https://portal.stjude.edu.ph"))
+        assertTrue(serverUrlsMatchCampus("http://portal.stjude.edu.ph", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("https://other.school.edu", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("https://portal.stjude.edu.ph:8443", "https://portal.stjude.edu.ph"))
     }
 
     @Test

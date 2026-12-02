@@ -160,6 +160,7 @@ actual suspend fun fetchAuthMethods(serverUrl: String): AuthMethods? = withConte
         passkeys = data.bool("passkeys", false),
         googleClientId = google?.str("client_id")?.trim()?.takeIf { it.isNotEmpty() }
             ?: social?.str("google_client_id")?.trim()?.takeIf { it.isNotEmpty() },
+        googleNativeEnabled = google?.bool("native_enabled", false) ?: false,
         socialProviders = providers,
     )
 }

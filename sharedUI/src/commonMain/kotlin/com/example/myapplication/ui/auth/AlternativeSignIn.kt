@@ -143,8 +143,18 @@ internal fun AlternativeSignInSection(
     fun launchWebSocial(provider: SocialProvider) {
         onError("")
         val cleanBase = serverUrl.trim().trimEnd('/')
-        val baseUrl = provider.redirectUrl?.takeIf { it.isNotBlank() }
-            ?: "$cleanBase/api/v1/auth/social/${provider.key}/redirect?mobile=1"
+        val baseUrl = provider.redirectUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                val authIdx = raw.indexOf("/auth/")
+                val apiIdx = raw.indexOf("/api/")
+                when {
+                    authIdx >= 0 -> "$cleanBase${raw.substring(authIdx)}"
+                    apiIdx >= 0 -> "$cleanBase${raw.substring(apiIdx)}"
+                    else -> raw
+                }
+            }
+            ?: "$cleanBase/auth/${provider.key}/redirect?mobile=1"
         platformActions.openExternalAuthUrl(baseUrl, toolbarColorArgb = toolbarColorArgb)
     }
 
@@ -190,9 +200,10 @@ internal fun AlternativeSignInSection(
                 is NativeCredentialResult.Success -> {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val loginResult = signInWithGoogleIdToken(serverUrl, token.payload)
-                    val isTokenRejected = loginResult is KoLoginResult.Failure &&
-                        loginResult.error?.httpStatus == 401 &&
-                        loginResult.error?.rawSnippet?.contains("INVALID_GOOGLE_TOKEN") == true
+                    val apiErr = (loginResult as? KoLoginResult.Failure)?.error
+                    val isTokenRejected = apiErr != null &&
+                        apiErr.httpStatus == 401 &&
+                        apiErr.rawSnippet?.contains("INVALID_GOOGLE_TOKEN") == true
                     val fallbackProvider = methods.googleProvider
                     if (isTokenRejected && fallbackProvider != null) {
                         launchWebSocial(fallbackProvider)

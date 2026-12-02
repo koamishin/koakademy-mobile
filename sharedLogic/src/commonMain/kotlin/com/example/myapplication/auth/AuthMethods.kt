@@ -25,19 +25,27 @@ data class AuthMethods(
     val magicLink: Boolean = false,
     val emailOtp: Boolean = false,
     val passkeys: Boolean = false,
-    /** OAuth *web* client id the server uses to validate Google ID tokens; null disables native Google. */
+    /** OAuth *web* client id the server uses to validate Google ID tokens. */
     val googleClientId: String? = null,
+    /**
+     * True only when the campus explicitly registered an Android OAuth client (package + SHA-1)
+     * in Google Cloud Console for Credential Manager. Defaults to false so self-hosted KoAkademy
+     * servers use the zero-config themed Chrome Custom Tab OAuth flow instead of hitting Play Services
+     * error 28444 ("Developer console is not set up correctly").
+     */
+    val googleNativeEnabled: Boolean = false,
     /** Enabled Socialite providers (google, github, facebook, twitter, linkedin). */
     val socialProviders: List<SocialProvider> = emptyList(),
 ) {
-    val google: Boolean get() = !googleClientId.isNullOrBlank()
+    /** True when Android Credential Manager Google Sign-In should be attempted first. */
+    val google: Boolean get() = googleNativeEnabled && !googleClientId.isNullOrBlank()
     val hasPasswordlessEmail: Boolean get() = magicLink || emailOtp
 
-    /** Google provider entry advertised by the server (used for Custom Tab fallback when Credential Manager is unavailable). */
+    /** Google provider entry advertised by the server (used for Custom Tab OAuth / fallback). */
     val googleProvider: SocialProvider?
         get() = socialProviders.firstOrNull { it.key.equals("google", ignoreCase = true) }
 
-    /** Social providers that launch via native browser/Custom Tabs (non-Google, or Google without client_id). */
+    /** Social providers that launch via themed Chrome Custom Tabs (all providers unless native Google is opted in). */
     val webSocialProviders: List<SocialProvider>
         get() = socialProviders.filter { provider ->
             !(provider.key.equals("google", ignoreCase = true) && google)
@@ -130,6 +138,21 @@ private fun parseAuthLink(
 private val EmailShape = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
 
 fun isValidEmail(value: String): Boolean = EmailShape.matches(value.trim())
+
+/**
+ * Compares a deep-link callback's server origin against the currently selected campus server.
+ * Ignores scheme differences (`http` vs `https`) when host and port match (common behind TLS reverse proxies)
+ * while still rejecting callbacks from a different campus host.
+ */
+fun serverUrlsMatchCampus(callbackServer: String?, currentServer: String): Boolean {
+    if (callbackServer.isNullOrBlank()) return true
+    val normCallback = normalizeServerUrl(callbackServer) ?: callbackServer.trim().trimEnd('/')
+    val normCurrent = normalizeServerUrl(currentServer) ?: currentServer.trim().trimEnd('/')
+    if (normCallback.equals(normCurrent, ignoreCase = true)) return true
+    val cbAuthority = normCallback.substringAfter("://", normCallback).substringBefore('/').lowercase()
+    val curAuthority = normCurrent.substringAfter("://", normCurrent).substringBefore('/').lowercase()
+    return cbAuthority.isNotEmpty() && cbAuthority == curAuthority
+}
 
 /** Password policy shared by the reset & change-password forms (mirrors the web portal's 8-char minimum). */
 fun validateNewPassword(password: String, confirmation: String): String? = when {

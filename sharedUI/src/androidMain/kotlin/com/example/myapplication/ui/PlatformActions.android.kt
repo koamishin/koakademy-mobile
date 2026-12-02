@@ -132,10 +132,13 @@ private class AndroidPlatformActions(
         } else {
             intent
         }
-        if (activity == null) {
+        val act = activity
+        if (act == null) {
             target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(target) }
+        } else {
+            runCatching { act.startActivity(target) }
         }
-        runCatching { context.startActivity(target) }
     }
 
     override fun shareText(title: String, body: String) {
@@ -953,8 +956,20 @@ private class AndroidPlatformActions(
         block: suspend () -> NativeCredentialResult,
     ): NativeCredentialResult = try {
         block()
-    } catch (_: GetCredentialCancellationException) {
-        NativeCredentialResult.Cancelled
+    } catch (e: GetCredentialCancellationException) {
+        val msg = e.message.orEmpty()
+        val looksLikeSetupError = msg.contains("28444") ||
+            msg.contains("developer", ignoreCase = true) ||
+            msg.contains("console", ignoreCase = true) ||
+            msg.contains("not set up", ignoreCase = true) ||
+            msg.contains("reauth", ignoreCase = true) ||
+            msg.contains("[16]") ||
+            msg.contains("[10]")
+        if (looksLikeSetupError) {
+            NativeCredentialResult.Failure(msg.ifBlank { "Google Credential Manager is not configured for this app." })
+        } else {
+            NativeCredentialResult.Cancelled
+        }
     } catch (_: NoCredentialException) {
         NativeCredentialResult.Unavailable(
             "No saved credential was found on this device. Add one from your account settings on the web portal first.",
