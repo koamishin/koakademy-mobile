@@ -313,6 +313,9 @@ fun tabsFor(
 fun PortalScreen(
     account: PortalAccount,
     onOpenProfile: () -> Unit,
+    onOpenDocuments: (() -> Unit)? = null,
+    userAvatarUrl: String? = null,
+    localAvatarBytes: ByteArray? = null,
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     biometricLockEnabled: Boolean = false,
@@ -415,6 +418,8 @@ fun PortalScreen(
                 institution = institution,
                 subtitle = subtitle,
                 avatarLabel = account.avatarLabel(),
+                avatarUrl = userAvatarUrl,
+                localAvatarBytes = localAvatarBytes,
                 onOpenProfile = onOpenProfile,
                 syncState = syncState,
                 offlineOnlyMode = offlineOnlyMode,
@@ -509,6 +514,7 @@ fun PortalScreen(
                             innerPadding = contentPadding,
                             onOpenTab = ::openTab,
                             onOpenFacultySection = ::openFacultySection,
+                            onOpenDocuments = onOpenDocuments,
                         )
                     }
                 }
@@ -521,6 +527,8 @@ fun PortalScreen(
             account = account,
             institutionName = institution.name,
             institution = institution,
+            avatarUrl = userAvatarUrl,
+            localAvatarBytes = localAvatarBytes,
             onDismiss = { showCampusId = false },
         )
     }
@@ -659,6 +667,7 @@ private fun PortalSection(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
+    onOpenDocuments: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         when (tab) {
@@ -668,6 +677,7 @@ private fun PortalSection(
                 innerPadding = innerPadding,
                 institution = institution,
                 onOpenTab = onOpenTab,
+                onOpenDocuments = onOpenDocuments,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(

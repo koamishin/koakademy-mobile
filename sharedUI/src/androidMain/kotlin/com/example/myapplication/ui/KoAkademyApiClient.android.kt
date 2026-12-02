@@ -2401,3 +2401,205 @@ internal fun executeApiRequest(
     }
     return lastResponse ?: ApiHttpResponse(code = -1, error = "Request failed", method = method, endpoint = endpoint)
 }
+
+internal data class MultipartFilePart(
+    val fieldName: String,
+    val fileName: String,
+    val contentType: String,
+    val bytes: ByteArray,
+)
+
+internal data class BinaryHttpResponse(
+    val code: Int,
+    val bytes: ByteArray = ByteArray(0),
+    val contentType: String? = null,
+    val fileName: String? = null,
+    val errorResponse: ApiHttpResponse? = null,
+)
+
+internal fun executeMultipartApiRequest(
+    endpoint: String,
+    bearerToken: String,
+    fields: Map<String, String> = emptyMap(),
+    filePart: MultipartFilePart,
+    connectTimeoutMs: Int = 15_000,
+    readTimeoutMs: Int = 45_000,
+): ApiHttpResponse {
+    val startedAt = System.currentTimeMillis()
+    val timestamp = currentTimestampLabel()
+    val boundary = "----KoAkademyUpload${System.currentTimeMillis()}${System.nanoTime()}"
+    var conn: HttpURLConnection? = null
+    return try {
+        val safeFileName = filePart.fileName
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace("\"", "_")
+            .ifBlank { "upload.bin" }
+        val safeContentType = filePart.contentType
+            .replace("\r", "")
+            .replace("\n", "")
+            .ifBlank { "application/octet-stream" }
+
+        conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            instanceFollowRedirects = true
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("Authorization", "Bearer $bearerToken")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+
+            outputStream.use { out ->
+                fields.forEach { (rawName, value) ->
+                    val safeName = rawName.replace("\r", "").replace("\n", "").replace("\"", "")
+                    val partHeader = buildString {
+                        append("--").append(boundary).append("\r\n")
+                        append("Content-Disposition: form-data; name=\"").append(safeName).append("\"\r\n")
+                        append("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
+                        append(value).append("\r\n")
+                    }
+                    out.write(partHeader.toByteArray(Charsets.UTF_8))
+                }
+
+                val safeField = filePart.fieldName.replace("\r", "").replace("\n", "").replace("\"", "")
+                val fileHeader = buildString {
+                    append("--").append(boundary).append("\r\n")
+                    append("Content-Disposition: form-data; name=\"").append(safeField)
+                    append("\"; filename=\"").append(safeFileName).append("\"\r\n")
+                    append("Content-Type: ").append(safeContentType).append("\r\n\r\n")
+                }
+                out.write(fileHeader.toByteArray(Charsets.UTF_8))
+                out.write(filePart.bytes)
+                out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+
+        val code = conn.responseCode
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        val contentType = conn.contentType?.trim()?.takeIf { it.isNotEmpty() }
+        val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
+        val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val requestId = listOf("X-Request-Id", "X-Correlation-Id", "X-Trace-Id", "CF-Ray")
+            .firstNotNullOfOrNull { header -> conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() } }
+        val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+        ApiHttpResponse(
+            code = code,
+            body = text,
+            method = "POST",
+            endpoint = endpoint,
+            finalUrl = finalUrl,
+            httpReason = httpReason,
+            contentType = contentType,
+            requestId = requestId,
+            retryAfter = retryAfter,
+            durationMs = durationMs,
+            timestamp = timestamp,
+            readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+        )
+    } catch (e: Exception) {
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        ApiHttpResponse(
+            code = -1,
+            error = e.localizedMessage ?: "Upload failed",
+            method = "POST",
+            endpoint = endpoint,
+            exceptionClass = e::class.java.simpleName,
+            durationMs = durationMs,
+            timestamp = timestamp,
+            readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+        )
+    } finally {
+        conn?.disconnect()
+    }
+}
+
+internal fun executeBinaryGetRequest(
+    endpoint: String,
+    bearerToken: String,
+    connectTimeoutMs: Int = 12_000,
+    readTimeoutMs: Int = 35_000,
+): BinaryHttpResponse {
+    val startedAt = System.currentTimeMillis()
+    val timestamp = currentTimestampLabel()
+    var conn: HttpURLConnection? = null
+    return try {
+        conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "*/*")
+            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("Authorization", "Bearer $bearerToken")
+        }
+        val code = conn.responseCode
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        val contentType = conn.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
+        val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val requestId = listOf("X-Request-Id", "X-Correlation-Id", "CF-Ray")
+            .firstNotNullOfOrNull { header -> conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() } }
+
+        if (code in 200..299) {
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val disposition = conn.getHeaderField("Content-Disposition")
+            val parsedName = disposition?.let { header ->
+                Regex("""filename\*?=(?:UTF-8''|")?([^";\r\n]+)""", RegexOption.IGNORE_CASE)
+                    .find(header)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.trim()
+                    ?.trim('"')
+            }
+            BinaryHttpResponse(
+                code = code,
+                bytes = bytes,
+                contentType = contentType,
+                fileName = parsedName,
+            )
+        } else {
+            val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            BinaryHttpResponse(
+                code = code,
+                contentType = contentType,
+                errorResponse = ApiHttpResponse(
+                    code = code,
+                    body = errBody,
+                    method = "GET",
+                    endpoint = endpoint,
+                    finalUrl = finalUrl,
+                    httpReason = httpReason,
+                    contentType = contentType,
+                    requestId = requestId,
+                    durationMs = durationMs,
+                    timestamp = timestamp,
+                    readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+                ),
+            )
+        }
+    } catch (e: Exception) {
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        BinaryHttpResponse(
+            code = -1,
+            errorResponse = ApiHttpResponse(
+                code = -1,
+                error = e.localizedMessage ?: "Download failed",
+                method = "GET",
+                endpoint = endpoint,
+                exceptionClass = e::class.java.simpleName,
+                durationMs = durationMs,
+                timestamp = timestamp,
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            ),
+        )
+    } finally {
+        conn?.disconnect()
+    }
+}

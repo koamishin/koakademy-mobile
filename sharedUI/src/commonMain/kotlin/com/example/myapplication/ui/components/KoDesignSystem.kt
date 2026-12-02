@@ -118,6 +118,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoPickedImagePreview
+import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.theme.KoMotion
@@ -1376,6 +1378,8 @@ fun KoPortalHeader(
     avatarLabel: String,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier,
+    avatarUrl: String? = null,
+    localAvatarBytes: ByteArray? = null,
     syncState: PortalSyncState = PortalSyncState.Demo,
     offlineOnlyMode: Boolean = false,
     onToggleOfflineMode: ((Boolean) -> Unit)? = null,
@@ -1567,11 +1571,37 @@ fun KoPortalHeader(
             color = colors.primaryContainer,
             contentColor = colors.onPrimaryContainer,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = avatarLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                )
+            when {
+                localAvatarBytes != null -> {
+                    KoPickedImagePreview(
+                        bytes = localAvatarBytes,
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                !avatarUrl.isNullOrBlank() -> {
+                    KoRemotePhoto(
+                        url = avatarUrl,
+                        contentDescription = "Profile photo",
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            Text(
+                                text = avatarLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        },
+                    )
+                }
+
+                else -> {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = avatarLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
             }
         }
     }

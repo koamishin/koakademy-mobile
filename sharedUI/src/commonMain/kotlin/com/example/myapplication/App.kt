@@ -34,12 +34,14 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.server.saveInstitutionConfig
+import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
 import com.example.myapplication.ui.fetchStudentPortalFromServer
+import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.logoutFromKoAkademy
 import com.example.myapplication.ui.parseCachedAccount
 import com.example.myapplication.ui.parseCachedAdminPortal
@@ -56,6 +58,7 @@ import com.example.myapplication.ui.portal.PortalScreen
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.ServerConnectSheet
 import com.example.myapplication.ui.profile.ProfileScreen
+import com.example.myapplication.ui.profile.ProfileTab
 import com.example.myapplication.ui.theme.AppTheme
 import com.example.myapplication.ui.update.AppUpdateHost
 import kotlinx.coroutines.launch
@@ -65,7 +68,10 @@ private sealed interface Destination {
     data object FindSchool : Destination
     data object Login : Destination
     data class Home(val account: String) : Destination
-    data class Profile(val account: String) : Destination
+    data class Profile(
+        val account: String,
+        val initialTab: ProfileTab = ProfileTab.Personal,
+    ) : Destination
 }
 
 /**
@@ -99,8 +105,8 @@ private class AppSession(
         destination = Destination.Login
     }
 
-    fun openProfile(account: String) {
-        destination = Destination.Profile(account)
+    fun openProfile(account: String, initialTab: ProfileTab = ProfileTab.Personal) {
+        destination = Destination.Profile(account, initialTab)
     }
 
     fun closeProfile(account: String) {
@@ -160,6 +166,8 @@ fun App(
     var lastSyncedAt by remember(preferences) {
         mutableStateOf(preferences.lastSyncedAt)
     }
+    var liveAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var localDemoAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
     var manualSyncNonce by remember { mutableIntStateOf(0) }
     var syncState by remember {
         mutableStateOf<PortalSyncState>(
@@ -195,6 +203,18 @@ fun App(
         }
     }
 
+    LaunchedEffect(authToken, institution.serverUrl, institution.isDemo) {
+        val token = authToken
+        if (institution.isDemo || institution.serverUrl.isBlank() || token.isNullOrBlank()) {
+            liveAvatarUrl = null
+            return@LaunchedEffect
+        }
+        when (val res = fetchUserProfile(institution.serverUrl, token)) {
+            is KoApiResult.Success -> liveAvatarUrl = res.value.avatarUrl
+            is KoApiResult.Failure -> Unit
+        }
+    }
+
     fun applyInstitution(
         selected: InstitutionBrandConfig,
         setAsDefault: Boolean,
@@ -215,6 +235,8 @@ fun App(
             liveStudentData = null
             liveFacultyData = null
             liveAdminData = null
+            liveAvatarUrl = null
+            localDemoAvatarBytes = null
             lastSyncedAt = null
             syncState = if (selected.isDemo || selected.serverUrl.isBlank()) {
                 PortalSyncState.Demo
@@ -435,6 +457,8 @@ fun App(
             liveStudentData = null
             liveFacultyData = null
             liveAdminData = null
+            liveAvatarUrl = null
+            localDemoAvatarBytes = null
             lastSyncedAt = null
             manualSyncNonce = 0
             syncState = PortalSyncState.Demo
@@ -591,7 +615,14 @@ fun App(
                         lastSyncedAt = lastSyncedAt,
                         onRetrySync = { manualSyncNonce++ },
                         onSignInAgain = ::signOutCleanly,
+                        userAvatarUrl = liveAvatarUrl,
+                        localAvatarBytes = localDemoAvatarBytes,
                         onOpenProfile = { session.openProfile(destination.account) },
+                        onOpenDocuments = if (resolvedAccount.role == PortalRole.Student) {
+                            { session.openProfile(destination.account, ProfileTab.Documents) }
+                        } else {
+                            null
+                        },
                     )
                 }
 
@@ -643,6 +674,12 @@ fun App(
                         appVersionName = brand.appVersionName,
                         updateRepo = brand.updateRepo,
                         onCheckForUpdates = { updateCheckNonce++ },
+                        initialTab = destination.initialTab,
+                        localDemoAvatarBytes = localDemoAvatarBytes,
+                        onAvatarUpdated = { avatarUrl, localBytes ->
+                            liveAvatarUrl = avatarUrl
+                            localDemoAvatarBytes = localBytes
+                        },
                     )
                 }
             }

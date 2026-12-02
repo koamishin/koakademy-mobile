@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -128,6 +129,7 @@ fun StudentHomeScreen(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    onOpenDocuments: (() -> Unit)? = null,
 ) {
     val canViewSchedule = institution.supports(KoCapabilities.STUDENT_SCHEDULE)
     val canViewGrades = institution.supports(KoCapabilities.STUDENT_GRADES)
@@ -425,6 +427,58 @@ fun StudentHomeScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (onOpenDocuments != null) {
+            KoBentoTile(
+                tone = BentoTone.Cobalt,
+                shape = RoundedCornerShape(24.dp),
+                onClick = onOpenDocuments,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconBadge(
+                        icon = Icons.Outlined.FolderShared,
+                        size = 42.dp,
+                        containerColor = colors.primary.copy(alpha = 0.14f),
+                        contentColor = colors.primary,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Records & Documents",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "Upload ID photo, PSA, Form 138 & track registrar verification",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primary.copy(alpha = 0.14f),
+                        contentColor = colors.primary,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = "Open student documents",
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }

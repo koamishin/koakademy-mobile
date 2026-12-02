@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -65,6 +66,8 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.ui.DeviceAuthCapability
 import com.example.myapplication.ui.InstitutionLogoBadge
+import com.example.myapplication.ui.KoPickedImagePreview
+import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.HeroOrbits
@@ -84,6 +87,8 @@ fun DigitalCampusIdSheet(
     account: PortalAccount,
     institutionName: String = "KoAkademy",
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview().copy(name = institutionName),
+    avatarUrl: String? = null,
+    localAvatarBytes: ByteArray? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -170,11 +175,37 @@ fun DigitalCampusIdSheet(
                                     color = onHero.copy(alpha = 0.18f),
                                     contentColor = onHero,
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = account.avatarLabel(),
-                                            style = MaterialTheme.typography.titleLarge,
-                                        )
+                                    when {
+                                        localAvatarBytes != null -> {
+                                            KoPickedImagePreview(
+                                                bytes = localAvatarBytes,
+                                                contentDescription = "Campus ID photo",
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+
+                                        !avatarUrl.isNullOrBlank() -> {
+                                            KoRemotePhoto(
+                                                url = avatarUrl,
+                                                contentDescription = "Campus ID photo",
+                                                modifier = Modifier.fillMaxSize(),
+                                                fallback = {
+                                                    Text(
+                                                        text = account.avatarLabel(),
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                    )
+                                                },
+                                            )
+                                        }
+
+                                        else -> {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = account.avatarLabel(),
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(14.dp))

@@ -329,6 +329,74 @@ actual suspend fun logoutAllDevices(
     KoApiResult.Success(msg)
 }
 
+actual suspend fun uploadUserAvatar(
+    serverUrl: String,
+    bearerToken: String,
+    file: PickedMediaFile,
+): KoApiResult<UserProfileSnapshot> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val res = executeMultipartApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/avatar",
+        bearerToken = bearerToken,
+        filePart = MultipartFilePart(
+            fieldName = "avatar",
+            fileName = file.fileName,
+            contentType = file.mimeType,
+            bytes = file.bytes,
+        ),
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure(
+            "Profile photo upload is not enabled on this campus server yet.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not upload profile photo")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val parsed = parseUserProfileSnapshot(res.body)
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode updated profile", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun removeUserAvatar(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<UserProfileSnapshot> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/avatar",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure(
+            "Profile photo management is not enabled on this campus server yet.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not remove profile photo")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val parsed = parseUserProfileSnapshot(res.body)
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode updated profile", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(parsed)
+}
+
 internal fun parseUserProfileSnapshot(json: String): UserProfileSnapshot? {
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val data = root.obj("data") ?: root

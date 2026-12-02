@@ -381,3 +381,16 @@ expect suspend fun logoutAllDevices(
     serverUrl: String,
     bearerToken: String,
 ): KoApiResult<String>
+
+/** `POST /api/v1/profile/avatar` — uploads a new profile photo and returns the refreshed profile. */
+expect suspend fun uploadUserAvatar(
+    serverUrl: String,
+    bearerToken: String,
+    file: PickedMediaFile,
+): KoApiResult<UserProfileSnapshot>
+
+/** `DELETE /api/v1/profile/avatar` — removes the user's current profile photo. */
+expect suspend fun removeUserAvatar(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<UserProfileSnapshot>

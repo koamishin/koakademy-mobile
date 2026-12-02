@@ -6,10 +6,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
@@ -61,6 +66,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -104,6 +110,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -129,9 +136,12 @@ import com.example.myapplication.ui.DeviceAuthCapability
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoErrorDiagnosticsStore
+import com.example.myapplication.ui.KoPickedImagePreview
+import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.StudentDocumentVault
 import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
 import com.example.myapplication.ui.auth.ChangePasswordSheet
@@ -142,6 +152,7 @@ import com.example.myapplication.ui.components.KoErrorLogSheet
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.fetchActiveDeviceTokens
+import com.example.myapplication.ui.fetchStudentDocuments
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.fetchUserTermPreferences
 import com.example.myapplication.ui.portal.DigitalCampusIdSheet
@@ -151,13 +162,16 @@ import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.portal.rememberDeviceAuthCapability
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.sampleActiveDeviceTokens
+import com.example.myapplication.ui.sampleStudentDocumentVault
 import com.example.myapplication.ui.sampleUserProfileFor
 import com.example.myapplication.ui.theme.AppTheme
+import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.theme.themePalette
 import com.example.myapplication.auth.AppTheme as AppColorTheme
 
-private enum class ProfileTab(val label: String, val icon: ImageVector) {
+enum class ProfileTab(val label: String, val icon: ImageVector) {
     Personal("Personal", Icons.Outlined.Person),
+    Documents("Documents", Icons.Outlined.FolderShared),
     Security("Security", Icons.Outlined.Security),
     Settings("Settings", Icons.Outlined.Settings),
 }
@@ -201,6 +215,9 @@ fun ProfileScreen(
     appVersionName: String = "",
     updateRepo: String = "",
     onCheckForUpdates: (() -> Unit)? = null,
+    initialTab: ProfileTab = ProfileTab.Personal,
+    localDemoAvatarBytes: ByteArray? = null,
+    onAvatarUpdated: (avatarUrl: String?, localBytes: ByteArray?) -> Unit = { _, _ -> },
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -209,8 +226,18 @@ fun ProfileScreen(
     }
     val isLive = liveToken != null
     val isFaculty = account.role == PortalRole.Faculty
+    val isStudent = account.role == PortalRole.Student
+    val availableTabs = remember(isStudent) {
+        if (isStudent) {
+            listOf(ProfileTab.Personal, ProfileTab.Documents, ProfileTab.Security, ProfileTab.Settings)
+        } else {
+            listOf(ProfileTab.Personal, ProfileTab.Security, ProfileTab.Settings)
+        }
+    }
 
-    var selectedTab by rememberSaveable { mutableStateOf(ProfileTab.Personal) }
+    var selectedTab by rememberSaveable(initialTab, isStudent) {
+        mutableStateOf(if (initialTab in availableTabs) initialTab else ProfileTab.Personal)
+    }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var profile by remember(account.id, isLive) {
         mutableStateOf(
@@ -224,6 +251,9 @@ fun ProfileScreen(
             },
         )
     }
+    var localAvatarPreview by remember(account.id, localDemoAvatarBytes) {
+        mutableStateOf(localDemoAvatarBytes)
+    }
     var profileLoading by remember { mutableStateOf(isLive) }
     var profileError by remember { mutableStateOf<String?>(null) }
     var profileApiError by remember { mutableStateOf<KoApiError?>(null) }
@@ -231,6 +261,20 @@ fun ProfileScreen(
     var showErrorLogSheet by rememberSaveable { mutableStateOf(false) }
     var saveBanner by remember { mutableStateOf<String?>(null) }
     val recordedErrorEntries by KoErrorDiagnosticsStore.entries.collectAsState()
+
+    var documentVault by remember(account.id, isLive, isStudent) {
+        mutableStateOf(
+            when {
+                !isStudent -> null
+                isLive -> null
+                else -> sampleStudentDocumentVault(account)
+            },
+        )
+    }
+    var documentsLoading by remember(isStudent, isLive) { mutableStateOf(isStudent && isLive) }
+    var documentsError by remember { mutableStateOf<String?>(null) }
+    var documentsApiError by remember { mutableStateOf<KoApiError?>(null) }
+    var selectedDocumentKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     var termPrefs by remember { mutableStateOf(UserTermPreferences()) }
     var deviceTokens by remember(isLive) {
@@ -245,6 +289,7 @@ fun ProfileScreen(
     var reminderStatus by remember { mutableStateOf<String?>(null) }
 
     var showCampusId by rememberSaveable { mutableStateOf(false) }
+    var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var showEditAccountSheet by rememberSaveable { mutableStateOf(false) }
     var studentPersonalEditSection by rememberSaveable { mutableStateOf<StudentPersonalEditSection?>(null) }
     var showEditFacultySheet by rememberSaveable { mutableStateOf(false) }
@@ -255,20 +300,37 @@ fun ProfileScreen(
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce) {
+    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent) {
         if (liveToken == null) {
             profileLoading = false
+            documentsLoading = false
             return@LaunchedEffect
         }
         profileLoading = true
         profileError = null
         profileApiError = null
         when (val res = fetchUserProfile(institution.serverUrl, liveToken)) {
-            is KoApiResult.Success -> profile = res.value
+            is KoApiResult.Success -> {
+                profile = res.value
+                onAvatarUpdated(res.value.avatarUrl, null)
+            }
             is KoApiResult.Failure -> if (!res.unsupported) {
                 profileError = res.message
                 profileApiError = res.error
             }
+        }
+        if (isStudent) {
+            documentsLoading = true
+            documentsError = null
+            documentsApiError = null
+            when (val docsRes = fetchStudentDocuments(institution.serverUrl, liveToken)) {
+                is KoApiResult.Success -> documentVault = docsRes.value
+                is KoApiResult.Failure -> {
+                    documentsError = docsRes.message
+                    documentsApiError = docsRes.error
+                }
+            }
+            documentsLoading = false
         }
         when (val termRes = fetchUserTermPreferences(institution.serverUrl, liveToken)) {
             is KoApiResult.Success -> termPrefs = termRes.value
@@ -355,6 +417,8 @@ fun ProfileScreen(
             ProfileEditorialHeader(
                 account = account,
                 profile = profile,
+                localAvatarBytes = localAvatarPreview,
+                onEditPhoto = { showPhotoSheet = true },
                 onEditAccount = { showEditAccountSheet = true },
                 onOpenCampusId = { showCampusId = true },
             )
@@ -415,12 +479,20 @@ fun ProfileScreen(
 
             // Genuine Material 3 Expressive Connected Toggle Button Group
             ProfileExpressiveTabBar(
+                tabs = availableTabs,
                 selected = selectedTab,
+                documentsAttentionCount = documentVault?.summary?.actionNeededCount ?: 0,
                 onSelect = { selectedTab = it },
             )
 
             AnimatedContent(
                 targetState = selectedTab,
+                transitionSpec = {
+                    val forward = availableTabs.indexOf(targetState) >= availableTabs.indexOf(initialState)
+                    val offset = if (forward) 1 else -1
+                    (slideInHorizontally { width -> (width / 10) * offset } + fadeIn()) togetherWith
+                        (slideOutHorizontally { width -> -(width / 14) * offset } + fadeOut())
+                },
                 label = "profileExpressiveTabContent",
             ) { tab ->
                 Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -437,6 +509,17 @@ fun ProfileScreen(
                             onEditFaculty = { showEditFacultySheet = true },
                             onTermUpdated = { termPrefs = it },
                             onSyncNow = onSyncNow,
+                        )
+
+                        ProfileTab.Documents -> StudentDocumentsTabContent(
+                            vault = documentVault,
+                            loading = documentsLoading,
+                            errorMessage = documentsError,
+                            apiError = documentsApiError,
+                            liveToken = liveToken,
+                            onRetry = { refreshNonce++ },
+                            onInspectError = { err -> inspectedError = err },
+                            onSelectSlot = { slot -> selectedDocumentKey = slot.key },
                         )
 
                         ProfileTab.Security -> SecurityTabContent(
@@ -513,7 +596,48 @@ fun ProfileScreen(
         DigitalCampusIdSheet(
             account = account.copy(name = profile.name.ifBlank { account.name }),
             institution = institution,
+            avatarUrl = profile.avatarUrl,
+            localAvatarBytes = localAvatarPreview,
             onDismiss = { showCampusId = false },
+        )
+    }
+
+    if (showPhotoSheet) {
+        ProfilePhotoSheet(
+            account = account,
+            profile = profile,
+            localDemoAvatarBytes = localAvatarPreview,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onAvatarSaved = { updatedProfile, localBytes, message ->
+                profile = updatedProfile
+                localAvatarPreview = localBytes
+                onAvatarUpdated(updatedProfile.avatarUrl, localBytes)
+                saveBanner = message
+            },
+            onDismiss = { showPhotoSheet = false },
+        )
+    }
+
+    val activeDocSlot = selectedDocumentKey?.let { key ->
+        documentVault?.documents?.firstOrNull { it.key == key }
+    }
+    if (activeDocSlot != null) {
+        StudentDocumentDetailSheet(
+            slot = activeDocSlot,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            onVaultUpdated = { updatedVault, localUpload, localRemoved, message ->
+                when {
+                    updatedVault != null -> documentVault = updatedVault
+                    localUpload != null -> documentVault = documentVault?.withLocalUpload(activeDocSlot.key, localUpload)
+                    localRemoved -> documentVault = documentVault?.withLocalRemoval(activeDocSlot.key)
+                }
+                saveBanner = message
+            },
+            onDismiss = { selectedDocumentKey = null },
         )
     }
 
@@ -737,15 +861,15 @@ private fun ProfileExpressiveTopBar(
 private fun ProfileEditorialHeader(
     account: PortalAccount,
     profile: UserProfileSnapshot,
+    localAvatarBytes: ByteArray?,
+    onEditPhoto: () -> Unit,
     onEditAccount: () -> Unit,
     onOpenCampusId: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val avatarShape = when (account.role) {
-        PortalRole.Student -> MaterialShapes.Cookie9Sided.toShape()
-        PortalRole.Faculty -> MaterialShapes.Clover4Leaf.toShape()
-        PortalRole.Admin -> MaterialShapes.SoftBurst.toShape()
-    }
+    val avatarShape = expressiveAvatarShapeFor(account.role)
+    val avatarInteraction = remember { MutableInteractionSource() }
+    val avatarScale = pressScale(avatarInteraction, pressedScale = 0.94f)
     val displayName = profile.name.ifBlank { account.name ?: "Institutional account" }
     val primarySubtitle = when (account.role) {
         PortalRole.Student -> listOfNotNull(
@@ -783,11 +907,19 @@ private fun ProfileEditorialHeader(
                 .padding(horizontal = 22.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Sculptural M3 Expressive Organic Avatar with floating edit pill
+            // Sculptural M3 Expressive Organic Avatar with floating camera badge
             Box(
                 modifier = Modifier
                     .size(114.dp)
-                    .clickable(onClick = onEditAccount),
+                    .graphicsLayer {
+                        scaleX = avatarScale
+                        scaleY = avatarScale
+                    }
+                    .clickable(
+                        interactionSource = avatarInteraction,
+                        indication = null,
+                        onClick = onEditPhoto,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -801,12 +933,40 @@ private fun ProfileEditorialHeader(
                     color = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = account.copy(name = displayName).avatarLabel(),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
+                    val initials = account.copy(name = displayName).avatarLabel()
+                    when {
+                        localAvatarBytes != null -> {
+                            KoPickedImagePreview(
+                                bytes = localAvatarBytes,
+                                contentDescription = "$displayName profile photo",
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        !profile.avatarUrl.isNullOrBlank() -> {
+                            KoRemotePhoto(
+                                url = profile.avatarUrl,
+                                contentDescription = "$displayName profile photo",
+                                modifier = Modifier.fillMaxSize(),
+                                fallback = {
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.headlineLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                },
+                            )
+                        }
+
+                        else -> {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                 }
                 Surface(
@@ -820,8 +980,8 @@ private fun ProfileEditorialHeader(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit profile",
+                            imageVector = Icons.Outlined.PhotoCamera,
+                            contentDescription = "Change profile photo",
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1007,11 +1167,13 @@ private fun ProfileCompletenessBanner(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileExpressiveTabBar(
+    tabs: List<ProfileTab>,
     selected: ProfileTab,
+    documentsAttentionCount: Int,
     onSelect: (ProfileTab) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tabs = ProfileTab.entries
+    val compactStacked = tabs.size >= 4
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -1033,21 +1195,55 @@ private fun ProfileExpressiveTabBar(
                     checkedContainerColor = colors.primary,
                     checkedContentColor = colors.onPrimary,
                 ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                contentPadding = if (compactStacked) {
+                    PaddingValues(horizontal = 4.dp, vertical = 10.dp)
+                } else {
+                    PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+                },
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = tab.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = tab.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (compactStacked) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            if (tab == ProfileTab.Documents && documentsAttentionCount > 0 && !checked) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.error),
+                                )
+                            }
+                        }
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
