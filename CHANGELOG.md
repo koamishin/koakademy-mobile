@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.6] - 2026-12-02
+
+### What's New
+- **admin**: Redesign Admin Pulse with cardless editorial Material 3 Expressive layout (`8c43711`)
+  - Replace floating gradient Pulse hero card with full-bleed sculpted tonal EditorialPulseStage (asymmetric 40dp/14dp bottom sweep, upper-right architectural contour rings, and live-morphing MaterialShapes status token)
+  - Convert hero tuition progress and KPI chips into an open LinearWavyProgressIndicator row and hairline-ruled 3-column KPI ledger
+  - Add backwards-compatible edge-to-edge padding options to PortalPage so the quick workflow KoMorphChip ribbon scrolls cleanly across the viewport and includes Rooms access
+  - Redesign AdminPulseAnalyticsDeck (Finance, Programs, Campus, Traffic) into cardless open-canvas views with baseline-ruled capsule charts and hairline-divided metric ledgers
+  - Replace the boxed Latest Campus Alert card with a hairline-separated left-accent EditorialLatestAlertStrip
+
 ## [v0.5.5] - 2026-12-02
 
 ### What's New
@@ -173,7 +183,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.6...HEAD
+[v0.5.6]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.5...v0.5.6
 [v0.5.5]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.4...v0.5.5
 [v0.5.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...v0.5.4
 [v0.5.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...v0.5.3
