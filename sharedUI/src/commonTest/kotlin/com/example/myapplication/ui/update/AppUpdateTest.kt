@@ -64,4 +64,65 @@ class AppUpdateTest {
         assertNull(parseLatestRelease("""{"tag_name":"v1","assets":[{"name":"a.apk","browser_download_url":"http://x/a.apk"}]}"""))
         assertNull(parseLatestRelease("not json"))
     }
+
+    @Test
+    fun parsesReleaseChangelogEvenWithoutApkAndMatchesInstalledVersion() {
+        assertEquals(
+            "https://api.github.com/repos/koamishin/koakademy-mobile/releases/tags/v0.4.0",
+            releaseByTagApiUrl("koamishin/koakademy-mobile", "v0.4.0"),
+        )
+
+        val releaseJson = """
+            {
+              "tag_name": "v0.4.0",
+              "name": "KoAkademy Mobile v0.4.0",
+              "draft": false,
+              "prerelease": false,
+              "published_at": "2026-12-02T01:59:30Z",
+              "html_url": "https://github.com/koamishin/koakademy-mobile/releases/tag/v0.4.0",
+              "body": "## What's Changed\n* feat(profile): add M3 Expressive profile photo studio by @koamishin in https://github.com/koamishin/koakademy-mobile/pull/42\n* fix(api): handle boolean error flags\n\n**Full Changelog**: https://github.com/koamishin/koakademy-mobile/compare/v0.3.5...v0.4.0",
+              "assets": []
+            }
+        """.trimIndent()
+
+        val info = assertNotNull(parseReleaseChangelog(releaseJson, "0.4.0", "koamishin/koakademy-mobile"))
+        assertEquals("v0.4.0", info.tag)
+        assertEquals("0.4.0", info.versionName)
+        assertEquals("Dec 2, 2026", info.publishedAt)
+        assertTrue(info.matchesInstalledVersion)
+        assertFalse(info.fromFallback)
+
+        val parsedNotes = parseReleaseNotesMarkdown(info.notes)
+        assertEquals(1, parsedNotes.sections.size)
+        assertEquals("What's Changed", parsedNotes.sections[0].heading)
+        assertEquals(2, parsedNotes.sections[0].items.size)
+        assertEquals("Add M3 Expressive profile photo studio", parsedNotes.sections[0].items[0].text)
+        assertEquals("#42", parsedNotes.sections[0].items[0].badge)
+        assertEquals("Handle boolean error flags", parsedNotes.sections[0].items[1].text)
+        assertEquals("Fix", parsedNotes.sections[0].items[1].badge)
+        assertEquals(
+            "https://github.com/koamishin/koakademy-mobile/compare/v0.3.5...v0.4.0",
+            parsedNotes.fullChangelogUrl,
+        )
+    }
+
+    @Test
+    fun releaseChangelogListPrefersMatchingVersionOverNewerTag() {
+        val listJson = """
+            [
+              {"tag_name":"v0.5.0","draft":false,"name":"v0.5.0","body":"- Future release"},
+              {"tag_name":"v0.4.0","draft":false,"name":"v0.4.0","body":"- Current installed notes"},
+              {"tag_name":"v0.3.5","draft":false,"name":"v0.3.5","body":"- Older notes"}
+            ]
+        """.trimIndent()
+
+        val matched = assertNotNull(parseReleaseChangelogFromList(listJson, "0.4.0", "koamishin/koakademy-mobile"))
+        assertEquals("0.4.0", matched.versionName)
+        assertTrue(matched.matchesInstalledVersion)
+        assertTrue(matched.notes.contains("Current installed notes"))
+
+        val fallback = embeddedReleaseChangelogFor("0.4.0", "koamishin/koakademy-mobile")
+        assertTrue(fallback.fromFallback)
+        assertTrue(parseReleaseNotesMarkdown(fallback.notes).sections.isNotEmpty())
+    }
 }

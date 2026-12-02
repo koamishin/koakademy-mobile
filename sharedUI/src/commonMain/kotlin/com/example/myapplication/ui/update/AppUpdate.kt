@@ -54,6 +54,41 @@ fun updateReleasesListApiUrl(repo: String): String {
     return "https://api.github.com/repos/$slug/releases?per_page=5"
 }
 
+/** Exact tag lookup for the currently installed release's changelog notes. */
+fun releaseByTagApiUrl(repo: String, tag: String): String {
+    val slug = normalizeUpdateRepo(repo) ?: repo.trim().trim('/')
+    val cleanTag = tag.trim().trim('/')
+    return "https://api.github.com/repos/$slug/releases/tags/$cleanTag"
+}
+
+/** Release changelog payload shown in the About screen. */
+data class ReleaseChangelogInfo(
+    val tag: String,
+    val versionName: String,
+    val title: String,
+    val publishedAt: String? = null,
+    val notes: String = "",
+    val pageUrl: String = "",
+    val repoSlug: String = "",
+    val matchesInstalledVersion: Boolean = true,
+    val fromFallback: Boolean = false,
+)
+
+data class ChangelogBullet(
+    val text: String,
+    val badge: String? = null,
+)
+
+data class ChangelogSection(
+    val heading: String?,
+    val items: List<ChangelogBullet>,
+)
+
+data class ParsedReleaseNotes(
+    val sections: List<ChangelogSection>,
+    val fullChangelogUrl: String? = null,
+)
+
 private fun versionParts(raw: String): List<Int> {
     val core = raw.trim().trimStart('v', 'V').substringBefore('-').substringBefore('+')
     return core.split('.').map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
@@ -145,4 +180,271 @@ suspend fun checkForAppUpdate(
     } else {
         AppUpdateCheckResult.UpToDate(info.versionName, slug)
     }
+}
+
+private fun formatReleaseIsoDate(raw: String?): String? {
+    val datePart = raw?.trim()?.substringBefore('T')?.takeIf { it.length == 10 } ?: return null
+    val parts = datePart.split('-')
+    if (parts.size != 3) return null
+    val year = parts[0].toIntOrNull() ?: return null
+    val month = parts[1].toIntOrNull() ?: return null
+    val day = parts[2].toIntOrNull() ?: return null
+    val monthLabel = when (month) {
+        1 -> "Jan"
+        2 -> "Feb"
+        3 -> "Mar"
+        4 -> "Apr"
+        5 -> "May"
+        6 -> "Jun"
+        7 -> "Jul"
+        8 -> "Aug"
+        9 -> "Sep"
+        10 -> "Oct"
+        11 -> "Nov"
+        12 -> "Dec"
+        else -> return null
+    }
+    return "$monthLabel $day, $year"
+}
+
+private fun parseReleaseChangelogObj(
+    root: KoJson.Obj,
+    installedVersion: String,
+    repoSlug: String,
+): ReleaseChangelogInfo? {
+    if (root.bool("draft")) return null
+    val tag = root.str("tag_name")?.trim().orEmpty()
+    if (tag.isEmpty()) return null
+    val versionName = tag.trimStart('v', 'V').ifBlank { tag }
+    val title = root.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: "Release $tag"
+    val body = root.str("body").orEmpty().trim()
+    val pageUrl = root.str("html_url")?.trim().orEmpty()
+    val publishedAt = formatReleaseIsoDate(root.str("published_at") ?: root.str("created_at"))
+    val matches = installedVersion.isNotBlank() && compareVersions(versionName, installedVersion) == 0
+
+    return ReleaseChangelogInfo(
+        tag = tag,
+        versionName = versionName,
+        title = title,
+        publishedAt = publishedAt,
+        notes = body,
+        pageUrl = pageUrl,
+        repoSlug = repoSlug,
+        matchesInstalledVersion = matches,
+        fromFallback = false,
+    )
+}
+
+/** Parses a single GitHub release JSON object for changelog display (does not require an APK asset). */
+internal fun parseReleaseChangelog(
+    json: String,
+    installedVersion: String,
+    repoSlug: String = "",
+): ReleaseChangelogInfo? {
+    val root = parseKoJson(json) as? KoJson.Obj ?: return null
+    return parseReleaseChangelogObj(root, installedVersion, repoSlug)
+}
+
+/** Parses a GitHub releases array, preferring an exact match for [installedVersion] before falling back to newest. */
+internal fun parseReleaseChangelogFromList(
+    json: String,
+    installedVersion: String,
+    repoSlug: String = "",
+): ReleaseChangelogInfo? {
+    val arr = parseKoJson(json) as? KoJson.Arr ?: return null
+    val releases = arr.items
+        .mapNotNull { it as? KoJson.Obj }
+        .mapNotNull { parseReleaseChangelogObj(it, installedVersion, repoSlug) }
+    if (releases.isEmpty()) return null
+    return releases.firstOrNull { it.matchesInstalledVersion }
+        ?: releases.maxWithOrNull { a, b -> compareVersions(a.versionName, b.versionName) }
+}
+
+/**
+ * Loads the changelog for the currently installed release from GitHub Releases, falling back cleanly
+ * to the latest published release or an embedded built-in release summary when offline.
+ */
+suspend fun fetchCurrentReleaseChangelog(
+    platformActions: PlatformActions,
+    updateRepo: String,
+    installedVersion: String,
+): ReleaseChangelogInfo {
+    val cleanVersion = installedVersion.trim().trimStart('v', 'V')
+    val slug = normalizeUpdateRepo(updateRepo)
+
+    if (slug != null) {
+        val exactMatch = if (cleanVersion.isNotEmpty()) {
+            val tagCandidates = listOf("v$cleanVersion", cleanVersion)
+            tagCandidates.firstNotNullOfOrNull { tag ->
+                platformActions.httpGetText(releaseByTagApiUrl(slug, tag))
+                    ?.let { parseReleaseChangelog(it, cleanVersion, slug) }
+            }
+        } else {
+            null
+        }
+
+        val resolved = exactMatch
+            ?: platformActions.httpGetText(updateReleasesListApiUrl(slug))
+                ?.let { parseReleaseChangelogFromList(it, cleanVersion, slug) }
+            ?: platformActions.httpGetText(updateReleaseApiUrl(slug))
+                ?.let { parseReleaseChangelog(it, cleanVersion, slug) }
+
+        if (resolved != null) {
+            val effectiveNotes = resolved.notes.ifBlank {
+                embeddedReleaseNotesFor(resolved.versionName)
+            }
+            return resolved.copy(notes = effectiveNotes)
+        }
+    }
+
+    return embeddedReleaseChangelogFor(
+        installedVersion = cleanVersion.ifBlank { "1.0" },
+        repoSlug = slug.orEmpty(),
+    )
+}
+
+/** Curated offline fallback changelog so the About sheet always shows helpful release highlights. */
+internal fun embeddedReleaseChangelogFor(
+    installedVersion: String,
+    repoSlug: String = "",
+): ReleaseChangelogInfo {
+    val cleanVersion = installedVersion.trim().trimStart('v', 'V').ifBlank { "1.0" }
+    val tag = "v$cleanVersion"
+    return ReleaseChangelogInfo(
+        tag = tag,
+        versionName = cleanVersion,
+        title = "KoAkademy Mobile $tag",
+        publishedAt = null,
+        notes = embeddedReleaseNotesFor(cleanVersion),
+        pageUrl = if (repoSlug.isNotBlank()) "https://github.com/$repoSlug/releases/tag/$tag" else "",
+        repoSlug = repoSlug,
+        matchesInstalledVersion = true,
+        fromFallback = true,
+    )
+}
+
+private fun embeddedReleaseNotesFor(versionName: String): String {
+    val clean = versionName.trim().trimStart('v', 'V')
+    return when {
+        clean.startsWith("0.4") -> """
+            ## What's New
+            - Profile Photo Studio — upload or capture a profile portrait with live Material 3 Expressive preview across your header, profile, and Digital Campus ID
+            - Student Record Document Vault — scan or upload ID photos, PSA birth certificates, Form 138, and track registrar review status right from your phone
+            - Improved About screen — view live app version, connected campus server version, and release changelogs
+            - Full profile editing support synced directly with KoAkademy Server
+        """.trimIndent()
+
+        else -> """
+            ## Highlights
+            - Material 3 Expressive student, faculty, and administrator campus portal
+            - Offline-cached schedules, grades, tuition ledger, and digital Campus ID
+            - Detailed API error diagnostics and in-app GitHub release updates
+        """.trimIndent()
+    }
+}
+
+private val fullChangelogRegex = Regex(
+    """(?i)(?:\*\*)?full\s+changelog(?:\*\*)?\s*:\s*(https?://\S+)""",
+)
+private val prLinkSuffixRegex = Regex(
+    """\s+(?:by\s+@[\w-]+\s+)?in\s+https?://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val commitLinkSuffixRegex = Regex(
+    """\s+(?:by\s+@[\w-]+\s+)?in\s+https?://\S+\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val conventionalPrefixRegex = Regex(
+    """^(feat|fix|perf|refactor|chore|docs|style|ci|build)(?:\(([^)]+)\))?!?:\s*""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Parses GitHub release notes Markdown (including `--generate-notes`) into structured sections,
+ * human-readable bullet lines, optional PR/category badges, and an extracted compare URL.
+ */
+fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
+    if (raw.isBlank()) return ParsedReleaseNotes(emptyList(), null)
+
+    var fullChangelogUrl: String? = null
+    val sections = mutableListOf<ChangelogSection>()
+    var currentHeading: String? = null
+    var currentItems = mutableListOf<ChangelogBullet>()
+
+    fun flushSection() {
+        if (currentItems.isNotEmpty()) {
+            sections += ChangelogSection(heading = currentHeading, items = currentItems.toList())
+            currentItems = mutableListOf()
+        }
+    }
+
+    for (rawLine in raw.lines()) {
+        val line = rawLine.trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("<!--") && line.endsWith("-->")) continue
+
+        val changelogMatch = fullChangelogRegex.find(line)
+        if (changelogMatch != null) {
+            fullChangelogUrl = changelogMatch.groupValues[1].trimEnd(')', '.', ',')
+            continue
+        }
+
+        if (line.startsWith("#")) {
+            val headingText = line.trimStart('#').trim().replace("**", "")
+            if (headingText.isNotEmpty()) {
+                flushSection()
+                currentHeading = headingText
+            }
+            continue
+        }
+
+        val bulletBody = when {
+            line.startsWith("- ") -> line.substring(2).trim()
+            line.startsWith("* ") -> line.substring(2).trim()
+            line.startsWith("• ") -> line.substring(2).trim()
+            line.matches(Regex("^\\d+\\.\\s+.+")) -> line.substringAfter('.').trim()
+            else -> null
+        }
+
+        val candidate = bulletBody ?: line
+        var badge: String? = null
+        var cleaned = candidate
+
+        val prMatch = prLinkSuffixRegex.find(cleaned)
+        if (prMatch != null) {
+            badge = "#${prMatch.groupValues[1]}"
+            cleaned = cleaned.removeRange(prMatch.range).trim()
+        } else {
+            cleaned = commitLinkSuffixRegex.replace(cleaned, "").trim()
+        }
+
+        val convMatch = conventionalPrefixRegex.find(cleaned)
+        if (convMatch != null) {
+            val type = convMatch.groupValues[1].lowercase()
+            if (badge == null) {
+                badge = when (type) {
+                    "feat" -> "New"
+                    "fix" -> "Fix"
+                    "perf" -> "Speed"
+                    "ci", "build" -> "Build"
+                    "chore", "refactor" -> "Update"
+                    else -> null
+                }
+            }
+            cleaned = cleaned.removeRange(convMatch.range).trim()
+        }
+
+        cleaned = cleaned
+            .replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1")
+            .replace(Regex("`([^`]+)`"), "$1")
+            .trim()
+            .replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
+
+        if (cleaned.isNotEmpty()) {
+            currentItems += ChangelogBullet(text = cleaned, badge = badge)
+        }
+    }
+
+    flushSection()
+    return ParsedReleaseNotes(sections = sections, fullChangelogUrl = fullChangelogUrl)
 }

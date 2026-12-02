@@ -113,6 +113,18 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_INSTITUTION_CAPABILITIES, value).apply()
         }
 
+    override var institutionServerVersion: String?
+        get() = storage.getString(KEY_INSTITUTION_SERVER_VERSION, null)
+        set(value) {
+            storage.edit().putString(KEY_INSTITUTION_SERVER_VERSION, value).apply()
+        }
+
+    override var institutionApiVersion: Int
+        get() = storage.getInt(KEY_INSTITUTION_API_VERSION, 1)
+        set(value) {
+            storage.edit().putInt(KEY_INSTITUTION_API_VERSION, value).apply()
+        }
+
     override var backgroundPollingEnabled: Boolean
         get() = storage.getBoolean(KEY_BACKGROUND_POLLING, false)
         set(value) {
@@ -203,6 +215,8 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_INSTITUTION_SUPPORT_EMAIL = "institution_support_email"
         const val KEY_INSTITUTION_SUPPORT_PHONE = "institution_support_phone"
         const val KEY_INSTITUTION_CAPABILITIES = "institution_capabilities_csv"
+        const val KEY_INSTITUTION_SERVER_VERSION = "institution_server_version"
+        const val KEY_INSTITUTION_API_VERSION = "institution_api_version"
         const val KEY_BACKGROUND_POLLING = "background_polling_enabled"
         const val KEY_NTFY_SERVER_URL = "ntfy_server_url"
         const val KEY_NTFY_TOPIC = "ntfy_topic"

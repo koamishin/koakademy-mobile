@@ -175,7 +175,11 @@ class InstitutionConfigTest {
     fun preferencesPersistTier1AndWhiteLabelLocksTier2() {
         val prefs = InMemoryAppPreferences()
         val preset = InstitutionDirectory.sampleInstitutions.first { it.name == "St. Jude College" }
-            .copy(iconUrl = "https://portal.stjude.edu.ph/logo.png")
+            .copy(
+                iconUrl = "https://portal.stjude.edu.ph/logo.png",
+                serverVersion = "1.32.0",
+                apiVersion = 2,
+            )
         prefs.saveInstitutionConfig(preset)
 
         val restored = prefs.loadInstitutionConfig()
@@ -184,6 +188,8 @@ class InstitutionConfigTest {
         assertEquals("#1B6B4A", restored.primaryColorHex)
         assertEquals("https://portal.stjude.edu.ph/logo.png", restored.iconUrl)
         assertEquals("registrar@stjude.edu.ph", restored.supportEmail)
+        assertEquals("1.32.0", restored.serverVersion)
+        assertEquals(2, restored.apiVersion)
 
         val whiteLabel = WhiteLabelBrand(
             appName = "Locked Campus Portal",

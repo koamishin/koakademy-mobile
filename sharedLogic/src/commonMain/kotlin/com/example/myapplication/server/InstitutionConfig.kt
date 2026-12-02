@@ -149,6 +149,8 @@ fun AppPreferences.loadInstitutionConfig(brand: WhiteLabelBrand = WhiteLabelBran
             iconUrl = if (storedSameServer) institutionIconUrl else null,
             supportEmail = (if (storedSameServer) institutionSupportEmail else null) ?: brand.supportEmail,
             supportPhone = (if (storedSameServer) institutionSupportPhone else null) ?: brand.supportPhone,
+            apiVersion = if (storedSameServer) institutionApiVersion.coerceAtLeast(1) else 1,
+            serverVersion = (if (storedSameServer) institutionServerVersion?.takeIf { it.isNotBlank() } else null) ?: "1.0.0",
             capabilities = parseCapabilitiesCsv(if (storedSameServer) institutionCapabilitiesCsv else null),
             isDemo = false,
         )
@@ -173,6 +175,9 @@ fun AppPreferences.loadInstitutionConfig(brand: WhiteLabelBrand = WhiteLabelBran
         iconUrl = institutionIconUrl,
         supportEmail = institutionSupportEmail ?: brand.supportEmail,
         supportPhone = institutionSupportPhone ?: brand.supportPhone,
+        apiVersion = institutionApiVersion.coerceAtLeast(1),
+        serverVersion = institutionServerVersion?.takeIf { it.isNotBlank() }
+            ?: if (cleanUrl.isEmpty() || (preset?.isDemo == true)) "1.0.0-preview" else "Unknown",
         capabilities = parseCapabilitiesCsv(institutionCapabilitiesCsv),
         isDemo = cleanUrl.isEmpty() || (preset?.isDemo == true),
     )
@@ -186,6 +191,8 @@ fun AppPreferences.saveInstitutionConfig(config: InstitutionBrandConfig) {
     institutionSupportEmail = config.supportEmail
     institutionSupportPhone = config.supportPhone
     institutionCapabilitiesCsv = config.capabilities.sorted().joinToString(",")
+    institutionServerVersion = config.serverVersion.takeIf { it.isNotBlank() && it != "Unknown" }
+    institutionApiVersion = config.apiVersion.coerceAtLeast(1)
 }
 
 private fun parseCapabilitiesCsv(csv: String?): Set<String> =

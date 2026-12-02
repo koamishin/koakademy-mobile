@@ -77,6 +77,12 @@ interface AppPreferences {
     /** Comma-separated server capabilities advertised by the institution. */
     var institutionCapabilitiesCsv: String?
 
+    /** Server version reported by `/api/v1/public/mobile-config` (e.g. `1.32.0`). */
+    var institutionServerVersion: String?
+
+    /** API protocol version reported by `/api/v1/public/mobile-config`. */
+    var institutionApiVersion: Int
+
     /** Enable periodic Stage 1 / Stage 2 background notification polling via Android JobScheduler. */
     var backgroundPollingEnabled: Boolean
 
@@ -132,6 +138,8 @@ class InMemoryAppPreferences(
     override var institutionSupportEmail: String? = null,
     override var institutionSupportPhone: String? = null,
     override var institutionCapabilitiesCsv: String? = null,
+    override var institutionServerVersion: String? = null,
+    override var institutionApiVersion: Int = 1,
     override var backgroundPollingEnabled: Boolean = false,
     override var ntfyServerUrl: String? = null,
     override var ntfyTopic: String? = null,

@@ -141,6 +141,7 @@ import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.ServerProbeResult
 import com.example.myapplication.ui.StudentDocumentVault
 import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
@@ -155,6 +156,7 @@ import com.example.myapplication.ui.fetchActiveDeviceTokens
 import com.example.myapplication.ui.fetchStudentDocuments
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.fetchUserTermPreferences
+import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.portal.DigitalCampusIdSheet
 import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.StatusPill
@@ -299,6 +301,31 @@ fun ProfileScreen(
     var showChangePasswordSheet by rememberSaveable { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    var resolvedServerVersion by remember(institution.serverUrl, institution.serverVersion) {
+        mutableStateOf(
+            institution.serverVersion.takeIf {
+                !institution.isDemo &&
+                    it.isNotBlank() &&
+                    !it.equals("1.0.0-preview", ignoreCase = true) &&
+                    !it.equals("Unknown", ignoreCase = true)
+            } ?: preferences.institutionServerVersion?.takeIf { !institution.isDemo && it.isNotBlank() },
+        )
+    }
+
+    LaunchedEffect(institution.serverUrl, institution.isDemo, refreshNonce) {
+        if (institution.isDemo || institution.serverUrl.isBlank()) return@LaunchedEffect
+        when (val probe = probeKoAkademyServer(institution.serverUrl)) {
+            is ServerProbeResult.Success -> {
+                val ver = probe.config.serverVersion.trim().takeIf { it.isNotBlank() && it != "Unknown" }
+                if (ver != null) {
+                    resolvedServerVersion = ver
+                    preferences.institutionServerVersion = ver
+                    preferences.institutionApiVersion = probe.config.apiVersion.coerceAtLeast(1)
+                }
+            }
+            is ServerProbeResult.Failure -> Unit
+        }
+    }
 
     LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent) {
         if (liveToken == null) {
@@ -577,6 +604,7 @@ fun ProfileScreen(
                             reminderStatus = reminderStatus,
                             preferences = preferences,
                             appVersionName = appVersionName,
+                            serverVersionName = resolvedServerVersion,
                             updateRepo = updateRepo,
                             onCheckForUpdates = onCheckForUpdates,
                             recentErrorCount = recordedErrorEntries.size,
@@ -706,14 +734,31 @@ fun ProfileScreen(
         )
     }
 
-    ProfileInfoSheet(
-        dialog = dialog,
-        account = account,
-        institution = institution,
-        platformActions = platformActions,
-        appVersionName = appVersionName,
-        onClose = { dialog = null },
-    )
+    if (dialog == ProfileDialog.About) {
+        AboutAppSheet(
+            institution = institution,
+            preferences = preferences,
+            platformActions = platformActions,
+            appVersionName = appVersionName,
+            updateRepo = updateRepo,
+            onCheckForUpdates = onCheckForUpdates,
+            onServerVersionResolved = { ver, _ ->
+                if (ver.isNotBlank() && !ver.equals("Unknown", ignoreCase = true)) {
+                    resolvedServerVersion = ver
+                }
+            },
+            onClose = { dialog = null },
+        )
+    } else {
+        ProfileInfoSheet(
+            dialog = dialog,
+            account = account,
+            institution = institution,
+            platformActions = platformActions,
+            appVersionName = appVersionName,
+            onClose = { dialog = null },
+        )
+    }
 
     if (showPushSheet) {
         SelfHostedPushSheet(
@@ -2021,6 +2066,7 @@ private fun PreferencesTabContent(
     reminderStatus: String?,
     preferences: AppPreferences,
     appVersionName: String,
+    serverVersionName: String?,
     updateRepo: String,
     onCheckForUpdates: (() -> Unit)?,
     recentErrorCount: Int,
@@ -2277,13 +2323,20 @@ private fun PreferencesTabContent(
                     onClick = onCheckForUpdates,
                 )
             }
+            val cleanAppVer = appVersionName.trim().trimStart('v', 'V').ifBlank { "1.0" }
+            val cleanServerVer = serverVersionName?.trim()?.trimStart('v', 'V')?.takeIf { it.isNotEmpty() }
+            val aboutSubtitle = if (!institution.isDemo && cleanServerVer != null) {
+                "App v$cleanAppVer · Server v$cleanServerVer · Release notes"
+            } else {
+                "App v$cleanAppVer · Server info & release notes"
+            }
             ExpressiveActionTile(
                 shape = expressiveSegmentedShape(idx, supportCount),
                 icon = Icons.Outlined.Info,
                 iconContainer = colors.surfaceContainerHigh,
                 iconTint = colors.onSurfaceVariant,
                 title = "About ${institution.name}",
-                subtitle = "Version ${appVersionName.ifBlank { "1.0" }}",
+                subtitle = aboutSubtitle,
                 onClick = { onOpenDialog(ProfileDialog.About) },
             )
         }
