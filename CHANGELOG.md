@@ -7,6 +7,20 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.8] - 2026-12-02
+
+### What's New
+- **security**: Add full multi-factor authentication management to Profile Security tab (`3f24905`)
+  - Add unified Multi-Factor Authentication hub at the top of Profile → Security mirroring KoAkademy web & Filament MFA (login protection master switch, Authenticator App, Email verification codes, and Passkeys)
+  - Add AuthenticatorAppSheet with 1-tap Open in Authenticator App (`otpauth://`), native QR code rendering, grouped copyable setup key, 6-digit TOTP confirmation, one-time Recovery Codes Vault (copy & share), regeneration, and removal
+  - Add reusable MfaPasswordConfirmModal keeping password verification errors inline for pausing login protection, disabling email codes, regenerating codes, or removing authenticator apps
+  - Implement `/api/v1/auth/mfa/*` client calls, `KoMfaStatus` / `KoMfaAppSetup` / `KoMfaActionOutcome` models, `PlatformActions.openExternalUri` & `decodeBase64Image` helpers, and unit tests
+
+## [v0.5.7] - 2026-12-02
+
+### What's New
+- **presence**: Mobile client headers, foreground heartbeat & Material 3 Expressive Mobile vs. Web platform adoption analytics (`62ec836`)
+
 ## [v0.5.6] - 2026-12-02
 
 ### What's New
@@ -183,7 +197,9 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.8...HEAD
+[v0.5.8]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.7...v0.5.8
+[v0.5.7]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.6...v0.5.7
 [v0.5.6]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.5...v0.5.6
 [v0.5.5]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.4...v0.5.5
 [v0.5.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...v0.5.4
