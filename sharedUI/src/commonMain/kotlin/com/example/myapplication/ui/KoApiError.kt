@@ -302,6 +302,10 @@ internal data class ParsedServerErrorBody(
     val looksLikeHtml: Boolean = false,
 )
 
+/** Extracts only JSON string values so boolean flags like `"error": true` are never mistaken for messages. */
+private fun KoJson.Obj.textField(key: String): String? =
+    (this[key] as? KoJson.Str)?.value?.trim()?.takeIf { it.isNotEmpty() }
+
 /**
  * Inspects JSON (Laravel, Sanctum, RFC 7807, KoAkademy custom errors) or HTML/PHP error responses
  * and pulls out every useful diagnostic field instead of stopping at `{"message": "..."}`.
@@ -311,28 +315,28 @@ internal fun parseServerErrorBody(body: String): ParsedServerErrorBody {
     val trimmed = body.trim()
     val parsedJson = parseKoJson(trimmed) as? KoJson.Obj
     if (parsedJson != null) {
-        val rawMessage = parsedJson.str("message")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: parsedJson.str("error_description")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: parsedJson.str("title")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: parsedJson.str("status_message")?.trim()?.takeIf { it.isNotEmpty() }
+        val rawMessage = parsedJson.textField("message")
+            ?: parsedJson.textField("error_description")
+            ?: parsedJson.textField("title")
+            ?: parsedJson.textField("status_message")
 
         val nestedErrorObj = parsedJson.obj("error")
-        val nestedErrorText = nestedErrorObj?.str("message")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: nestedErrorObj?.str("detail")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: parsedJson.str("error")?.trim()?.takeIf { it.isNotEmpty() }
+        val nestedErrorText = nestedErrorObj?.textField("message")
+            ?: nestedErrorObj?.textField("detail")
+            ?: parsedJson.textField("error")
 
         val secondaryDetail = listOfNotNull(
             nestedErrorText,
-            parsedJson.str("detail")?.trim()?.takeIf { it.isNotEmpty() },
-            parsedJson.str("details")?.trim()?.takeIf { it.isNotEmpty() },
-            parsedJson.str("reason")?.trim()?.takeIf { it.isNotEmpty() },
-            parsedJson.str("debug")?.trim()?.takeIf { it.isNotEmpty() },
-            parsedJson.str("hint")?.trim()?.takeIf { it.isNotEmpty() },
-            parsedJson.str("description")?.trim()?.takeIf { it.isNotEmpty() },
+            parsedJson.textField("detail"),
+            parsedJson.textField("details"),
+            parsedJson.textField("reason"),
+            parsedJson.textField("debug"),
+            parsedJson.textField("hint"),
+            parsedJson.textField("description"),
         ).firstOrNull { !it.equals(rawMessage, ignoreCase = true) }
 
-        val exceptionClass = parsedJson.str("exception")?.trim()?.takeIf { it.isNotEmpty() }
-        val fileRaw = parsedJson.str("file")?.trim()?.takeIf { it.isNotEmpty() }
+        val exceptionClass = parsedJson.textField("exception")
+        val fileRaw = parsedJson.textField("file")
         val lineRaw = parsedJson.str("line")?.trim()?.takeIf { it.isNotEmpty() }
         val serverException = buildString {
             if (exceptionClass != null) {

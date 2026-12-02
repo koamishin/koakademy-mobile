@@ -282,4 +282,24 @@ class KoApiErrorHandlingTest {
             assertTrue(failure.reason.contains("Database connection refused"))
         }
     }
+
+    @Test
+    fun ignoresBooleanErrorFlagInKoAkademy500Envelope() {
+        val body = """{"error":true,"message":"An internal server error occurred.","code":"SERVER_ERROR"}"""
+
+        val err = buildHttpApiError(
+            actionLabel = "Failed to load student portal",
+            method = "GET",
+            endpointUrl = "https://campus.school.edu.ph/api/v1/student/portal",
+            httpStatus = 500,
+            httpReason = "Internal Server Error",
+            body = body,
+            contentType = "application/json",
+        )
+
+        assertEquals(KoErrorCategory.ServerError, err.category)
+        assertFalse(err.detail.equals("true", ignoreCase = true))
+        assertTrue(err.detail.contains("/api/v1/student/portal"))
+        assertTrue(err.suggestion.contains("laravel.log"))
+    }
 }
