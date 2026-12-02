@@ -3,7 +3,16 @@ package com.example.myapplication.ui.student
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -41,6 +50,8 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoProgressTrack
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,91 +339,104 @@ fun StudentGradesScreen(
             },
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        AnimatedVisibility(
+            visible = mode != GradesViewMode.Checklist,
+            enter = fadeIn(tween(200)) + expandVertically(
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+            ),
+            exit = fadeOut(tween(130)) + shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 440f),
+            ),
         ) {
-            CompactMetricTile(
-                label = "Improved",
-                value = "$improvedCount up",
-                accent = improvedCount > 0,
-                modifier = Modifier.weight(1f),
-            )
-            CompactMetricTile(
-                label = "Best mark",
-                value = bestRating,
-                accent = false,
-                modifier = Modifier.weight(1f),
-            )
-            CompactMetricTile(
-                label = "Attendance",
-                value = "$avgAttendance%",
-                accent = false,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        val checklistSummary = data.checklist.summary
-        val hasChecklist = !data.checklist.isEmpty && checklistSummary.totalUnits > 0
-        val completedUnits = if (hasChecklist) checklistSummary.completedUnits else 0
-        val totalDegreeUnits = if (hasChecklist) checklistSummary.totalUnits else data.units
-        val inProgressUnits = if (hasChecklist) checklistSummary.inProgressUnits else data.units
-        val progressPercent = if (hasChecklist) {
-            checklistSummary.progressPercentage.roundToInt()
-        } else {
-            0
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.surfaceContainerLow,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-            onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                mode = GradesViewMode.Checklist
-            },
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${data.program} progress",
-                        style = MaterialTheme.typography.titleSmall,
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CompactMetricTile(
+                        label = "Improved",
+                        value = "$improvedCount up",
+                        accent = improvedCount > 0,
                         modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = if (hasChecklist) {
-                            "$completedUnits / $totalDegreeUnits units"
-                        } else {
-                            "${data.units}u this term"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.primary,
+                    CompactMetricTile(
+                        label = "Best mark",
+                        value = bestRating,
+                        accent = false,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = "Open curriculum checklist",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                    CompactMetricTile(
+                        label = "Attendance",
+                        value = "$avgAttendance%",
+                        accent = false,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                BarMeter(
-                    progress = if (hasChecklist) data.checklist.progressFraction else 0f,
-                    height = 7.dp,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (hasChecklist) {
-                        "$progressPercent% completed · ${checklistSummary.completedSubjects}/${checklistSummary.totalSubjects} subjects finished · +${inProgressUnits}u in progress"
-                    } else {
-                        "Tap to view curriculum checklist · ${data.courses.size} enrolled this term"
+
+                val checklistSummary = data.checklist.summary
+                val hasChecklist = !data.checklist.isEmpty && checklistSummary.totalUnits > 0
+                val completedUnits = if (hasChecklist) checklistSummary.completedUnits else 0
+                val totalDegreeUnits = if (hasChecklist) checklistSummary.totalUnits else data.units
+                val inProgressUnits = if (hasChecklist) checklistSummary.inProgressUnits else data.units
+                val progressPercent = if (hasChecklist) {
+                    checklistSummary.progressPercentage.roundToInt()
+                } else {
+                    0
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mode = GradesViewMode.Checklist
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${data.program} progress",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (hasChecklist) {
+                                    "$completedUnits / $totalDegreeUnits units"
+                                } else {
+                                    "${data.units}u this term"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primary,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = "Open curriculum checklist",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        KoProgressTrack(
+                            progress = if (hasChecklist) data.checklist.progressFraction else 0f,
+                            color = colors.primary,
+                            trackColor = colors.surfaceContainerHighest,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (hasChecklist) {
+                                "$progressPercent% completed · ${checklistSummary.completedSubjects}/${checklistSummary.totalSubjects} subjects finished · +${inProgressUnits}u in progress"
+                            } else {
+                                "Tap to view curriculum checklist · ${data.courses.size} enrolled this term"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 
@@ -425,6 +449,17 @@ fun StudentGradesScreen(
 
         AnimatedContent(
             targetState = mode,
+            transitionSpec = {
+                (
+                    fadeIn(tween(240)) +
+                        slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 340f,
+                            ),
+                        ) { fullHeight -> (fullHeight / 18).coerceAtMost(56) }
+                    ) togetherWith fadeOut(tween(130))
+            },
             label = "gradesViewMode",
         ) { currentMode ->
             when (currentMode) {
@@ -446,38 +481,18 @@ fun StudentGradesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Surface(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        improvedOnly = false
-                                    },
-                                    shape = CircleShape,
-                                    color = if (!improvedOnly) colors.primaryContainer else colors.surfaceContainerLow,
-                                    contentColor = if (!improvedOnly) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                    border = if (!improvedOnly) null else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-                                ) {
-                                    Text(
-                                        text = "All (${data.courses.size})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
-                                Surface(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        improvedOnly = true
-                                    },
-                                    shape = CircleShape,
-                                    color = if (improvedOnly) colors.primaryContainer else colors.surfaceContainerLow,
-                                    contentColor = if (improvedOnly) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                    border = if (improvedOnly) null else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-                                ) {
-                                    Text(
-                                        text = "Improved ($improvedCount)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
+                                KoMorphChip(
+                                    label = "All",
+                                    selected = !improvedOnly,
+                                    onClick = { improvedOnly = false },
+                                    count = data.courses.size,
+                                )
+                                KoMorphChip(
+                                    label = "Improved",
+                                    selected = improvedOnly,
+                                    onClick = { improvedOnly = true },
+                                    count = improvedCount,
+                                )
                             }
                         }
 

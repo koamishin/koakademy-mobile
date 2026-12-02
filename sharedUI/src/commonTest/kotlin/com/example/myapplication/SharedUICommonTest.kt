@@ -32,6 +32,7 @@ import com.example.myapplication.ui.student.buildReceiptShareText
 import com.example.myapplication.ui.student.computeGradeTrend
 import com.example.myapplication.ui.student.computeSimulatedGpa
 import com.example.myapplication.ui.student.formatGradeDelta
+import com.example.myapplication.ui.student.hasMeaningfulChecklistDetails
 import com.example.myapplication.ui.student.matchesChecklistFilter
 import com.example.myapplication.ui.student.parsePesoAmount
 import com.example.myapplication.ui.student.stepRating
@@ -247,5 +248,10 @@ class SharedUICommonTest {
         assertEquals(ChecklistSubjectStatus.InProgress, ChecklistSubjectStatus.fromKey("in_progress"))
         assertEquals(ChecklistSubjectStatus.Dropped, ChecklistSubjectStatus.fromKey("withdrawn"))
         assertEquals(ChecklistSubjectStatus.NotCompleted, ChecklistSubjectStatus.fromKey("unknown"))
+
+        val plainPassed = ChecklistSubject(5, "CS 101", "Intro", 3, status = ChecklistSubjectStatus.Passed, grade = "1.25", remarks = "Passed")
+        val credited = ChecklistSubject(6, "PE 101", "PE", 2, classification = "credited", status = ChecklistSubjectStatus.Passed, grade = "1.25", schoolName = "Metro State")
+        assertFalse(hasMeaningfulChecklistDetails(plainPassed))
+        assertTrue(hasMeaningfulChecklistDetails(credited))
     }
 }
