@@ -11,14 +11,28 @@ import com.example.myapplication.portal.AdminDocumentRecord
 import com.example.myapplication.portal.AdminEnrollmentRecord
 import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
+import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPaymentRecord
+import com.example.myapplication.portal.AdminRoomScheduleSummary
+import com.example.myapplication.portal.AdminRoomSchedulesPayload
+import com.example.myapplication.portal.AdminScheduleCreatePayload
 import com.example.myapplication.portal.AdminScheduleRecord
+import com.example.myapplication.portal.AdminScheduleUpdatePayload
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDocMini
 import com.example.myapplication.portal.AdminStudentDossier
 import com.example.myapplication.portal.AdminStudentEnrolledClass
+import com.example.myapplication.portal.AdminStudentLinkedUser
 import com.example.myapplication.portal.AdminStudentPaymentMini
+import com.example.myapplication.portal.AdminStudentUpdatePayload
 import com.example.myapplication.portal.AdminUpcomingEvent
+import com.example.myapplication.portal.AdminUserDepartmentOption
+import com.example.myapplication.portal.AdminUserDetail
+import com.example.myapplication.portal.AdminUserLinkedStudent
+import com.example.myapplication.portal.AdminUserManagementOptions
+import com.example.myapplication.portal.AdminUserRoleOption
+import com.example.myapplication.portal.AdminUserSavePayload
+import com.example.myapplication.portal.AdminUserTokenSummary
 
 expect suspend fun fetchAdminFacultyRecords(
     serverUrl: String,
@@ -145,10 +159,44 @@ expect suspend fun fetchAdminSchedules(
     day: String = "All",
 ): Result<List<AdminScheduleRecord>>
 
+expect suspend fun fetchAdminRoomSchedules(
+    serverUrl: String,
+    token: String,
+    roomId: String = "",
+    query: String = "",
+    day: String = "All",
+): Result<AdminRoomSchedulesPayload>
+
+expect suspend fun updateAdminSchedule(
+    serverUrl: String,
+    token: String,
+    scheduleId: String,
+    payload: AdminScheduleUpdatePayload,
+): Result<AdminScheduleRecord>
+
+expect suspend fun createAdminSchedule(
+    serverUrl: String,
+    token: String,
+    payload: AdminScheduleCreatePayload,
+): Result<AdminScheduleRecord>
+
+expect suspend fun deleteAdminSchedule(
+    serverUrl: String,
+    token: String,
+    scheduleId: String,
+): Result<Boolean>
+
 expect suspend fun fetchAdminStudentDetail(
     serverUrl: String,
     token: String,
     studentId: String,
+): Result<AdminStudentDetail>
+
+expect suspend fun updateAdminStudentRecord(
+    serverUrl: String,
+    token: String,
+    studentDbId: String,
+    payload: AdminStudentUpdatePayload,
 ): Result<AdminStudentDetail>
 
 expect suspend fun fetchAdminClassDetail(
@@ -156,6 +204,48 @@ expect suspend fun fetchAdminClassDetail(
     token: String,
     classId: String,
 ): Result<AdminClassDetail>
+
+expect suspend fun fetchAdminUserOptions(
+    serverUrl: String,
+    token: String,
+): Result<AdminUserManagementOptions>
+
+expect suspend fun fetchAdminUserDetail(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<AdminUserDetail>
+
+expect suspend fun createAdminUser(
+    serverUrl: String,
+    token: String,
+    payload: AdminUserSavePayload,
+): Result<AdminUserDetail>
+
+expect suspend fun updateAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+    payload: AdminUserSavePayload,
+): Result<AdminUserDetail>
+
+expect suspend fun archiveAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String>
+
+expect suspend fun restoreAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<AdminUserDetail>
+
+expect suspend fun resetAdminUserTwoFactor(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String>
 
 /** Rich offline/demo seed data for the Admin Records Hub. */
 internal val SampleAdminFacultyRecords = listOf(
@@ -206,15 +296,27 @@ internal val SampleAdminPaymentRecords = listOf(
     AdminPaymentRecord("p-4", "Marco Villanueva", "2023-00819", "OR-2026-9071", "Maya", 6_000.0, "Paid", "Yesterday · 11:05 AM"),
 )
 
+internal val SampleAdminRoomScheduleSummaries = listOf(
+    AdminRoomScheduleSummary("1", "CS Lab 301", "Science Wing", "Computer Lab", 42, true, 5),
+    AdminRoomScheduleSummary("2", "Eng Hall 204", "Engineering Wing", "Lecture Hall", 60, true, 3),
+    AdminRoomScheduleSummary("3", "Room 208", "Commerce Hall", "Classroom", 40, true, 2),
+    AdminRoomScheduleSummary("4", "Health Lab 201", "Health Sciences", "Laboratory", 36, true, 1),
+    AdminRoomScheduleSummary("5", "CS Lab 302", "Science Wing", "Computer Lab", 35, true, 1),
+)
+
 internal val SampleAdminScheduleRecords = listOf(
-    AdminScheduleRecord("sch-1", "1", "Monday", "Mon", "9:00 AM", "10:30 AM", "9:00 AM – 10:30 AM", "CS 204", "Data Structures & Algorithms", "BSCS-2A", "Prof. Marisol Cruz", "CS Lab 301", "Science Wing", "Face to Face", 36, 40),
-    AdminScheduleRecord("sch-2", "1", "Wednesday", "Wed", "9:00 AM", "10:30 AM", "9:00 AM – 10:30 AM", "CS 204", "Data Structures & Algorithms", "BSCS-2A", "Prof. Marisol Cruz", "CS Lab 301", "Science Wing", "Face to Face", 36, 40),
-    AdminScheduleRecord("sch-3", "2", "Tuesday", "Tue", "1:00 PM", "2:30 PM", "1:00 PM – 2:30 PM", "IT 310", "Enterprise Network Security", "BSIT-3B", "Engr. Paolo Bautista", "Eng Hall 204", "Engineering Wing", "Face to Face", 42, 42),
-    AdminScheduleRecord("sch-4", "2", "Thursday", "Thu", "1:00 PM", "2:30 PM", "1:00 PM – 2:30 PM", "IT 310", "Enterprise Network Security", "BSIT-3B", "Engr. Paolo Bautista", "Eng Hall 204", "Engineering Wing", "Online Synchronous", 42, 42),
-    AdminScheduleRecord("sch-5", "3", "Monday", "Mon", "11:00 AM", "12:00 PM", "11:00 AM – 12:00 PM", "ACT 401", "Auditing & Assurance", "BSA-4A", "Prof. Lorna Perez", "Room 208", "Commerce Hall", "Face to Face", 28, 40),
-    AdminScheduleRecord("sch-6", "3", "Friday", "Fri", "11:00 AM", "12:00 PM", "11:00 AM – 12:00 PM", "ACT 401", "Auditing & Assurance", "BSA-4A", "Prof. Lorna Perez", "Room 208", "Commerce Hall", "Face to Face", 28, 40),
-    AdminScheduleRecord("sch-7", "4", "Tuesday", "Tue", "8:00 AM", "10:00 AM", "8:00 AM – 10:00 AM", "NUR 208", "Clinical Anatomy & Lab", "BSN-2A", "Dr. Grace Navarro", "Health Lab 201", "Health Sciences", "Face to Face", 34, 36),
-    AdminScheduleRecord("sch-8", "5", "Saturday", "Sat", "9:00 AM", "12:00 PM", "9:00 AM – 12:00 PM", "CS 312", "Mobile Systems & HCI Studio", "BSCS-3A", "Dr. Ramon Bautista", "CS Lab 302", "Science Wing", "Face to Face", 31, 35),
+    AdminScheduleRecord("sch-1", "1", "Monday", "Mon", "9:00 AM", "10:30 AM", "9:00 AM – 10:30 AM", "CS 204", "Data Structures & Algorithms", "BSCS-2A", "Prof. Marisol Cruz", "CS Lab 301", "Science Wing", "Face to Face", 36, 40, roomId = "1", startTime24 = "09:00", endTime24 = "10:30", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-10", "5", "Monday", "Mon", "1:00 PM", "2:30 PM", "1:00 PM – 2:30 PM", "CS 312", "Mobile Systems & HCI Studio", "BSCS-3A", "Dr. Ramon Bautista", "CS Lab 301", "Science Wing", "Face to Face", 31, 35, roomId = "1", startTime24 = "13:00", endTime24 = "14:30", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-11", "2", "Tuesday", "Tue", "8:00 AM", "9:30 AM", "8:00 AM – 9:30 AM", "CS 101", "Intro to Computing Lab", "BSCS-1B", "Prof. Marisol Cruz", "CS Lab 301", "Science Wing", "Face to Face", 38, 40, roomId = "1", startTime24 = "08:00", endTime24 = "09:30", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-2", "1", "Wednesday", "Wed", "9:00 AM", "10:30 AM", "9:00 AM – 10:30 AM", "CS 204", "Data Structures & Algorithms", "BSCS-2A", "Prof. Marisol Cruz", "CS Lab 301", "Science Wing", "Face to Face", 36, 40, roomId = "1", startTime24 = "09:00", endTime24 = "10:30", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-9", "5", "Thursday", "Thu", "10:30 AM", "12:00 PM", "10:30 AM – 12:00 PM", "CS 312", "Mobile Systems & HCI Studio", "BSCS-3A", "Dr. Ramon Bautista", "CS Lab 301", "Science Wing", "Face to Face", 31, 35, roomId = "1", startTime24 = "10:30", endTime24 = "12:00", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-3", "2", "Tuesday", "Tue", "1:00 PM", "2:30 PM", "1:00 PM – 2:30 PM", "IT 310", "Enterprise Network Security", "BSIT-3B", "Engr. Paolo Bautista", "Eng Hall 204", "Engineering Wing", "Face to Face", 42, 42, roomId = "2", startTime24 = "13:00", endTime24 = "14:30", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-12", "2", "Friday", "Fri", "9:30 AM", "11:00 AM", "9:30 AM – 11:00 AM", "IT 310", "Enterprise Network Security", "BSIT-3B", "Engr. Paolo Bautista", "Eng Hall 204", "Engineering Wing", "Face to Face", 42, 42, roomId = "2", startTime24 = "09:30", endTime24 = "11:00", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-4", "2", "Thursday", "Thu", "1:00 PM", "2:30 PM", "1:00 PM – 2:30 PM", "IT 310", "Enterprise Network Security", "BSIT-3B", "Engr. Paolo Bautista", "Online", "", "Online Synchronous", 42, 42, roomId = "", startTime24 = "13:00", endTime24 = "14:30", deliveryModeRaw = "online_synchronous"),
+    AdminScheduleRecord("sch-5", "3", "Monday", "Mon", "11:00 AM", "12:00 PM", "11:00 AM – 12:00 PM", "ACT 401", "Auditing & Assurance", "BSA-4A", "Prof. Lorna Perez", "Room 208", "Commerce Hall", "Face to Face", 28, 40, roomId = "3", startTime24 = "11:00", endTime24 = "12:00", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-6", "3", "Friday", "Fri", "11:00 AM", "12:00 PM", "11:00 AM – 12:00 PM", "ACT 401", "Auditing & Assurance", "BSA-4A", "Prof. Lorna Perez", "Room 208", "Commerce Hall", "Face to Face", 28, 40, roomId = "3", startTime24 = "11:00", endTime24 = "12:00", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-7", "4", "Tuesday", "Tue", "8:00 AM", "10:00 AM", "8:00 AM – 10:00 AM", "NUR 208", "Clinical Anatomy & Lab", "BSN-2A", "Dr. Grace Navarro", "Health Lab 201", "Health Sciences", "Face to Face", 34, 36, roomId = "4", startTime24 = "08:00", endTime24 = "10:00", deliveryModeRaw = "face_to_face"),
+    AdminScheduleRecord("sch-8", "5", "Saturday", "Sat", "9:00 AM", "12:00 PM", "9:00 AM – 12:00 PM", "CS 312", "Mobile Systems & HCI Studio", "BSCS-3A", "Dr. Ramon Bautista", "CS Lab 302", "Science Wing", "Face to Face", 31, 35, roomId = "5", startTime24 = "09:00", endTime24 = "12:00", deliveryModeRaw = "face_to_face"),
 )
 
 internal val SampleAdminClassesList = listOf(
@@ -247,15 +349,20 @@ internal fun buildDemoStudentDetail(dossier: AdminStudentDossier): AdminStudentD
         .filter { it.studentId == dossier.studentId }
         .ifEmpty { SampleAdminDocumentRecords.take(2) }
         .map { AdminStudentDocMini(it.id, it.documentLabel, it.status) }
+    val nameParts = dossier.fullName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val firstName = nameParts.firstOrNull().orEmpty()
+    val lastName = if (nameParts.size >= 2) nameParts.last() else ""
+    val middleName = if (nameParts.size >= 3) nameParts.subList(1, nameParts.lastIndex).joinToString(" ") else ""
+    val statusKey = dossier.status.lowercase().replace(' ', '_')
     return AdminStudentDetail(
         id = dossier.id,
         studentId = dossier.studentId,
         fullName = dossier.fullName,
         email = dossier.email,
-        phone = "+63 917 555 0142",
+        phone = dossier.phone.ifBlank { "+63 917 555 0142" },
         program = dossier.program.substringBefore(" · "),
-        programTitle = dossier.program,
-        yearLevel = dossier.program.split(" · ").getOrNull(1) ?: "Regular",
+        programTitle = dossier.programTitle.ifBlank { dossier.program },
+        yearLevel = dossier.yearLevel.ifBlank { dossier.program.split(" · ").getOrNull(1) ?: "2nd Year" },
         status = dossier.status,
         isCleared = dossier.isCleared,
         overallTuition = dossier.overallTuition,
@@ -266,8 +373,125 @@ internal fun buildDemoStudentDetail(dossier: AdminStudentDossier): AdminStudentD
         enrolledClasses = matchingClasses,
         recentPayments = matchingPayments,
         documents = matchingDocs,
+        lrn = dossier.lrn.ifBlank { "109845120042" },
+        firstName = firstName,
+        middleName = middleName,
+        lastName = lastName,
+        studentType = dossier.studentType.ifBlank { "college" },
+        studentTypeLabel = when (dossier.studentType.lowercase()) {
+            "shs" -> "Senior High School Student"
+            "tesda" -> "TESDA Student"
+            "dhrt" -> "DHRT Student"
+            else -> "College Student"
+        },
+        courseId = dossier.courseId,
+        academicYear = dossier.academicYear.coerceAtLeast(1),
+        statusKey = statusKey,
+        birthDate = "2005-04-12",
+        birthDateLabel = "Apr 12, 2005",
+        age = 21,
+        gender = dossier.gender.ifBlank { "Female" },
+        civilStatus = "Single",
+        nationality = "Filipino",
+        religion = "Catholic",
+        address = "42 Katipunan Ave, Quezon City",
+        cityOfOrigin = "Quezon City",
+        provinceOfOrigin = "Metro Manila",
+        birthplace = "Manila",
+        bloodType = "O+",
+        currentAddress = "42 Katipunan Ave, Quezon City",
+        permanentAddress = "42 Katipunan Ave, Quezon City",
+        emergencyContactName = "Elena ${lastName.ifBlank { "Santos" }}",
+        emergencyContactPhone = "+63 917 555 0199",
+        emergencyContactRelationship = "Mother",
+        emergencyContactAddress = "42 Katipunan Ave, Quezon City",
+        fatherName = "Roberto ${lastName.ifBlank { "Santos" }}",
+        fatherOccupation = "Civil Engineer",
+        fatherContact = "+63 917 555 0180",
+        motherName = "Elena ${lastName.ifBlank { "Santos" }}",
+        motherOccupation = "Public School Teacher",
+        motherContact = "+63 917 555 0199",
+        guardianName = "Elena ${lastName.ifBlank { "Santos" }}",
+        guardianRelationship = "Mother",
+        guardianContact = "+63 917 555 0199",
+        familyAddress = "42 Katipunan Ave, Quezon City",
+        elementarySchool = "Quezon City Central Elementary",
+        elementaryYearGraduated = "2017",
+        juniorHighSchool = "Philippine Science High School",
+        juniorHighYearGraduated = "2021",
+        seniorHighSchool = "Philippine Science High School – STEM",
+        seniorHighYearGraduated = "2023",
+        linkedUser = AdminStudentLinkedUser(
+            id = "u-${dossier.id}",
+            name = dossier.fullName,
+            email = dossier.email,
+            roleLabel = "Student",
+            isSuspended = false,
+            emailVerified = true,
+        ),
     )
 }
+
+internal fun buildDemoUserOptions(): AdminUserManagementOptions = AdminUserManagementOptions(
+    roles = listOf(
+        AdminUserRoleOption("admin", "System Administrator", "Administration"),
+        AdminUserRoleOption("dean", "Dean", "Administration"),
+        AdminUserRoleOption("department_head", "Department Head", "Administration"),
+        AdminUserRoleOption("program_chair", "Program Chair", "Administration"),
+        AdminUserRoleOption("professor", "Professor", "Faculty"),
+        AdminUserRoleOption("associate_professor", "Associate Professor", "Faculty"),
+        AdminUserRoleOption("assistant_professor", "Assistant Professor", "Faculty"),
+        AdminUserRoleOption("instructor", "Instructor", "Faculty"),
+        AdminUserRoleOption("registrar", "Registrar", "Student Services"),
+        AdminUserRoleOption("assistant_registrar", "Assistant Registrar", "Student Services"),
+        AdminUserRoleOption("librarian", "Librarian", "Student Services"),
+        AdminUserRoleOption("cashier", "Cashier", "Finance"),
+        AdminUserRoleOption("accounting_officer", "Accounting Officer", "Finance"),
+        AdminUserRoleOption("it_support", "IT Support", "Staff"),
+        AdminUserRoleOption("student", "Student", "Students"),
+        AdminUserRoleOption("shs_student", "SHS Student", "Students"),
+    ),
+    departments = SampleAdminDepartmentRecords.map {
+        AdminUserDepartmentOption(id = it.id, code = it.code, name = it.name)
+    },
+    canCreate = true,
+)
+
+internal fun buildDemoUserDetail(user: AdminManagedUser): AdminUserDetail = AdminUserDetail(
+    id = user.id,
+    name = user.name,
+    email = user.email,
+    role = user.role.ifBlank { "student" },
+    roleLabel = user.roleLabel.ifBlank { "User" },
+    phone = user.phone.ifBlank { "+63 917 555 0140" },
+    departmentId = user.departmentId,
+    department = user.department.ifBlank { "College of Computer Studies" },
+    position = user.position.ifBlank { user.roleLabel },
+    address = "Quezon City, Metro Manila",
+    isOnline = user.isOnline,
+    isSuspended = user.isSuspended,
+    isDeleted = user.isDeleted,
+    emailVerified = user.emailVerified,
+    twoFactorEnabled = user.twoFactorEnabled,
+    mfaConfigured = user.twoFactorEnabled,
+    activeTokens = user.activeTokens,
+    tokens = if (user.activeTokens > 0) {
+        listOf(AdminUserTokenSummary("t-1", "KoAkademy Android", "2m ago", "Oct 12, 2026"))
+    } else {
+        emptyList()
+    },
+    createdAt = "Aug 15, 2026",
+    lastActiveAt = user.lastActiveAt,
+    linkedStudent = if (user.role.contains("student", ignoreCase = true)) {
+        AdminUserLinkedStudent(id = "1", studentId = "2024-00123", fullName = user.name, program = "BSCS")
+    } else {
+        null
+    },
+    canEdit = user.canEdit,
+    canChangeRole = user.canEdit,
+    canDelete = user.canDelete,
+    canManageAccess = user.canEdit,
+)
 
 internal fun buildDemoClassDetail(cls: AdminClassSnapshot): AdminClassDetail {
     val slots = SampleAdminScheduleRecords

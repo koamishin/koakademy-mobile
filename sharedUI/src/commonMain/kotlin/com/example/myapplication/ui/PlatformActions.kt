@@ -168,8 +168,8 @@ interface PlatformActions {
     suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult =
         NativeCredentialResult.Unavailable("Google sign-in isn't supported on this platform.")
 
-    /** Opens an OAuth sign-in URL in the platform's native browser / Custom Tab. */
-    fun openExternalAuthUrl(url: String) {}
+    /** Opens an OAuth sign-in URL in the platform's native browser / themed Custom Tab. */
+    fun openExternalAuthUrl(url: String, toolbarColorArgb: Int? = null) {}
 
     /** Plain HTTPS GET used by the self-update checker. Returns null on any failure. */
     suspend fun httpGetText(url: String): String? = null

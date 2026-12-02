@@ -1454,6 +1454,14 @@ private fun parseManagedUserFromObj(u: KoJson.Obj): AdminManagedUser = AdminMana
     lastActiveAt = u.str("last_active_at")?.trim()?.ifEmpty { "Never" } ?: "Never",
     activeTokens = u.int("active_tokens", 0),
     emailVerified = u.bool("email_verified", true),
+    phone = u.str("phone")?.trim().orEmpty(),
+    departmentId = u.str("department_id")?.trim().orEmpty(),
+    department = u.str("department")?.trim().orEmpty(),
+    position = u.str("position")?.trim().orEmpty(),
+    isDeleted = u.bool("is_deleted", false),
+    twoFactorEnabled = u.bool("two_factor_enabled", false),
+    canEdit = u.bool("can_edit", true),
+    canDelete = u.bool("can_delete", true),
 )
 
 actual suspend fun toggleAdminUserSuspension(
@@ -1777,11 +1785,19 @@ actual suspend fun searchAdminStudents(
             fullName = s.str("full_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
             email = s.str("email")?.trim().orEmpty(),
             program = s.str("program")?.trim()?.ifEmpty { "Student" } ?: "Student",
-            status = s.str("status")?.trim()?.ifEmpty { "Active" } ?: "Active",
+            status = s.str("status")?.trim()?.ifEmpty { "Enrolled" } ?: "Enrolled",
             overallTuition = s.double("overall_tuition", 0.0),
             balance = s.double("balance", 0.0),
             isCleared = s.bool("is_cleared", true),
             activeHolds = holds,
+            lrn = s.str("lrn")?.trim().orEmpty(),
+            phone = s.str("phone")?.trim().orEmpty(),
+            gender = s.str("gender")?.trim().orEmpty(),
+            studentType = s.str("student_type")?.trim()?.ifEmpty { "college" } ?: "college",
+            yearLevel = s.str("year_level")?.trim().orEmpty(),
+            academicYear = s.int("academic_year", 1),
+            courseId = s.str("course_id")?.trim().orEmpty(),
+            programTitle = s.str("program_title")?.trim()?.ifEmpty { s.str("program")?.trim().orEmpty() } ?: "",
         )
     }.orEmpty()
     Result.success(students)

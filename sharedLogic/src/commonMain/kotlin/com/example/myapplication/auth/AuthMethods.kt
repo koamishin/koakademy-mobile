@@ -33,6 +33,10 @@ data class AuthMethods(
     val google: Boolean get() = !googleClientId.isNullOrBlank()
     val hasPasswordlessEmail: Boolean get() = magicLink || emailOtp
 
+    /** Google provider entry advertised by the server (used for Custom Tab fallback when Credential Manager is unavailable). */
+    val googleProvider: SocialProvider?
+        get() = socialProviders.firstOrNull { it.key.equals("google", ignoreCase = true) }
+
     /** Social providers that launch via native browser/Custom Tabs (non-Google, or Google without client_id). */
     val webSocialProviders: List<SocialProvider>
         get() = socialProviders.filter { provider ->
@@ -56,8 +60,13 @@ fun InstitutionBrandConfig.advertisedAuthMethods(): AuthMethods = AuthMethods(
 /** A magic-link sign-in token extracted from an opened link. */
 data class MagicLinkTarget(val token: String, val serverUrl: String?)
 
-/** A one-time social sign-in exchange code extracted from an OAuth callback deep link. */
-data class SocialCallbackTarget(val code: String, val serverUrl: String?)
+/** A one-time social sign-in exchange code (or server error message) extracted from an OAuth callback deep link. */
+data class SocialCallbackTarget(
+    val code: String = "",
+    val serverUrl: String?,
+    val error: String? = null,
+    val provider: String? = null,
+)
 
 private const val CUSTOM_MAGIC_PREFIX = "koakademy://auth/magic"
 private const val HTTPS_MAGIC_PATH = "/mobile/magic-link"
@@ -75,13 +84,22 @@ fun parseMagicLinkDeepLink(uri: String): MagicLinkTarget? {
 }
 
 /**
- * Parses `koakademy://auth/social?code=…[&server=…]` or the verified App Link
+ * Parses `koakademy://auth/social?code=…[&provider=…&server=…]`,
+ * `koakademy://auth/social?error=…[&provider=…&server=…]`, or the verified App Link
  * `https://portal.school.edu/mobile/social-callback?code=…`.
  */
 fun parseSocialCallbackDeepLink(uri: String): SocialCallbackTarget? {
     val (params, inferredServer) = parseAuthLink(uri, CUSTOM_SOCIAL_PREFIX, HTTPS_SOCIAL_PATH) ?: return null
-    val code = (params["code"] ?: params["token"])?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return SocialCallbackTarget(code = code, serverUrl = inferredServer)
+    val code = (params["code"] ?: params["token"])?.trim().orEmpty()
+    val error = params["error"]?.trim()?.takeIf { it.isNotEmpty() }
+    val provider = params["provider"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    if (code.isEmpty() && error == null) return null
+    return SocialCallbackTarget(
+        code = code,
+        serverUrl = inferredServer,
+        error = error,
+        provider = provider,
+    )
 }
 
 private fun parseAuthLink(

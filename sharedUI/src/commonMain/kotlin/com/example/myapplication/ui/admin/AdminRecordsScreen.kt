@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Class
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Person
@@ -83,6 +84,7 @@ import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
 import com.example.myapplication.portal.AdminPaymentRecord
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminRoomScheduleSummary
 import com.example.myapplication.portal.AdminScheduleRecord
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDossier
@@ -142,6 +144,7 @@ import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.toggleAdminRoomActive
 import com.example.myapplication.ui.updateAdminDepartmentActive
 import com.example.myapplication.ui.updateAdminFacultyStatus
+import com.example.myapplication.ui.updateAdminStudentRecord
 import kotlinx.coroutines.launch
 
 /** Categories surfaced in the minimalist Admin Records Hub. */
@@ -199,11 +202,12 @@ fun AdminRecordsScreen(
                 email = r.email,
                 program = r.program,
                 status = if (r.status == GateScanStatus.FinancialHold) "Hold" else "Enrolled",
-                overallTuition = 28_500.0,
-                balance = if (r.status == GateScanStatus.FinancialHold) 4_500.0 else 0.0,
+                studentType = "college",
+                yearLevel = "${(idx % 4) + 1}${when ((idx % 4) + 1) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }} Year",
+                academicYear = (idx % 4) + 1,
                 isCleared = r.status != GateScanStatus.FinancialHold,
                 activeHolds = if (r.status == GateScanStatus.FinancialHold) {
-                    listOf(AdminStudentHoldBadge("HOLD-1", "Pending Bursar Balance", "Accounting", "blocking"))
+                    listOf(AdminStudentHoldBadge("HOLD-1", "Clearance Hold", "Registrar", "blocking"))
                 } else {
                     emptyList()
                 },
@@ -228,8 +232,11 @@ fun AdminRecordsScreen(
     // Detail modal sheets for Students, Classes & Schedules
     var activeStudentDetail by remember { mutableStateOf<AdminStudentDetail?>(null) }
     var loadingStudentDetail by remember { mutableStateOf(false) }
+    var savingStudentEdit by remember { mutableStateOf(false) }
+    var studentEditError by remember { mutableStateOf<String?>(null) }
     var activeClassDetail by remember { mutableStateOf<AdminClassDetail?>(null) }
     var loadingClassDetail by remember { mutableStateOf(false) }
+    var editingScheduleRecord by remember { mutableStateOf<AdminScheduleRecord?>(null) }
 
     // Quick-add modal sheets
     var showAddPaymentSheet by remember { mutableStateOf(false) }
@@ -242,10 +249,15 @@ fun AdminRecordsScreen(
 
     fun openStudentDetail(dossier: AdminStudentDossier) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        studentEditError = null
         activeStudentDetail = buildDemoStudentDetail(dossier)
         if (isLive) {
             loadingStudentDetail = true
             scope.launch {
+                if (courseList.isEmpty()) {
+                    fetchAdminCourses(institution.serverUrl, authToken.orEmpty(), "")
+                        .onSuccess { courseList = it }
+                }
                 fetchAdminStudentDetail(institution.serverUrl, authToken.orEmpty(), dossier.id)
                     .onSuccess { activeStudentDetail = it }
                     .onFailure { banner = it.message }
@@ -565,8 +577,12 @@ fun AdminRecordsScreen(
                         needle.isEmpty() ||
                             it.fullName.lowercase().contains(needle) ||
                             it.studentId.lowercase().contains(needle) ||
+                            it.lrn.lowercase().contains(needle) ||
                             it.email.lowercase().contains(needle) ||
-                            it.program.lowercase().contains(needle)
+                            it.phone.lowercase().contains(needle) ||
+                            it.program.lowercase().contains(needle) ||
+                            it.yearLevel.lowercase().contains(needle) ||
+                            it.status.lowercase().contains(needle)
                     }
                     if (filtered.isEmpty()) {
                         EmptyRecordCard("No matching students", "Try another student name, ID, email, or tap Scan to read a student QR code.")
@@ -636,6 +652,10 @@ fun AdminRecordsScreen(
                                             openClassDetailById(sched.classId)
                                         }
                                     },
+                                    onEdit = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        editingScheduleRecord = sched
+                                    },
                                 )
                             }
                         }
@@ -647,7 +667,11 @@ fun AdminRecordsScreen(
                     institution = institution,
                     authToken = authToken,
                     portalState = portalState,
+                    offlineRoster = data.offlineRoster,
                     initialQuery = query,
+                    onOpenStudentRecord = { studentDbId, fullName, studentId ->
+                        openStudentDetailById(studentDbId, fullName, studentId)
+                    },
                 )
 
                 AdminRecordCategory.Documents -> {
@@ -900,17 +924,128 @@ fun AdminRecordsScreen(
         }
     }
 
-    // Student Detail Bottom Sheet
+    // Student Detail & Direct Editor Bottom Sheet
     activeStudentDetail?.let { detail ->
         AdminStudentDetailSheet(
             detail = detail,
+            courses = courseList,
             loading = loadingStudentDetail,
-            onDismiss = { activeStudentDetail = null },
-            onOpenClass = { classId -> openClassDetailById(classId) },
-            onQuickPay = { stId ->
+            savingEdit = savingStudentEdit,
+            editError = studentEditError,
+            onDismiss = {
                 activeStudentDetail = null
-                prefillPaymentStudentId = stId
-                showAddPaymentSheet = true
+                studentEditError = null
+            },
+            onOpenClass = { classId -> openClassDetailById(classId) },
+            onSaveStudent = { payload, onSaved ->
+                studentEditError = null
+                if (isLive) {
+                    savingStudentEdit = true
+                    scope.launch {
+                        updateAdminStudentRecord(institution.serverUrl, authToken.orEmpty(), detail.id, payload)
+                            .onSuccess { updated ->
+                                activeStudentDetail = updated
+                                studentList = studentList.map { s -> if (s.id == updated.id) updated.toDossier() else s }
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                banner = "Updated student record for ${updated.fullName}."
+                                onSaved()
+                            }
+                            .onFailure { err ->
+                                studentEditError = err.message ?: "Failed to update student record."
+                            }
+                        savingStudentEdit = false
+                    }
+                } else {
+                    val matchedCourse = courseList.firstOrNull { it.id == payload.courseId }
+                    val newFullName = listOf(payload.firstName, payload.middleName, payload.lastName, payload.suffix)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { detail.fullName }
+                    val newYearInt = payload.academicYear ?: detail.academicYear
+                    val newYearLabel = when (newYearInt) {
+                        1 -> "1st Year"
+                        2 -> "2nd Year"
+                        3 -> "3rd Year"
+                        4 -> "4th Year"
+                        5 -> "5th Year"
+                        11 -> "Grade 11"
+                        12 -> "Grade 12"
+                        else -> "Year $newYearInt"
+                    }
+                    val statusLabel = payload.status.split('_').joinToString(" ") { part ->
+                        part.replaceFirstChar { it.uppercase() }
+                    }
+                    val updated = detail.copy(
+                        studentId = payload.studentId.ifBlank { detail.studentId },
+                        lrn = payload.lrn,
+                        firstName = payload.firstName,
+                        middleName = payload.middleName,
+                        lastName = payload.lastName,
+                        suffix = payload.suffix,
+                        fullName = newFullName,
+                        studentType = payload.studentType,
+                        studentTypeLabel = when (payload.studentType.lowercase()) {
+                            "shs" -> "Senior High School Student"
+                            "tesda" -> "TESDA Student"
+                            "dhrt" -> "DHRT Student"
+                            else -> "College Student"
+                        },
+                        statusKey = payload.status,
+                        status = statusLabel,
+                        courseId = payload.courseId,
+                        program = matchedCourse?.code ?: detail.program,
+                        programTitle = matchedCourse?.title ?: detail.programTitle,
+                        academicYear = newYearInt,
+                        yearLevel = newYearLabel,
+                        scholarshipType = payload.scholarshipType,
+                        scholarshipDetails = payload.scholarshipDetails,
+                        remarks = payload.remarks,
+                        email = payload.email,
+                        phone = payload.phone,
+                        birthDate = payload.birthDate,
+                        birthDateLabel = payload.birthDate.ifBlank { detail.birthDateLabel },
+                        gender = payload.gender,
+                        civilStatus = payload.civilStatus,
+                        nationality = payload.nationality,
+                        religion = payload.religion,
+                        address = payload.address,
+                        cityOfOrigin = payload.cityOfOrigin,
+                        provinceOfOrigin = payload.provinceOfOrigin,
+                        birthplace = payload.birthplace,
+                        bloodType = payload.bloodType,
+                        currentAddress = payload.currentAddress,
+                        permanentAddress = payload.permanentAddress,
+                        emergencyContactName = payload.emergencyContactName,
+                        emergencyContactPhone = payload.emergencyContactPhone,
+                        emergencyContactRelationship = payload.emergencyContactRelationship,
+                        emergencyContactAddress = payload.emergencyContactAddress,
+                        facebook = payload.facebook,
+                        fatherName = payload.fatherName,
+                        fatherOccupation = payload.fatherOccupation,
+                        fatherContact = payload.fatherContact,
+                        motherName = payload.motherName,
+                        motherOccupation = payload.motherOccupation,
+                        motherContact = payload.motherContact,
+                        guardianName = payload.guardianName,
+                        guardianRelationship = payload.guardianRelationship,
+                        guardianContact = payload.guardianContact,
+                        familyAddress = payload.familyAddress,
+                        elementarySchool = payload.elementarySchool,
+                        elementaryYearGraduated = payload.elementaryYearGraduated,
+                        juniorHighSchool = payload.juniorHighSchool,
+                        juniorHighYearGraduated = payload.juniorHighYearGraduated,
+                        seniorHighSchool = payload.seniorHighSchool,
+                        seniorHighYearGraduated = payload.seniorHighYearGraduated,
+                        collegeSchool = payload.collegeSchool,
+                        collegeCourse = payload.collegeCourse,
+                        collegeYearGraduated = payload.collegeYearGraduated,
+                    )
+                    activeStudentDetail = updated
+                    studentList = studentList.map { s -> if (s.id == updated.id) updated.toDossier() else s }
+                    platformActions.performHapticFeedback(HapticPattern.Success)
+                    banner = "Updated student record for ${updated.fullName}."
+                    onSaved()
+                }
             },
             onPlaceHold = { office, title, reason ->
                 val newBadge = AdminStudentHoldBadge("HOLD-NEW", title, office.replaceFirstChar { it.uppercase() }, "blocking")
@@ -940,6 +1075,44 @@ fun AdminRecordsScreen(
             onDismiss = { activeClassDetail = null },
             onOpenStudent = { recordId, fallbackName, fallbackStudentId ->
                 openStudentDetailById(recordId, fallbackName, fallbackStudentId)
+            },
+        )
+    }
+
+    // Direct Schedule Editor Sheet (reused from Admin Timetable Planner)
+    editingScheduleRecord?.let { target ->
+        val roomSummaries = remember(roomList) {
+            roomList.map { r ->
+                AdminRoomScheduleSummary(
+                    id = r.id,
+                    name = r.name,
+                    building = r.building,
+                    type = r.type,
+                    capacity = r.capacity,
+                    isActive = r.isActive,
+                    slotsCount = r.classesCount,
+                )
+            }
+        }
+        AdminEditScheduleSheet(
+            schedule = target,
+            rooms = roomSummaries,
+            allSchedules = scheduleList,
+            isLive = isLive,
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { editingScheduleRecord = null },
+            onSaved = { updated ->
+                scheduleList = scheduleList.map { if (it.id == updated.id) updated else it }
+                editingScheduleRecord = null
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                banner = "Updated ${updated.subjectCode} (${updated.section}) → ${updated.dayShort} ${updated.timeRange} · ${updated.roomName}."
+            },
+            onDeleted = { deletedId ->
+                scheduleList = scheduleList.filterNot { it.id == deletedId }
+                editingScheduleRecord = null
+                platformActions.performHapticFeedback(HapticPattern.Warning)
+                banner = "Removed schedule slot for ${target.subjectCode} (${target.section})."
             },
         )
     }
@@ -1573,6 +1746,26 @@ private fun StudentRecordCard(
     val hasHolds = student.activeHolds.isNotEmpty()
     val initials = student.fullName.split(' ').filter { it.isNotBlank() }.take(2)
         .joinToString("") { it.first().uppercase() }.ifEmpty { "S" }
+    val statusTone = when (student.status.lowercase()) {
+        "enrolled", "active" -> StatusTone.Success
+        "graduated" -> StatusTone.Primary
+        "on leave", "on_leave", "applicant" -> StatusTone.Warning
+        "withdrawn", "dropped", "dropped out", "hold" -> StatusTone.Error
+        else -> StatusTone.Neutral
+    }
+    val typeBadge = when (student.studentType.lowercase()) {
+        "shs" -> "SHS"
+        "tesda" -> "TESDA"
+        "dhrt" -> "DHRT"
+        else -> "College"
+    }
+    val academicSubtitle = listOf(student.studentId, student.program, student.yearLevel)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    val contactSubtitle = listOf(
+        student.email,
+        student.lrn.takeIf { it.isNotBlank() }?.let { "LRN $it" } ?: student.phone,
+    ).filter { it.isNotBlank() }.joinToString(" · ")
 
     Surface(
         modifier = Modifier
@@ -1602,9 +1795,12 @@ private fun StudentRecordCard(
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(student.fullName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${student.studentId} · ${student.program}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(academicSubtitle, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (contactSubtitle.isNotBlank()) {
+                        Text(contactSubtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Surface(
                     shape = if (hasHolds) CloverShape(0.14f) else SoftStarburstShape(10),
@@ -1613,7 +1809,7 @@ private fun StudentRecordCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (hasHolds) Icons.Outlined.WarningAmber else Icons.Outlined.CheckCircle,
+                            imageVector = if (hasHolds) Icons.Outlined.WarningAmber else Icons.Outlined.Person,
                             contentDescription = null,
                             tint = if (hasHolds) colors.onErrorContainer else colors.onPrimaryContainer,
                             modifier = Modifier.size(17.dp),
@@ -1627,18 +1823,15 @@ private fun StudentRecordCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(
-                        text = if (student.balance > 0.0) "Bal ${formatTuitionAmount(student.balance)}" else "Paid",
-                        tone = if (student.balance > 0.0) StatusTone.Warning else StatusTone.Success,
-                    )
-                    StatusPill(
-                        text = if (hasHolds) "${student.activeHolds.size} Hold(s)" else "Cleared",
-                        tone = if (hasHolds) StatusTone.Error else StatusTone.Neutral,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(text = student.status, tone = statusTone)
+                    StatusPill(text = typeBadge, tone = StatusTone.Neutral)
+                    if (hasHolds) {
+                        StatusPill(text = "${student.activeHolds.size} Hold", tone = StatusTone.Error)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Details", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.primary)
+                    Text("View & Edit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.primary)
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                 }
             }
@@ -1720,6 +1913,7 @@ private fun ClassRecordCard(
 private fun ScheduleRecordCard(
     schedule: AdminScheduleRecord,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -1794,7 +1988,20 @@ private fun ScheduleRecordCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(Icons.Outlined.ChevronRight, contentDescription = "Open class schedule detail", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Surface(
+                shape = CircleShape,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onEdit),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "Edit schedule slot",
+                    modifier = Modifier.padding(8.dp).size(16.dp),
+                )
+            }
         }
     }
 }

@@ -23,17 +23,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Shield
@@ -92,13 +97,23 @@ import com.example.myapplication.portal.AdminServerMetrics
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.AdminUserDetail
+import com.example.myapplication.portal.AdminUserManagementOptions
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.archiveAdminUser
+import com.example.myapplication.ui.buildDemoUserDetail
+import com.example.myapplication.ui.buildDemoUserOptions
+import com.example.myapplication.ui.createAdminUser
+import com.example.myapplication.ui.fetchAdminUserDetail
+import com.example.myapplication.ui.fetchAdminUserOptions
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.replyAdminTicket
+import com.example.myapplication.ui.resetAdminUserTwoFactor
+import com.example.myapplication.ui.restoreAdminUser
 import com.example.myapplication.ui.revokeAdminUserSessions
 import com.example.myapplication.ui.searchAdminUsers
 import com.example.myapplication.ui.sendAdminUserPasswordReset
@@ -113,6 +128,7 @@ import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.toggleAdminUserSuspension
 import com.example.myapplication.ui.updateAdminFeatureToggle
 import com.example.myapplication.ui.updateAdminTicketStatus
+import com.example.myapplication.ui.updateAdminUser
 import com.example.myapplication.ui.verifyAdminUserEmail
 import kotlinx.coroutines.launch
 
@@ -781,7 +797,7 @@ fun AdminSegmentedCapsule(
     }
 }
 
-/** Searchable User Management with Squircle monogram avatars, camera ID scan & live online ring. */
+/** Full-featured User Management: search, create, view details, edit role/profile/password, suspend, reset 2FA, archive & restore. */
 @Composable
 fun AdminUsersSection(
     users: List<AdminManagedUser>,
@@ -790,10 +806,12 @@ fun AdminUsersSection(
     portalState: PortalSessionState,
     offlineRoster: List<AdminRosterLookup> = emptyList(),
     initialQuery: String = "",
+    onOpenStudentRecord: ((studentDbId: String, fullName: String, studentId: String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
     var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
     var filterMode by remember { mutableStateOf("All") }
@@ -801,27 +819,53 @@ fun AdminUsersSection(
     var serverResults by remember { mutableStateOf<List<AdminManagedUser>?>(null) }
     var searchingServer by remember { mutableStateOf(false) }
     var locallyVerifiedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localOverrides by remember { mutableStateOf<Map<String, AdminManagedUser>>(emptyMap()) }
+    var localCreated by remember { mutableStateOf<List<AdminManagedUser>>(emptyList()) }
+    var localArchivedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val baseUsers = serverResults ?: users
+    // Full user detail & create/edit modal state
+    var managementOptions by remember { mutableStateOf(buildDemoUserOptions()) }
+    var activeUserDetail by remember { mutableStateOf<AdminUserDetail?>(null) }
+    var loadingUserDetail by remember { mutableStateOf(false) }
+    var userDetailBusy by remember { mutableStateOf(false) }
+    var userDetailMessage by remember { mutableStateOf<String?>(null) }
+    var showCreateUserSheet by remember { mutableStateOf(false) }
+    var editingUserDetail by remember { mutableStateOf<AdminUserDetail?>(null) }
+    var savingUserForm by remember { mutableStateOf(false) }
+    var userFormError by remember { mutableStateOf<String?>(null) }
+
+    val baseUsers = remember(serverResults, users, localCreated, localOverrides, localArchivedIds, filterMode) {
+        val seed = serverResults ?: (localCreated + users)
+        val merged = seed.map { u -> localOverrides[u.id] ?: u }
+        val extraCreated = if (serverResults != null) {
+            localCreated.filter { c -> merged.none { it.id == c.id } }
+        } else {
+            emptyList()
+        }
+        (extraCreated + merged).map { u ->
+            if (localArchivedIds.contains(u.id)) u.copy(isDeleted = true) else u
+        }
+    }
     val effectiveUsers = portalState.applyAdminUserOverrides(baseUsers)
-    val filters = listOf("All", "Online", "Suspended", "Faculty", "Admin")
+    val filters = listOf("All", "Online", "Students", "Faculty", "Admin", "Suspended", "Archived")
 
     val filtered = effectiveUsers.filter { u ->
         val matchesQuery = serverResults != null || searchQuery.isBlank() ||
             u.name.contains(searchQuery, ignoreCase = true) ||
             u.email.contains(searchQuery, ignoreCase = true) ||
-            u.roleLabel.contains(searchQuery, ignoreCase = true)
+            u.roleLabel.contains(searchQuery, ignoreCase = true) ||
+            u.department.contains(searchQuery, ignoreCase = true)
         val matchesFilter = when (filterMode) {
-            "Online" -> u.isOnline
-            "Suspended" -> u.isSuspended
-            "Faculty" -> u.role.contains("prof") || u.role.contains("instructor") || u.role.contains("faculty")
-            "Admin" -> u.role.contains("admin") || u.role.contains("registrar") || u.role.contains("it_") || u.role.contains("dean")
-            else -> true
+            "Archived" -> u.isDeleted
+            "Online" -> !u.isDeleted && u.isOnline
+            "Suspended" -> !u.isDeleted && u.isSuspended
+            "Students" -> !u.isDeleted && u.role.contains("student", ignoreCase = true)
+            "Faculty" -> !u.isDeleted && (u.role.contains("prof", true) || u.role.contains("instructor", true) || u.role.contains("faculty", true))
+            "Admin" -> !u.isDeleted && (u.role.contains("admin", true) || u.role.contains("registrar", true) || u.role.contains("it_", true) || u.role.contains("dean", true) || u.role.contains("cashier", true) || u.role.contains("bursar", true) || u.role.contains("developer", true))
+            else -> !u.isDeleted
         }
         matchesQuery && matchesFilter
     }
-
-    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
     fun runServerUserSearch(query: String, mode: String = filterMode, prefixMessage: String? = null) {
         if (!isLive) {
@@ -833,13 +877,38 @@ fun AdminUsersSection(
             searchAdminUsers(institution.serverUrl, authToken.orEmpty(), query, mode)
                 .onSuccess { list ->
                     serverResults = list
-                    feedback = prefixMessage?.let { "$it · Found ${list.size} account(s)." }
-                        ?: "Found ${list.size} account(s) on server."
+                    if (prefixMessage != null) {
+                        feedback = "$prefixMessage · Found ${list.size} account(s)."
+                    }
                 }
                 .onFailure { err ->
                     feedback = "Server search failed: ${err.message}"
                 }
             searchingServer = false
+        }
+    }
+
+    fun openUserDetail(user: AdminManagedUser) {
+        userDetailMessage = null
+        activeUserDetail = buildDemoUserDetail(user)
+        if (isLive) {
+            loadingUserDetail = true
+            scope.launch {
+                fetchAdminUserDetail(institution.serverUrl, authToken.orEmpty(), user.id)
+                    .onSuccess { fetched ->
+                        activeUserDetail = fetched
+                        localOverrides = localOverrides + (fetched.id to fetched.toManagedUser())
+                    }
+                    .onFailure { err -> userDetailMessage = err.message }
+                loadingUserDetail = false
+            }
+        }
+    }
+
+    LaunchedEffect(isLive) {
+        if (isLive) {
+            fetchAdminUserOptions(institution.serverUrl, authToken.orEmpty())
+                .onSuccess { managementOptions = it }
         }
     }
 
@@ -849,6 +918,7 @@ fun AdminUsersSection(
         }
     }
 
+    // Header Row: Search + Scanner + New User CTA
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -859,10 +929,10 @@ fun AdminUsersSection(
                 value = searchQuery,
                 onValueChange = {
                     searchQuery = it
-                    if (it.isBlank()) serverResults = null
+                    if (it.isBlank() && filterMode == "All") serverResults = null
                 },
                 leadingIcon = Icons.Outlined.Search,
-                placeholder = "Search or scan student ID…",
+                placeholder = "Search name, email, role…",
                 singleLine = true,
                 cornerRadius = 999.dp,
             )
@@ -898,21 +968,58 @@ fun AdminUsersSection(
         )
         if (isLive) {
             FilledTonalButton(
-                onClick = { runServerUserSearch(searchQuery) },
+                onClick = { runServerUserSearch(searchQuery, filterMode) },
                 enabled = !searchingServer,
             ) {
-                Text(if (searchingServer) "…" else "Search")
+                Text(if (searchingServer) "…" else "Go")
             }
         }
     }
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(filters) { mode ->
-            KoMorphChip(
-                label = mode,
-                selected = filterMode == mode,
-                onClick = { filterMode = mode },
-            )
+    // Filter Strip + Create New User Action
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(filters) { mode ->
+                KoMorphChip(
+                    label = mode,
+                    selected = filterMode == mode,
+                    onClick = {
+                        filterMode = mode
+                        if (isLive) {
+                            runServerUserSearch(searchQuery, mode)
+                        }
+                    },
+                )
+            }
+        }
+        if (managementOptions.canCreate) {
+            Surface(
+                shape = CircleShape,
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        userFormError = null
+                        showCreateUserSheet = true
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.PersonAdd, contentDescription = "Create user", modifier = Modifier.size(16.dp))
+                    Text("New User", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 
@@ -937,222 +1044,535 @@ fun AdminUsersSection(
             shape = RoundedCornerShape(24.dp),
             color = colors.surfaceContainerLow,
         ) {
-            Text(
-                text = "No matching accounts in \"$filterMode\".",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(18.dp),
-            )
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "No matching accounts in \"$filterMode\".",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (filterMode == "Archived") "Archived (soft-deleted) user accounts will appear here so you can restore them." else "Try another search or tap + New User to add an account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
-        return
-    }
+    } else {
+        filtered.forEach { user ->
+            val initials = user.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
+            val isEmailVerified = user.emailVerified || locallyVerifiedIds.contains(user.id)
+            val metaLine = buildList {
+                add(if (user.isDeleted) "Archived" else if (user.isOnline) "Online now" else "Active ${user.lastActiveAt}")
+                if (user.department.isNotBlank()) add(user.department)
+                else if (user.position.isNotBlank()) add(user.position)
+                add("${user.activeTokens} token${if (user.activeTokens == 1) "" else "s"}")
+            }.joinToString(" · ")
 
-    filtered.forEach { user ->
-        val initials = user.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = colors.surfaceContainerLow,
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .clickable { openUserDetail(user) },
+                shape = RoundedCornerShape(26.dp),
+                color = colors.surfaceContainerLow,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Squircle avatar with live emerald online ring
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        Surface(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .then(
-                                    if (user.isOnline) {
-                                        Modifier.border(2.dp, Color(0xFF1B8A5A), SquircleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                            shape = SquircleShape,
-                            color = if (user.isSuspended) colors.errorContainer else colors.primaryContainer,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = initials,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (user.isSuspended) colors.onErrorContainer else colors.onPrimaryContainer,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Squircle avatar with live emerald online ring
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .then(
+                                        if (user.isOnline && !user.isDeleted) {
+                                            Modifier.border(2.dp, Color(0xFF1B8A5A), SquircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                shape = SquircleShape,
+                                color = if (user.isSuspended || user.isDeleted) colors.errorContainer else colors.primaryContainer,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (user.isSuspended || user.isDeleted) colors.onErrorContainer else colors.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                            if (user.isOnline || user.isSuspended || user.isDeleted) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceContainerLow)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(if (user.isSuspended || user.isDeleted) colors.error else Color(0xFF1B8A5A)),
                                 )
                             }
                         }
-                        if (user.isOnline || user.isSuspended) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceContainerLow)
-                                    .padding(2.dp)
-                                    .clip(CircleShape)
-                                    .background(if (user.isSuspended) colors.error else Color(0xFF1B8A5A)),
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = user.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = user.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (user.isOnline && !user.isDeleted) Color(0xFF1B8A5A) else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (user.isSuspended || user.isDeleted) colors.errorContainer else colors.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = when {
+                                    user.isDeleted -> "Archived"
+                                    user.isSuspended -> "Suspended"
+                                    else -> user.roleLabel
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (user.isSuspended || user.isDeleted) colors.onErrorContainer else colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = user.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = user.email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${if (user.isOnline) "Online now" else "Active ${user.lastActiveAt}"} · ${user.activeTokens} token${if (user.activeTokens == 1) "" else "s"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (user.isOnline) Color(0xFF1B8A5A) else colors.onSurfaceVariant,
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (user.isSuspended) colors.errorContainer else colors.surfaceContainerHigh,
-                    ) {
-                        Text(
-                            text = if (user.isSuspended) "Suspended" else user.roleLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (user.isSuspended) colors.onErrorContainer else colors.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val actionTitle = if (user.isSuspended) "Reactivate ${user.name}" else "Suspend ${user.name}"
-                            platformActions.authenticateWithPasskeyOrDeviceLock(
-                                title = actionTitle,
-                                subtitle = "Confirm admin security action with biometrics",
-                                onSuccess = {
-                                    val nextSuspended = !user.isSuspended
-                                    portalState.setUserSuspended(user.id, nextSuspended)
-                                    platformActions.performHapticFeedback(HapticPattern.Warning)
+                    // Compact quick actions row + Manage/Edit trigger
+                    if (user.isDeleted) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    platformActions.performHapticFeedback(HapticPattern.Success)
                                     if (isLive) {
                                         scope.launch {
-                                            toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), user.id)
-                                                .onSuccess { feedback = if (it) "${user.name} suspended." else "${user.name} reactivated." }
-                                                .onFailure { feedback = "Updated locally (server: ${it.message})" }
+                                            restoreAdminUser(institution.serverUrl, authToken.orEmpty(), user.id)
+                                                .onSuccess { restored ->
+                                                    localArchivedIds = localArchivedIds - user.id
+                                                    localOverrides = localOverrides + (restored.id to restored.toManagedUser())
+                                                    serverResults = serverResults?.filterNot { it.id == user.id }
+                                                    feedback = "Restored ${restored.name}'s account."
+                                                }
+                                                .onFailure { err -> feedback = "Restore failed: ${err.message}" }
                                         }
                                     } else {
-                                        feedback = if (nextSuspended) "${user.name} suspended." else "${user.name} reactivated."
+                                        localArchivedIds = localArchivedIds - user.id
+                                        localOverrides = localOverrides + (user.id to user.copy(isDeleted = false))
+                                        feedback = "Restored ${user.name}'s account."
                                     }
                                 },
-                                onError = { err -> feedback = err },
-                            )
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (user.isSuspended) colors.primary else colors.error,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = if (user.isSuspended) Icons.Outlined.CheckCircle else Icons.Outlined.Block,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (user.isSuspended) "Reactivate" else "Suspend")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            portalState.markUserTokensRevoked(user.id)
-                            platformActions.performHapticFeedback(HapticPattern.Tick)
-                            if (isLive) {
-                                scope.launch {
-                                    revokeAdminUserSessions(institution.serverUrl, authToken.orEmpty(), user.id)
-                                        .onSuccess { msg -> feedback = msg }
-                                        .onFailure { err -> feedback = "Revoke failed: ${err.message}" }
-                                }
-                            } else {
-                                feedback = "Signed out ${user.name}'s active sessions."
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Sign Out")
-                    }
-                    if (user.email.isNotBlank()) {
-                        Surface(
-                            shape = SquircleShape,
-                            color = colors.surfaceContainerHigh,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            IconButton(onClick = { platformActions.openEmail(user.email, subject = "[${institution.shortCode} Admin] Account Notice") }) {
-                                Icon(Icons.Outlined.Email, contentDescription = "Email ${user.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Restore Account")
                             }
                         }
-                    }
-                }
-
-                // Secondary quick actions: Password Reset & Verify Email
-                val isEmailVerified = user.emailVerified || locallyVerifiedIds.contains(user.id)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            platformActions.performHapticFeedback(HapticPattern.Tick)
-                            if (isLive) {
-                                scope.launch {
-                                    sendAdminUserPasswordReset(institution.serverUrl, authToken.orEmpty(), user.id)
-                                        .onSuccess { msg -> feedback = msg }
-                                        .onFailure { err -> feedback = "Reset failed: ${err.message}" }
-                                }
-                            } else {
-                                feedback = "Password reset link queued for ${user.email}."
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Reset Pass")
-                    }
-                    if (!isEmailVerified) {
-                        FilledTonalButton(
-                            onClick = {
-                                locallyVerifiedIds = locallyVerifiedIds + user.id
-                                platformActions.performHapticFeedback(HapticPattern.Success)
-                                if (isLive) {
-                                    scope.launch {
-                                        verifyAdminUserEmail(institution.serverUrl, authToken.orEmpty(), user.id)
-                                            .onSuccess { feedback = "Verified ${user.email}." }
-                                            .onFailure { err -> feedback = "Verify failed: ${err.message}" }
-                                    }
-                                } else {
-                                    feedback = "Marked ${user.email} as verified."
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Outlined.MarkEmailRead, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Verify Email")
+                            FilledTonalButton(
+                                onClick = { openUserDetail(user) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Manage & Edit")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val actionTitle = if (user.isSuspended) "Reactivate ${user.name}" else "Suspend ${user.name}"
+                                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                                        title = actionTitle,
+                                        subtitle = "Confirm admin security action with biometrics",
+                                        onSuccess = {
+                                            val nextSuspended = !user.isSuspended
+                                            portalState.setUserSuspended(user.id, nextSuspended)
+                                            localOverrides = localOverrides + (user.id to user.copy(isSuspended = nextSuspended))
+                                            platformActions.performHapticFeedback(HapticPattern.Warning)
+                                            if (isLive) {
+                                                scope.launch {
+                                                    toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), user.id)
+                                                        .onSuccess { feedback = if (it) "${user.name} suspended." else "${user.name} reactivated." }
+                                                        .onFailure { feedback = "Updated locally (server: ${it.message})" }
+                                                }
+                                            } else {
+                                                feedback = if (nextSuspended) "${user.name} suspended." else "${user.name} reactivated."
+                                            }
+                                        },
+                                        onError = { err -> feedback = err },
+                                    )
+                                },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (user.isSuspended) colors.primary else colors.error,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = if (user.isSuspended) Icons.Outlined.CheckCircle else Icons.Outlined.Block,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (user.isSuspended) "Reactivate" else "Suspend")
+                            }
+                            if (!isEmailVerified) {
+                                Surface(
+                                    shape = SquircleShape,
+                                    color = colors.tertiaryContainer,
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            locallyVerifiedIds = locallyVerifiedIds + user.id
+                                            platformActions.performHapticFeedback(HapticPattern.Success)
+                                            if (isLive) {
+                                                scope.launch {
+                                                    verifyAdminUserEmail(institution.serverUrl, authToken.orEmpty(), user.id)
+                                                        .onSuccess { feedback = "Verified ${user.email}." }
+                                                        .onFailure { err -> feedback = "Verify failed: ${err.message}" }
+                                                }
+                                            } else {
+                                                feedback = "Marked ${user.email} as verified."
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.MarkEmailRead, contentDescription = "Verify email", tint = colors.onTertiaryContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            } else if (user.email.isNotBlank()) {
+                                Surface(
+                                    shape = SquircleShape,
+                                    color = colors.surfaceContainerHigh,
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    IconButton(onClick = { platformActions.openEmail(user.email, subject = "[${institution.shortCode} Admin] Account Notice") }) {
+                                        Icon(Icons.Outlined.Email, contentDescription = "Email ${user.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Full User Detail & Management Modal Sheet
+    activeUserDetail?.let { detail ->
+        AdminUserDetailSheet(
+            detail = detail,
+            loading = loadingUserDetail,
+            actionBusy = userDetailBusy,
+            statusMessage = userDetailMessage,
+            onDismiss = {
+                activeUserDetail = null
+                userDetailMessage = null
+            },
+            onEdit = {
+                userFormError = null
+                editingUserDetail = detail
+            },
+            onToggleSuspend = {
+                val actionTitle = if (detail.isSuspended) "Reactivate ${detail.name}" else "Suspend ${detail.name}"
+                platformActions.authenticateWithPasskeyOrDeviceLock(
+                    title = actionTitle,
+                    subtitle = "Confirm admin security action with biometrics",
+                    onSuccess = {
+                        val nextSuspended = !detail.isSuspended
+                        portalState.setUserSuspended(detail.id, nextSuspended)
+                        activeUserDetail = detail.copy(isSuspended = nextSuspended, activeTokens = if (nextSuspended) 0 else detail.activeTokens)
+                        localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(isSuspended = nextSuspended))
+                        platformActions.performHapticFeedback(HapticPattern.Warning)
+                        if (isLive) {
+                            userDetailBusy = true
+                            scope.launch {
+                                toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), detail.id)
+                                    .onSuccess { suspended ->
+                                        val msg = if (suspended) "${detail.name} suspended and tokens revoked." else "${detail.name} reactivated."
+                                        userDetailMessage = msg
+                                        feedback = msg
+                                    }
+                                    .onFailure { err -> userDetailMessage = err.message }
+                                userDetailBusy = false
+                            }
+                        } else {
+                            userDetailMessage = if (nextSuspended) "${detail.name} suspended." else "${detail.name} reactivated."
+                        }
+                    },
+                    onError = { err -> userDetailMessage = err },
+                )
+            },
+            onRevokeSessions = {
+                portalState.markUserTokensRevoked(detail.id)
+                activeUserDetail = detail.copy(activeTokens = 0, tokens = emptyList())
+                localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(activeTokens = 0))
+                platformActions.performHapticFeedback(HapticPattern.Tick)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        revokeAdminUserSessions(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess { msg ->
+                                userDetailMessage = msg
+                                feedback = msg
+                            }
+                            .onFailure { err -> userDetailMessage = "Revoke failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    userDetailMessage = "Signed out ${detail.name}'s active sessions."
+                }
+            },
+            onSendPasswordReset = {
+                platformActions.performHapticFeedback(HapticPattern.Tick)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        sendAdminUserPasswordReset(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess { msg ->
+                                userDetailMessage = msg
+                                feedback = msg
+                            }
+                            .onFailure { err -> userDetailMessage = "Reset failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    userDetailMessage = "Password reset link queued for ${detail.email}."
+                }
+            },
+            onVerifyEmail = {
+                locallyVerifiedIds = locallyVerifiedIds + detail.id
+                activeUserDetail = detail.copy(emailVerified = true)
+                localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(emailVerified = true))
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        verifyAdminUserEmail(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess {
+                                userDetailMessage = "Marked ${detail.email} as verified."
+                                feedback = "Verified ${detail.email}."
+                            }
+                            .onFailure { err -> userDetailMessage = "Verify failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    userDetailMessage = "Marked ${detail.email} as verified."
+                }
+            },
+            onResetTwoFactor = {
+                platformActions.performHapticFeedback(HapticPattern.Warning)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        resetAdminUserTwoFactor(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess { msg ->
+                                activeUserDetail = detail.copy(twoFactorEnabled = false, mfaConfigured = false)
+                                localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(twoFactorEnabled = false))
+                                userDetailMessage = msg
+                                feedback = msg
+                            }
+                            .onFailure { err -> userDetailMessage = "Reset 2FA failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    activeUserDetail = detail.copy(twoFactorEnabled = false, mfaConfigured = false)
+                    localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(twoFactorEnabled = false))
+                    userDetailMessage = "Reset two-factor authentication for ${detail.name}."
+                }
+            },
+            onArchive = {
+                platformActions.performHapticFeedback(HapticPattern.Warning)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        archiveAdminUser(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess { msg ->
+                                localArchivedIds = localArchivedIds + detail.id
+                                localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(isDeleted = true))
+                                activeUserDetail = null
+                                feedback = msg
+                            }
+                            .onFailure { err -> userDetailMessage = "Archive failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    localArchivedIds = localArchivedIds + detail.id
+                    localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(isDeleted = true))
+                    activeUserDetail = null
+                    feedback = "Archived ${detail.name}'s account."
+                }
+            },
+            onRestore = {
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                if (isLive) {
+                    userDetailBusy = true
+                    scope.launch {
+                        restoreAdminUser(institution.serverUrl, authToken.orEmpty(), detail.id)
+                            .onSuccess { restored ->
+                                localArchivedIds = localArchivedIds - detail.id
+                                localOverrides = localOverrides + (restored.id to restored.toManagedUser())
+                                activeUserDetail = restored
+                                userDetailMessage = "Restored ${restored.name}'s account."
+                                feedback = "Restored ${restored.name}'s account."
+                            }
+                            .onFailure { err -> userDetailMessage = "Restore failed: ${err.message}" }
+                        userDetailBusy = false
+                    }
+                } else {
+                    localArchivedIds = localArchivedIds - detail.id
+                    val restored = detail.copy(isDeleted = false)
+                    localOverrides = localOverrides + (restored.id to restored.toManagedUser())
+                    activeUserDetail = restored
+                    userDetailMessage = "Restored ${restored.name}'s account."
+                }
+            },
+            onOpenLinkedStudent = onOpenStudentRecord?.let { opener ->
+                { studentDbId, fullName, studentId ->
+                    activeUserDetail = null
+                    opener(studentDbId, fullName, studentId)
+                }
+            },
+        )
+    }
+
+    // Create New User Modal Sheet
+    if (showCreateUserSheet) {
+        AdminUserFormSheet(
+            existing = null,
+            options = managementOptions,
+            saving = savingUserForm,
+            error = userFormError,
+            onDismiss = {
+                showCreateUserSheet = false
+                userFormError = null
+            },
+            onSubmit = { payload ->
+                userFormError = null
+                if (isLive) {
+                    savingUserForm = true
+                    scope.launch {
+                        createAdminUser(institution.serverUrl, authToken.orEmpty(), payload)
+                            .onSuccess { created ->
+                                localCreated = listOf(created.toManagedUser()) + localCreated
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                feedback = "Created user account for ${created.name}."
+                                showCreateUserSheet = false
+                                activeUserDetail = created
+                            }
+                            .onFailure { err -> userFormError = err.message ?: "Failed to create user." }
+                        savingUserForm = false
+                    }
+                } else {
+                    val roleLabel = managementOptions.roles.firstOrNull { it.value == payload.role }?.label ?: payload.role
+                    val created = AdminUserDetail(
+                        id = "u-new-${localCreated.size + 100}",
+                        name = payload.name,
+                        email = payload.email,
+                        role = payload.role,
+                        roleLabel = roleLabel,
+                        phone = payload.phone.orEmpty(),
+                        departmentId = payload.departmentId.orEmpty(),
+                        department = payload.department.orEmpty(),
+                        position = payload.position.orEmpty(),
+                        address = payload.address.orEmpty(),
+                        bio = payload.bio.orEmpty(),
+                        emailVerified = payload.emailVerified,
+                        createdAt = "Today",
+                        lastActiveAt = "Just now",
+                    )
+                    localCreated = listOf(created.toManagedUser()) + localCreated
+                    platformActions.performHapticFeedback(HapticPattern.Success)
+                    feedback = "Created user account for ${created.name}."
+                    showCreateUserSheet = false
+                    activeUserDetail = created
+                }
+            },
+        )
+    }
+
+    // Edit Existing User Modal Sheet
+    editingUserDetail?.let { target ->
+        AdminUserFormSheet(
+            existing = target,
+            options = managementOptions,
+            saving = savingUserForm,
+            error = userFormError,
+            onDismiss = {
+                editingUserDetail = null
+                userFormError = null
+            },
+            onSubmit = { payload ->
+                userFormError = null
+                if (isLive) {
+                    savingUserForm = true
+                    scope.launch {
+                        updateAdminUser(institution.serverUrl, authToken.orEmpty(), target.id, payload)
+                            .onSuccess { updated ->
+                                activeUserDetail = updated
+                                localOverrides = localOverrides + (updated.id to updated.toManagedUser())
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                userDetailMessage = "Updated ${updated.name}'s account."
+                                feedback = "Updated ${updated.name}'s account."
+                                editingUserDetail = null
+                            }
+                            .onFailure { err -> userFormError = err.message ?: "Failed to update user." }
+                        savingUserForm = false
+                    }
+                } else {
+                    val roleLabel = managementOptions.roles.firstOrNull { it.value == payload.role }?.label ?: target.roleLabel
+                    val updated = target.copy(
+                        name = payload.name,
+                        email = payload.email,
+                        role = payload.role,
+                        roleLabel = roleLabel,
+                        phone = payload.phone.orEmpty(),
+                        departmentId = payload.departmentId.orEmpty(),
+                        department = payload.department.orEmpty(),
+                        position = payload.position.orEmpty(),
+                        address = payload.address.orEmpty(),
+                        bio = payload.bio.orEmpty(),
+                        emailVerified = payload.emailVerified,
+                        twoFactorEnabled = payload.twoFactorEnabled ?: target.twoFactorEnabled,
+                    )
+                    activeUserDetail = updated
+                    localOverrides = localOverrides + (updated.id to updated.toManagedUser())
+                    platformActions.performHapticFeedback(HapticPattern.Success)
+                    userDetailMessage = "Updated ${updated.name}'s account."
+                    feedback = "Updated ${updated.name}'s account."
+                    editingUserDetail = null
+                }
+            },
+        )
     }
 }
 

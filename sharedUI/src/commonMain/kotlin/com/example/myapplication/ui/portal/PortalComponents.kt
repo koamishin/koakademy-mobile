@@ -141,6 +141,7 @@ enum class PortalTab(
     AdminOverview("Pulse", Icons.Outlined.Dashboard, Icons.Filled.Dashboard),
     AdminScanner("Scan ID", Icons.Outlined.QrCodeScanner, Icons.Filled.QrCodeScanner),
     AdminApprovals("Inbox", Icons.Outlined.FactCheck, Icons.Filled.FactCheck),
+    AdminSchedules("Timetable", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
     AdminRecords("Records", Icons.Outlined.Folder, Icons.Filled.Folder),
     AdminOps("Tools", Icons.Outlined.Build, Icons.Filled.Build),
 }

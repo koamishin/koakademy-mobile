@@ -11,13 +11,26 @@ import com.example.myapplication.portal.AdminEnrollmentRecord
 import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
 import com.example.myapplication.portal.AdminPaymentRecord
+import com.example.myapplication.portal.AdminRoomScheduleSummary
+import com.example.myapplication.portal.AdminRoomSchedulesPayload
+import com.example.myapplication.portal.AdminScheduleCreatePayload
 import com.example.myapplication.portal.AdminScheduleRecord
+import com.example.myapplication.portal.AdminScheduleUpdatePayload
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDocMini
 import com.example.myapplication.portal.AdminStudentEnrolledClass
 import com.example.myapplication.portal.AdminStudentHoldBadge
+import com.example.myapplication.portal.AdminStudentLinkedUser
 import com.example.myapplication.portal.AdminStudentPaymentMini
+import com.example.myapplication.portal.AdminStudentUpdatePayload
 import com.example.myapplication.portal.AdminUpcomingEvent
+import com.example.myapplication.portal.AdminUserDepartmentOption
+import com.example.myapplication.portal.AdminUserDetail
+import com.example.myapplication.portal.AdminUserLinkedStudent
+import com.example.myapplication.portal.AdminUserManagementOptions
+import com.example.myapplication.portal.AdminUserRoleOption
+import com.example.myapplication.portal.AdminUserSavePayload
+import com.example.myapplication.portal.AdminUserTokenSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
@@ -472,6 +485,31 @@ actual suspend fun toggleAdminMaintenanceMode(
     Result.success(enabled)
 }
 
+private fun parseScheduleRecord(r: KoJson.Obj): AdminScheduleRecord = AdminScheduleRecord(
+    id = r.str("id").orEmpty(),
+    classId = r.str("class_id").orEmpty(),
+    day = r.str("day").orEmpty().ifBlank { "TBA" },
+    dayShort = r.str("day_short").orEmpty().ifBlank { "TBA" },
+    startTime = r.str("start_time").orEmpty().ifBlank { "TBA" },
+    endTime = r.str("end_time").orEmpty(),
+    timeRange = r.str("time_range").orEmpty().ifBlank { "Schedule TBA" },
+    subjectCode = r.str("subject_code").orEmpty().ifBlank { "CLASS" },
+    subjectTitle = r.str("subject_title").orEmpty().ifBlank { "Class" },
+    section = r.str("section").orEmpty().ifBlank { "Section A" },
+    facultyName = r.str("faculty_name").orEmpty().ifBlank { "TBA" },
+    roomName = r.str("room_name").orEmpty().ifBlank { "TBA" },
+    building = r.str("building").orEmpty(),
+    deliveryMode = r.str("delivery_mode").orEmpty().ifBlank { "Face to Face" },
+    enrolledCount = r.int("enrolled_count", 0),
+    capacity = r.int("capacity", 40),
+    roomId = r.str("room_id").orEmpty(),
+    startTime24 = r.str("start_time_24").orEmpty().ifBlank { "09:00" },
+    endTime24 = r.str("end_time_24").orEmpty().ifBlank { "10:30" },
+    deliveryModeRaw = r.str("delivery_mode_raw").orEmpty().ifBlank { "face_to_face" },
+    status = r.str("status").orEmpty().ifBlank { "active" },
+    facultyId = r.str("faculty_id").orEmpty(),
+)
+
 actual suspend fun fetchAdminSchedules(
     serverUrl: String,
     token: String,
@@ -488,44 +526,137 @@ actual suspend fun fetchAdminSchedules(
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load campus schedules")
     val rows = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data")?.filterIsInstance<KoJson.Obj>().orEmpty()
-    Result.success(
-        rows.map { r ->
-            AdminScheduleRecord(
-                id = r.str("id").orEmpty(),
-                classId = r.str("class_id").orEmpty(),
-                day = r.str("day").orEmpty().ifBlank { "TBA" },
-                dayShort = r.str("day_short").orEmpty().ifBlank { "TBA" },
-                startTime = r.str("start_time").orEmpty().ifBlank { "TBA" },
-                endTime = r.str("end_time").orEmpty(),
-                timeRange = r.str("time_range").orEmpty().ifBlank { "Schedule TBA" },
-                subjectCode = r.str("subject_code").orEmpty().ifBlank { "CLASS" },
-                subjectTitle = r.str("subject_title").orEmpty().ifBlank { "Class" },
-                section = r.str("section").orEmpty().ifBlank { "Section A" },
-                facultyName = r.str("faculty_name").orEmpty().ifBlank { "TBA" },
-                roomName = r.str("room_name").orEmpty().ifBlank { "TBA" },
-                building = r.str("building").orEmpty(),
-                deliveryMode = r.str("delivery_mode").orEmpty().ifBlank { "Face to Face" },
-                enrolledCount = r.int("enrolled_count", 0),
-                capacity = r.int("capacity", 40),
-            )
-        },
-    )
+    Result.success(rows.map(::parseScheduleRecord))
 }
 
-actual suspend fun fetchAdminStudentDetail(
+actual suspend fun fetchAdminRoomSchedules(
     serverUrl: String,
     token: String,
-    studentId: String,
-): Result<AdminStudentDetail> = withContext(Dispatchers.IO) {
+    roomId: String,
+    query: String,
+    day: String,
+): Result<AdminRoomSchedulesPayload> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
+    val params = buildList {
+        if (roomId.isNotBlank()) add("room_id=${URLEncoder.encode(roomId.trim(), "UTF-8")}")
+        if (query.isNotBlank()) add("q=${URLEncoder.encode(query.trim(), "UTF-8")}")
+        if (day.isNotBlank()) add("day=${URLEncoder.encode(day.trim(), "UTF-8")}")
+    }.joinToString("&")
+    val url = if (params.isNotBlank()) "$cleanBase/api/v1/admin/records/room-schedules?$params" else "$cleanBase/api/v1/admin/records/room-schedules"
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/students/${URLEncoder.encode(studentId, "UTF-8")}",
+        endpoint = url,
         method = "GET",
         bearerToken = token,
     )
-    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load student details")
-    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
-        ?: return@withContext Result.failure(IllegalStateException("Missing student detail payload"))
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load room schedules")
+    val dataObj = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val rooms = dataObj?.arr("rooms")?.filterIsInstance<KoJson.Obj>().orEmpty().map { rm ->
+        AdminRoomScheduleSummary(
+            id = rm.str("id").orEmpty(),
+            name = rm.str("name").orEmpty().ifBlank { "Room" },
+            building = rm.str("building").orEmpty().ifBlank { "Main Campus" },
+            type = rm.str("type").orEmpty().ifBlank { "Classroom" },
+            capacity = rm.int("capacity", 0),
+            isActive = rm.bool("is_active", true),
+            slotsCount = rm.int("slots_count", 0),
+        )
+    }
+    val schedules = dataObj?.arr("schedules")?.filterIsInstance<KoJson.Obj>().orEmpty().map(::parseScheduleRecord)
+    Result.success(AdminRoomSchedulesPayload(rooms = rooms, schedules = schedules))
+}
+
+actual suspend fun updateAdminSchedule(
+    serverUrl: String,
+    token: String,
+    scheduleId: String,
+    payload: AdminScheduleUpdatePayload,
+): Result<AdminScheduleRecord> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>(
+        "day_of_week" to KoJson.Str(payload.dayOfWeek),
+        "start_time" to KoJson.Str(payload.startTime24),
+        "end_time" to KoJson.Str(payload.endTime24),
+        "delivery_mode" to KoJson.Str(payload.deliveryMode),
+        "status" to KoJson.Str(payload.status),
+        "force" to KoJson.Bool(payload.force),
+    )
+    val roomInt = payload.roomId?.trim()?.toIntOrNull()
+    if (roomInt != null && payload.deliveryMode == "face_to_face") {
+        fields["room_id"] = KoJson.Num(roomInt.toString())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/records/schedules/${URLEncoder.encode(scheduleId, "UTF-8")}",
+        method = "PATCH",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code == 409) {
+        val bodyObj = parseKoJson(res.body) as? KoJson.Obj
+        val cType = bodyObj?.str("conflict_type").orEmpty().ifBlank { "room" }
+        val msg = bodyObj?.str("message") ?: "Schedule conflict detected."
+        return@withContext Result.failure(IllegalStateException("CONFLICT:$cType:$msg"))
+    }
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to update schedule")
+    val obj = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing updated schedule payload"))
+    Result.success(parseScheduleRecord(obj))
+}
+
+actual suspend fun createAdminSchedule(
+    serverUrl: String,
+    token: String,
+    payload: AdminScheduleCreatePayload,
+): Result<AdminScheduleRecord> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val classIdInt = payload.classId.trim().toIntOrNull()
+        ?: return@withContext Result.failure(IllegalArgumentException("Select a valid class to schedule."))
+    val fields = linkedMapOf<String, KoJson>(
+        "class_id" to KoJson.Num(classIdInt.toString()),
+        "day_of_week" to KoJson.Str(payload.dayOfWeek),
+        "start_time" to KoJson.Str(payload.startTime24),
+        "end_time" to KoJson.Str(payload.endTime24),
+        "delivery_mode" to KoJson.Str(payload.deliveryMode),
+        "status" to KoJson.Str(payload.status),
+        "force" to KoJson.Bool(payload.force),
+    )
+    val roomInt = payload.roomId?.trim()?.toIntOrNull()
+    if (roomInt != null && payload.deliveryMode == "face_to_face") {
+        fields["room_id"] = KoJson.Num(roomInt.toString())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/records/schedules",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code == 409) {
+        val bodyObj = parseKoJson(res.body) as? KoJson.Obj
+        val cType = bodyObj?.str("conflict_type").orEmpty().ifBlank { "room" }
+        val msg = bodyObj?.str("message") ?: "Schedule conflict detected."
+        return@withContext Result.failure(IllegalStateException("CONFLICT:$cType:$msg"))
+    }
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to create schedule slot")
+    val obj = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing created schedule payload"))
+    Result.success(parseScheduleRecord(obj))
+}
+
+actual suspend fun deleteAdminSchedule(
+    serverUrl: String,
+    token: String,
+    scheduleId: String,
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/records/schedules/${URLEncoder.encode(scheduleId, "UTF-8")}",
+        method = "DELETE",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to remove schedule slot")
+    Result.success(true)
+}
+
+private fun parseAdminStudentDetail(d: KoJson.Obj): AdminStudentDetail {
     val holds = d.arr("active_holds")?.filterIsInstance<KoJson.Obj>()?.map { h ->
         AdminStudentHoldBadge(
             id = h.str("id").orEmpty(),
@@ -561,28 +692,191 @@ actual suspend fun fetchAdminStudentDetail(
             status = doc.str("status").orEmpty(),
         )
     }.orEmpty()
-    Result.success(
-        AdminStudentDetail(
-            id = d.str("id").orEmpty(),
-            studentId = d.str("student_id").orEmpty(),
-            fullName = d.str("full_name").orEmpty(),
-            email = d.str("email").orEmpty(),
-            phone = d.str("phone").orEmpty(),
-            program = d.str("program").orEmpty(),
-            programTitle = d.str("program_title").orEmpty().ifBlank { d.str("program").orEmpty() },
-            yearLevel = d.str("year_level").orEmpty(),
-            status = d.str("status").orEmpty().ifBlank { "Enrolled" },
-            isCleared = d.bool("is_cleared", true),
-            overallTuition = d.double("overall_tuition", 0.0),
-            totalPaid = d.double("total_paid", 0.0),
-            balance = d.double("balance", 0.0),
-            collectionPercent = d.int("collection_percent", 100),
-            activeHolds = holds,
-            enrolledClasses = classes,
-            recentPayments = payments,
-            documents = docs,
-        ),
+    val linkedUserObj = d.obj("linked_user")
+    val linkedUser = linkedUserObj?.let { u ->
+        AdminStudentLinkedUser(
+            id = u.str("id").orEmpty(),
+            name = u.str("name").orEmpty(),
+            email = u.str("email").orEmpty(),
+            roleLabel = u.str("role_label").orEmpty().ifBlank { "Student" },
+            isSuspended = u.bool("is_suspended", false),
+            emailVerified = u.bool("email_verified", true),
+        )
+    }
+    return AdminStudentDetail(
+        id = d.str("id").orEmpty(),
+        studentId = d.str("student_id").orEmpty(),
+        fullName = d.str("full_name").orEmpty(),
+        email = d.str("email").orEmpty(),
+        phone = d.str("phone").orEmpty(),
+        program = d.str("program").orEmpty(),
+        programTitle = d.str("program_title").orEmpty().ifBlank { d.str("program").orEmpty() },
+        yearLevel = d.str("year_level").orEmpty(),
+        status = d.str("status").orEmpty().ifBlank { "Enrolled" },
+        isCleared = d.bool("is_cleared", true),
+        overallTuition = d.double("overall_tuition", 0.0),
+        totalPaid = d.double("total_paid", 0.0),
+        balance = d.double("balance", 0.0),
+        collectionPercent = d.int("collection_percent", 100),
+        activeHolds = holds,
+        enrolledClasses = classes,
+        recentPayments = payments,
+        documents = docs,
+        lrn = d.str("lrn").orEmpty(),
+        firstName = d.str("first_name").orEmpty(),
+        middleName = d.str("middle_name").orEmpty(),
+        lastName = d.str("last_name").orEmpty(),
+        suffix = d.str("suffix").orEmpty(),
+        studentType = d.str("student_type").orEmpty().ifBlank { "college" },
+        studentTypeLabel = d.str("student_type_label").orEmpty().ifBlank { "College Student" },
+        courseId = d.str("course_id").orEmpty(),
+        academicYear = d.int("academic_year", 1),
+        statusKey = d.str("status_key").orEmpty().ifBlank { "enrolled" },
+        shsTrack = d.str("shs_track").orEmpty(),
+        shsStrand = d.str("shs_strand").orEmpty(),
+        scholarshipType = d.str("scholarship_type").orEmpty(),
+        scholarshipDetails = d.str("scholarship_details").orEmpty(),
+        remarks = d.str("remarks").orEmpty(),
+        birthDate = d.str("birth_date").orEmpty(),
+        birthDateLabel = d.str("birth_date_label").orEmpty(),
+        age = d.int("age", 0),
+        gender = d.str("gender").orEmpty(),
+        civilStatus = d.str("civil_status").orEmpty(),
+        nationality = d.str("nationality").orEmpty(),
+        religion = d.str("religion").orEmpty(),
+        address = d.str("address").orEmpty(),
+        cityOfOrigin = d.str("city_of_origin").orEmpty(),
+        provinceOfOrigin = d.str("province_of_origin").orEmpty(),
+        birthplace = d.str("birthplace").orEmpty(),
+        bloodType = d.str("blood_type").orEmpty(),
+        currentAddress = d.str("current_address").orEmpty(),
+        permanentAddress = d.str("permanent_address").orEmpty(),
+        hobbies = d.str("hobbies").orEmpty(),
+        specialSkills = d.str("special_skills").orEmpty(),
+        emergencyContactName = d.str("emergency_contact_name").orEmpty(),
+        emergencyContactPhone = d.str("emergency_contact_phone").orEmpty(),
+        emergencyContactRelationship = d.str("emergency_contact_relationship").orEmpty(),
+        emergencyContactAddress = d.str("emergency_contact_address").orEmpty(),
+        facebook = d.str("facebook").orEmpty(),
+        fatherName = d.str("father_name").orEmpty(),
+        fatherOccupation = d.str("father_occupation").orEmpty(),
+        fatherContact = d.str("father_contact").orEmpty(),
+        fatherEmail = d.str("father_email").orEmpty(),
+        motherName = d.str("mother_name").orEmpty(),
+        motherOccupation = d.str("mother_occupation").orEmpty(),
+        motherContact = d.str("mother_contact").orEmpty(),
+        motherEmail = d.str("mother_email").orEmpty(),
+        guardianName = d.str("guardian_name").orEmpty(),
+        guardianRelationship = d.str("guardian_relationship").orEmpty(),
+        guardianContact = d.str("guardian_contact").orEmpty(),
+        guardianEmail = d.str("guardian_email").orEmpty(),
+        familyAddress = d.str("family_address").orEmpty(),
+        elementarySchool = d.str("elementary_school").orEmpty(),
+        elementaryYearGraduated = d.str("elementary_year_graduated").orEmpty(),
+        juniorHighSchool = d.str("junior_high_school").orEmpty(),
+        juniorHighYearGraduated = d.str("junior_high_year_graduated").orEmpty(),
+        seniorHighSchool = d.str("senior_high_school").orEmpty(),
+        seniorHighYearGraduated = d.str("senior_high_year_graduated").orEmpty(),
+        collegeSchool = d.str("college_school").orEmpty(),
+        collegeCourse = d.str("college_course").orEmpty(),
+        collegeYearGraduated = d.str("college_year_graduated").orEmpty(),
+        linkedUser = linkedUser,
     )
+}
+
+actual suspend fun fetchAdminStudentDetail(
+    serverUrl: String,
+    token: String,
+    studentId: String,
+): Result<AdminStudentDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/records/students/${URLEncoder.encode(studentId, "UTF-8")}",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load student details")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing student detail payload"))
+    Result.success(parseAdminStudentDetail(d))
+}
+
+actual suspend fun updateAdminStudentRecord(
+    serverUrl: String,
+    token: String,
+    studentDbId: String,
+    payload: AdminStudentUpdatePayload,
+): Result<AdminStudentDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>(
+        "first_name" to KoJson.Str(payload.firstName.trim()),
+        "middle_name" to KoJson.Str(payload.middleName.trim()),
+        "last_name" to KoJson.Str(payload.lastName.trim()),
+        "suffix" to KoJson.Str(payload.suffix.trim()),
+        "student_id" to KoJson.Str(payload.studentId.trim()),
+        "lrn" to KoJson.Str(payload.lrn.trim()),
+        "student_type" to KoJson.Str(payload.studentType.trim().lowercase().ifBlank { "college" }),
+        "status" to KoJson.Str(payload.status.trim().lowercase().ifBlank { "enrolled" }),
+        "scholarship_type" to KoJson.Str(payload.scholarshipType.trim()),
+        "scholarship_details" to KoJson.Str(payload.scholarshipDetails.trim()),
+        "remarks" to KoJson.Str(payload.remarks.trim()),
+        "email" to KoJson.Str(payload.email.trim()),
+        "phone" to KoJson.Str(payload.phone.trim()),
+        "gender" to KoJson.Str(payload.gender.trim()),
+        "civil_status" to KoJson.Str(payload.civilStatus.trim()),
+        "nationality" to KoJson.Str(payload.nationality.trim()),
+        "religion" to KoJson.Str(payload.religion.trim()),
+        "address" to KoJson.Str(payload.address.trim()),
+        "city_of_origin" to KoJson.Str(payload.cityOfOrigin.trim()),
+        "province_of_origin" to KoJson.Str(payload.provinceOfOrigin.trim()),
+        "birthplace" to KoJson.Str(payload.birthplace.trim()),
+        "blood_type" to KoJson.Str(payload.bloodType.trim()),
+        "current_address" to KoJson.Str(payload.currentAddress.trim()),
+        "permanent_address" to KoJson.Str(payload.permanentAddress.trim()),
+        "emergency_contact_name" to KoJson.Str(payload.emergencyContactName.trim()),
+        "emergency_contact_phone" to KoJson.Str(payload.emergencyContactPhone.trim()),
+        "emergency_contact_relationship" to KoJson.Str(payload.emergencyContactRelationship.trim()),
+        "emergency_contact_address" to KoJson.Str(payload.emergencyContactAddress.trim()),
+        "facebook" to KoJson.Str(payload.facebook.trim()),
+        "father_name" to KoJson.Str(payload.fatherName.trim()),
+        "father_occupation" to KoJson.Str(payload.fatherOccupation.trim()),
+        "father_contact" to KoJson.Str(payload.fatherContact.trim()),
+        "mother_name" to KoJson.Str(payload.motherName.trim()),
+        "mother_occupation" to KoJson.Str(payload.motherOccupation.trim()),
+        "mother_contact" to KoJson.Str(payload.motherContact.trim()),
+        "guardian_name" to KoJson.Str(payload.guardianName.trim()),
+        "guardian_relationship" to KoJson.Str(payload.guardianRelationship.trim()),
+        "guardian_contact" to KoJson.Str(payload.guardianContact.trim()),
+        "family_address" to KoJson.Str(payload.familyAddress.trim()),
+        "elementary_school" to KoJson.Str(payload.elementarySchool.trim()),
+        "elementary_year_graduated" to KoJson.Str(payload.elementaryYearGraduated.trim()),
+        "junior_high_school" to KoJson.Str(payload.juniorHighSchool.trim()),
+        "junior_high_year_graduated" to KoJson.Str(payload.juniorHighYearGraduated.trim()),
+        "senior_high_school" to KoJson.Str(payload.seniorHighSchool.trim()),
+        "senior_high_year_graduated" to KoJson.Str(payload.seniorHighYearGraduated.trim()),
+        "college_school" to KoJson.Str(payload.collegeSchool.trim()),
+        "college_course" to KoJson.Str(payload.collegeCourse.trim()),
+        "college_year_graduated" to KoJson.Str(payload.collegeYearGraduated.trim()),
+    )
+    if (payload.birthDate.isNotBlank()) {
+        fields["birth_date"] = KoJson.Str(payload.birthDate.trim())
+    }
+    payload.courseId.trim().toIntOrNull()?.let { cid ->
+        fields["course_id"] = KoJson.Num(cid.toString())
+    }
+    payload.academicYear?.let { yr ->
+        fields["academic_year"] = KoJson.Num(yr.toString())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/records/students/${enc(studentDbId)}",
+        method = "PUT",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to update student record")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing updated student payload"))
+    Result.success(parseAdminStudentDetail(d))
 }
 
 actual suspend fun fetchAdminClassDetail(
@@ -639,4 +933,212 @@ actual suspend fun fetchAdminClassDetail(
             roster = roster,
         ),
     )
+}
+
+private fun parseAdminUserDetail(d: KoJson.Obj): AdminUserDetail {
+    val tokens = d.arr("tokens")?.filterIsInstance<KoJson.Obj>()?.map { t ->
+        AdminUserTokenSummary(
+            id = t.str("id").orEmpty(),
+            name = t.str("name").orEmpty().ifBlank { "Device Token" },
+            lastUsedAt = t.str("last_used_at").orEmpty().ifBlank { "Never used" },
+            createdAt = t.str("created_at").orEmpty(),
+        )
+    }.orEmpty()
+    val linked = d.obj("linked_student")?.let { st ->
+        AdminUserLinkedStudent(
+            id = st.str("id").orEmpty(),
+            studentId = st.str("student_id").orEmpty(),
+            fullName = st.str("full_name").orEmpty(),
+            program = st.str("program").orEmpty(),
+        )
+    }
+    return AdminUserDetail(
+        id = d.str("id").orEmpty(),
+        name = d.str("name").orEmpty().ifBlank { "User" },
+        email = d.str("email").orEmpty(),
+        role = d.str("role").orEmpty().ifBlank { "user" },
+        roleLabel = d.str("role_label").orEmpty().ifBlank { "User" },
+        phone = d.str("phone").orEmpty(),
+        departmentId = d.str("department_id").orEmpty(),
+        department = d.str("department").orEmpty(),
+        position = d.str("position").orEmpty(),
+        address = d.str("address").orEmpty(),
+        bio = d.str("bio").orEmpty(),
+        isOnline = d.bool("is_online", false),
+        isSuspended = d.bool("is_suspended", false),
+        isDeleted = d.bool("is_deleted", false),
+        emailVerified = d.bool("email_verified", true),
+        twoFactorEnabled = d.bool("two_factor_enabled", false),
+        mfaConfigured = d.bool("mfa_configured", false),
+        activeTokens = d.int("active_tokens", tokens.size),
+        tokens = tokens,
+        createdAt = d.str("created_at").orEmpty(),
+        lastActiveAt = d.str("last_active_at").orEmpty().ifBlank { "Never" },
+        linkedStudent = linked,
+        canEdit = d.bool("can_edit", true),
+        canChangeRole = d.bool("can_change_role", true),
+        canDelete = d.bool("can_delete", false),
+        canManageAccess = d.bool("can_manage_access", true),
+    )
+}
+
+actual suspend fun fetchAdminUserOptions(
+    serverUrl: String,
+    token: String,
+): Result<AdminUserManagementOptions> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/options",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load user management options")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing user options payload"))
+    val roles = d.arr("roles")?.filterIsInstance<KoJson.Obj>()?.map { r ->
+        AdminUserRoleOption(
+            value = r.str("value").orEmpty(),
+            label = r.str("label").orEmpty(),
+            group = r.str("group").orEmpty().ifBlank { "Staff" },
+        )
+    }.orEmpty()
+    val departments = d.arr("departments")?.filterIsInstance<KoJson.Obj>()?.map { dept ->
+        AdminUserDepartmentOption(
+            id = dept.str("id").orEmpty(),
+            code = dept.str("code").orEmpty(),
+            name = dept.str("name").orEmpty(),
+        )
+    }.orEmpty()
+    Result.success(
+        AdminUserManagementOptions(
+            roles = roles,
+            departments = departments,
+            canCreate = d.bool("can_create", roles.isNotEmpty()),
+        ),
+    )
+}
+
+actual suspend fun fetchAdminUserDetail(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<AdminUserDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/${enc(userId)}",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load user details")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing user detail payload"))
+    Result.success(parseAdminUserDetail(d))
+}
+
+private fun buildUserSaveJson(payload: AdminUserSavePayload): String {
+    val fields = linkedMapOf<String, KoJson>(
+        "name" to KoJson.Str(payload.name.trim()),
+        "email" to KoJson.Str(payload.email.trim()),
+        "role" to KoJson.Str(payload.role.trim()),
+        "email_verified" to KoJson.Bool(payload.emailVerified),
+    )
+    payload.password?.takeIf { it.isNotBlank() }?.let { fields["password"] = KoJson.Str(it) }
+    payload.phone?.let { fields["phone"] = KoJson.Str(it.trim()) }
+    payload.departmentId?.trim()?.toIntOrNull()?.let { deptId ->
+        fields["department_id"] = KoJson.Num(deptId.toString())
+    }
+    payload.department?.let { fields["department"] = KoJson.Str(it.trim()) }
+    payload.position?.let { fields["position"] = KoJson.Str(it.trim()) }
+    payload.address?.let { fields["address"] = KoJson.Str(it.trim()) }
+    payload.bio?.let { fields["bio"] = KoJson.Str(it.trim()) }
+    payload.twoFactorEnabled?.let { fields["security_two_factor_enabled"] = KoJson.Bool(it) }
+    return KoJson.Obj(fields).toJsonText()
+}
+
+actual suspend fun createAdminUser(
+    serverUrl: String,
+    token: String,
+    payload: AdminUserSavePayload,
+): Result<AdminUserDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = buildUserSaveJson(payload),
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to create user account")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing created user payload"))
+    Result.success(parseAdminUserDetail(d))
+}
+
+actual suspend fun updateAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+    payload: AdminUserSavePayload,
+): Result<AdminUserDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/${enc(userId)}",
+        method = "PUT",
+        bearerToken = token,
+        jsonBody = buildUserSaveJson(payload),
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to update user account")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing updated user payload"))
+    Result.success(parseAdminUserDetail(d))
+}
+
+actual suspend fun archiveAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/${enc(userId)}",
+        method = "DELETE",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to archive user account")
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "User archived."
+    Result.success(msg)
+}
+
+actual suspend fun restoreAdminUser(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<AdminUserDetail> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/${enc(userId)}/restore",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to restore user account")
+    val d = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Missing restored user payload"))
+    Result.success(parseAdminUserDetail(d))
+}
+
+actual suspend fun resetAdminUserTwoFactor(
+    serverUrl: String,
+    token: String,
+    userId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/users/${enc(userId)}/reset-2fa",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to reset two-factor authentication")
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Two-factor authentication reset."
+    Result.success(msg)
 }

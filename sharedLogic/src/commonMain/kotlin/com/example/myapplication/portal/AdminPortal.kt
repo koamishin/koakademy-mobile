@@ -189,6 +189,118 @@ data class AdminManagedUser(
     val lastActiveAt: String,
     val activeTokens: Int = 0,
     val emailVerified: Boolean = true,
+    val phone: String = "",
+    val departmentId: String = "",
+    val department: String = "",
+    val position: String = "",
+    val isDeleted: Boolean = false,
+    val twoFactorEnabled: Boolean = false,
+    val canEdit: Boolean = true,
+    val canDelete: Boolean = true,
+)
+
+/** Assignable system role option returned for the signed-in administrator's hierarchy level. */
+data class AdminUserRoleOption(
+    val value: String,
+    val label: String,
+    val group: String = "Staff",
+)
+
+/** Active campus department option for user assignment. */
+data class AdminUserDepartmentOption(
+    val id: String,
+    val code: String,
+    val name: String,
+)
+
+/** Options bundle driving Create / Edit User sheets. */
+data class AdminUserManagementOptions(
+    val roles: List<AdminUserRoleOption> = emptyList(),
+    val departments: List<AdminUserDepartmentOption> = emptyList(),
+    val canCreate: Boolean = true,
+)
+
+/** Active mobile/API Sanctum token summary on a user's detail sheet. */
+data class AdminUserTokenSummary(
+    val id: String,
+    val name: String,
+    val lastUsedAt: String,
+    val createdAt: String = "",
+)
+
+/** Summary of a student record linked to a portal user account. */
+data class AdminUserLinkedStudent(
+    val id: String,
+    val studentId: String,
+    val fullName: String,
+    val program: String,
+)
+
+/** Full managed user detail record for viewing and editing. */
+data class AdminUserDetail(
+    val id: String,
+    val name: String,
+    val email: String,
+    val role: String,
+    val roleLabel: String,
+    val phone: String = "",
+    val departmentId: String = "",
+    val department: String = "",
+    val position: String = "",
+    val address: String = "",
+    val bio: String = "",
+    val isOnline: Boolean = false,
+    val isSuspended: Boolean = false,
+    val isDeleted: Boolean = false,
+    val emailVerified: Boolean = true,
+    val twoFactorEnabled: Boolean = false,
+    val mfaConfigured: Boolean = false,
+    val activeTokens: Int = 0,
+    val tokens: List<AdminUserTokenSummary> = emptyList(),
+    val createdAt: String = "",
+    val lastActiveAt: String = "Never",
+    val linkedStudent: AdminUserLinkedStudent? = null,
+    val canEdit: Boolean = true,
+    val canChangeRole: Boolean = true,
+    val canDelete: Boolean = true,
+    val canManageAccess: Boolean = true,
+) {
+    fun toManagedUser(): AdminManagedUser = AdminManagedUser(
+        id = id,
+        name = name,
+        email = email,
+        role = role,
+        roleLabel = roleLabel,
+        isOnline = isOnline,
+        isSuspended = isSuspended,
+        lastActiveAt = lastActiveAt,
+        activeTokens = activeTokens,
+        emailVerified = emailVerified,
+        phone = phone,
+        departmentId = departmentId,
+        department = department,
+        position = position,
+        isDeleted = isDeleted,
+        twoFactorEnabled = twoFactorEnabled,
+        canEdit = canEdit,
+        canDelete = canDelete,
+    )
+}
+
+/** Form payload for creating or updating a campus user account. */
+data class AdminUserSavePayload(
+    val name: String,
+    val email: String,
+    val role: String,
+    val password: String? = null,
+    val phone: String? = null,
+    val departmentId: String? = null,
+    val department: String? = null,
+    val position: String? = null,
+    val address: String? = null,
+    val bio: String? = null,
+    val emailVerified: Boolean = true,
+    val twoFactorEnabled: Boolean? = null,
 )
 
 /** A recent administrative or system audit trail event. */
@@ -265,7 +377,7 @@ data class AdminStudentHoldBadge(
     val severity: String = "blocking",
 )
 
-/** Searchable student dossier summary for on-the-go registrar & bursar lookup. */
+/** Searchable student record summary for on-the-go registrar & academic lookup. */
 data class AdminStudentDossier(
     val id: String,
     val studentId: String,
@@ -277,6 +389,14 @@ data class AdminStudentDossier(
     val balance: Double = 0.0,
     val isCleared: Boolean = true,
     val activeHolds: List<AdminStudentHoldBadge> = emptyList(),
+    val lrn: String = "",
+    val phone: String = "",
+    val gender: String = "",
+    val studentType: String = "college",
+    val yearLevel: String = "",
+    val academicYear: Int = 1,
+    val courseId: String = "",
+    val programTitle: String = program,
 )
 
 /** Searchable active class offering with live enrollment capacity. */
@@ -443,7 +563,7 @@ data class AdminPulseAnalytics(
     val recordCounts: AdminRecordCounts = AdminRecordCounts(),
 )
 
-/** Searchable campus timetable / schedule item in Admin Records. */
+/** Searchable campus timetable / schedule item in Admin Records & Timetable planner. */
 data class AdminScheduleRecord(
     val id: String,
     val classId: String,
@@ -461,6 +581,52 @@ data class AdminScheduleRecord(
     val deliveryMode: String = "Face to Face",
     val enrolledCount: Int = 0,
     val capacity: Int = 40,
+    val roomId: String = "",
+    val startTime24: String = "09:00",
+    val endTime24: String = "10:30",
+    val deliveryModeRaw: String = "face_to_face",
+    val status: String = "active",
+    val facultyId: String = "",
+)
+
+/** Summary card for a campus room inside the Admin Timetable planner. */
+data class AdminRoomScheduleSummary(
+    val id: String,
+    val name: String,
+    val building: String = "Main Campus",
+    val type: String = "Classroom",
+    val capacity: Int = 40,
+    val isActive: Boolean = true,
+    val slotsCount: Int = 0,
+)
+
+/** Combined room list + schedules payload from `/api/v1/admin/records/room-schedules`. */
+data class AdminRoomSchedulesPayload(
+    val rooms: List<AdminRoomScheduleSummary> = emptyList(),
+    val schedules: List<AdminScheduleRecord> = emptyList(),
+)
+
+/** Editable schedule values submitted to `PATCH /api/v1/admin/records/schedules/{id}`. */
+data class AdminScheduleUpdatePayload(
+    val dayOfWeek: String,
+    val startTime24: String,
+    val endTime24: String,
+    val roomId: String? = null,
+    val deliveryMode: String = "face_to_face",
+    val status: String = "active",
+    val force: Boolean = false,
+)
+
+/** New schedule slot values submitted to `POST /api/v1/admin/records/schedules`. */
+data class AdminScheduleCreatePayload(
+    val classId: String,
+    val dayOfWeek: String,
+    val startTime24: String,
+    val endTime24: String,
+    val roomId: String? = null,
+    val deliveryMode: String = "face_to_face",
+    val status: String = "active",
+    val force: Boolean = false,
 )
 
 data class AdminStudentEnrolledClass(
@@ -487,7 +653,16 @@ data class AdminStudentDocMini(
     val status: String,
 )
 
-/** Rich student detail dossier displayed in the Admin Records Student Detail sheet. */
+data class AdminStudentLinkedUser(
+    val id: String,
+    val name: String,
+    val email: String,
+    val roleLabel: String,
+    val isSuspended: Boolean = false,
+    val emailVerified: Boolean = true,
+)
+
+/** Full student information & related record displayed and edited in Admin Records. */
 data class AdminStudentDetail(
     val id: String,
     val studentId: String,
@@ -507,6 +682,147 @@ data class AdminStudentDetail(
     val enrolledClasses: List<AdminStudentEnrolledClass> = emptyList(),
     val recentPayments: List<AdminStudentPaymentMini> = emptyList(),
     val documents: List<AdminStudentDocMini> = emptyList(),
+    // Core Identity & Academic
+    val lrn: String = "",
+    val firstName: String = "",
+    val middleName: String = "",
+    val lastName: String = "",
+    val suffix: String = "",
+    val studentType: String = "college",
+    val studentTypeLabel: String = "College Student",
+    val courseId: String = "",
+    val academicYear: Int = 1,
+    val statusKey: String = "enrolled",
+    val shsTrack: String = "",
+    val shsStrand: String = "",
+    val scholarshipType: String = "",
+    val scholarshipDetails: String = "",
+    val remarks: String = "",
+    // Personal & Contact
+    val birthDate: String = "",
+    val birthDateLabel: String = "",
+    val age: Int = 0,
+    val gender: String = "",
+    val civilStatus: String = "",
+    val nationality: String = "",
+    val religion: String = "",
+    val address: String = "",
+    val cityOfOrigin: String = "",
+    val provinceOfOrigin: String = "",
+    val birthplace: String = "",
+    val bloodType: String = "",
+    val currentAddress: String = "",
+    val permanentAddress: String = "",
+    val hobbies: String = "",
+    val specialSkills: String = "",
+    // Emergency & Social
+    val emergencyContactName: String = "",
+    val emergencyContactPhone: String = "",
+    val emergencyContactRelationship: String = "",
+    val emergencyContactAddress: String = "",
+    val facebook: String = "",
+    // Family / Parents & Guardian
+    val fatherName: String = "",
+    val fatherOccupation: String = "",
+    val fatherContact: String = "",
+    val fatherEmail: String = "",
+    val motherName: String = "",
+    val motherOccupation: String = "",
+    val motherContact: String = "",
+    val motherEmail: String = "",
+    val guardianName: String = "",
+    val guardianRelationship: String = "",
+    val guardianContact: String = "",
+    val guardianEmail: String = "",
+    val familyAddress: String = "",
+    // Educational Background
+    val elementarySchool: String = "",
+    val elementaryYearGraduated: String = "",
+    val juniorHighSchool: String = "",
+    val juniorHighYearGraduated: String = "",
+    val seniorHighSchool: String = "",
+    val seniorHighYearGraduated: String = "",
+    val collegeSchool: String = "",
+    val collegeCourse: String = "",
+    val collegeYearGraduated: String = "",
+    // Linked Portal Account
+    val linkedUser: AdminStudentLinkedUser? = null,
+) {
+    fun toDossier(): AdminStudentDossier = AdminStudentDossier(
+        id = id,
+        studentId = studentId,
+        fullName = fullName,
+        email = email,
+        program = program,
+        status = status,
+        overallTuition = overallTuition,
+        balance = balance,
+        isCleared = isCleared,
+        activeHolds = activeHolds,
+        lrn = lrn,
+        phone = phone,
+        gender = gender,
+        studentType = studentType,
+        yearLevel = yearLevel,
+        academicYear = academicYear,
+        courseId = courseId,
+        programTitle = programTitle,
+    )
+}
+
+/** Direct update payload for editing a student record and its related tables. */
+data class AdminStudentUpdatePayload(
+    val studentId: String,
+    val lrn: String,
+    val firstName: String,
+    val middleName: String,
+    val lastName: String,
+    val suffix: String,
+    val studentType: String,
+    val status: String,
+    val courseId: String,
+    val academicYear: Int?,
+    val scholarshipType: String,
+    val scholarshipDetails: String,
+    val remarks: String,
+    val email: String,
+    val phone: String,
+    val birthDate: String,
+    val gender: String,
+    val civilStatus: String,
+    val nationality: String,
+    val religion: String,
+    val address: String,
+    val cityOfOrigin: String,
+    val provinceOfOrigin: String,
+    val birthplace: String,
+    val bloodType: String,
+    val currentAddress: String,
+    val permanentAddress: String,
+    val emergencyContactName: String,
+    val emergencyContactPhone: String,
+    val emergencyContactRelationship: String,
+    val emergencyContactAddress: String,
+    val facebook: String,
+    val fatherName: String,
+    val fatherOccupation: String,
+    val fatherContact: String,
+    val motherName: String,
+    val motherOccupation: String,
+    val motherContact: String,
+    val guardianName: String,
+    val guardianRelationship: String,
+    val guardianContact: String,
+    val familyAddress: String,
+    val elementarySchool: String,
+    val elementaryYearGraduated: String,
+    val juniorHighSchool: String,
+    val juniorHighYearGraduated: String,
+    val seniorHighSchool: String,
+    val seniorHighYearGraduated: String,
+    val collegeSchool: String,
+    val collegeCourse: String,
+    val collegeYearGraduated: String,
 )
 
 data class AdminClassScheduleSlot(

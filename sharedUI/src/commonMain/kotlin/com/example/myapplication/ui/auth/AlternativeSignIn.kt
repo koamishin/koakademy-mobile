@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,12 +59,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -100,6 +109,14 @@ import com.example.myapplication.ui.verifyPasskeyAssertion
 import com.example.myapplication.ui.verifyTwoFactorChallenge
 import kotlinx.coroutines.launch
 
+private data class AuthPillSpec(
+    val label: String,
+    val providerKey: String? = null,
+    val icon: ImageVector = Icons.Outlined.Public,
+    val emphasized: Boolean = false,
+    val onClick: () -> Unit,
+)
+
 /**
  * Quiet bottom tonal pills rendered beneath the Perforated Credential Card on [LoginScreen]:
  * Passkey, Email code / Magic link, Google Credential Manager, and school-enabled Socialite providers.
@@ -117,9 +134,19 @@ internal fun AlternativeSignInSection(
     onOpenEmailSheet: () -> Unit,
 ) {
     if (!methods.hasAlternatives) return
+    val colors = MaterialTheme.colorScheme
+    val toolbarColorArgb = colors.surfaceContainer.toArgb()
     val platformActions = rememberPlatformActions()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+
+    fun launchWebSocial(provider: SocialProvider) {
+        onError("")
+        val cleanBase = serverUrl.trim().trimEnd('/')
+        val baseUrl = provider.redirectUrl?.takeIf { it.isNotBlank() }
+            ?: "$cleanBase/api/v1/auth/social/${provider.key}/redirect?mobile=1"
+        platformActions.openExternalAuthUrl(baseUrl, toolbarColorArgb = toolbarColorArgb)
+    }
 
     fun signInWithPasskey() {
         onError("")
@@ -162,61 +189,114 @@ internal fun AlternativeSignInSection(
             when (val token = platformActions.getGoogleIdToken(clientId)) {
                 is NativeCredentialResult.Success -> {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLoginResult(signInWithGoogleIdToken(serverUrl, token.payload))
+                    val loginResult = signInWithGoogleIdToken(serverUrl, token.payload)
+                    val isTokenRejected = loginResult is KoLoginResult.Failure &&
+                        loginResult.error?.httpStatus == 401 &&
+                        loginResult.error?.rawSnippet?.contains("INVALID_GOOGLE_TOKEN") == true
+                    val fallbackProvider = methods.googleProvider
+                    if (isTokenRejected && fallbackProvider != null) {
+                        launchWebSocial(fallbackProvider)
+                    } else {
+                        onLoginResult(loginResult)
+                    }
                 }
 
                 NativeCredentialResult.Cancelled -> Unit
-                is NativeCredentialResult.Unavailable -> onError(token.message)
-                is NativeCredentialResult.Failure -> onError(token.message)
+                is NativeCredentialResult.Unavailable,
+                is NativeCredentialResult.Failure,
+                -> {
+                    // On Tier 1 multi-institution servers (where a self-hosted school's GCP project
+                    // may not register com.koamishin.koakademy) or devices without Play Services,
+                    // fall back seamlessly to the themed Chrome Custom Tab OAuth flow.
+                    val fallbackProvider = methods.googleProvider
+                    if (fallbackProvider != null) {
+                        launchWebSocial(fallbackProvider)
+                    } else {
+                        val message = when (token) {
+                            is NativeCredentialResult.Unavailable -> token.message
+                            is NativeCredentialResult.Failure -> token.message
+                        }
+                        onError(message)
+                    }
+                }
             }
             onBusyChange(false)
         }
     }
 
-    fun launchWebSocial(provider: SocialProvider) {
-        onError("")
-        val cleanBase = serverUrl.trim().trimEnd('/')
-        val baseUrl = provider.redirectUrl?.takeIf { it.isNotBlank() }
-            ?: "$cleanBase/api/v1/auth/social/${provider.key}/redirect?mobile=1"
-        platformActions.openExternalAuthUrl(baseUrl)
-    }
-
-    val pills = buildList<Triple<String, ImageVector, () -> Unit>> {
+    val pills = buildList {
         if (methods.passkeys) {
-            add(Triple("Passkey", Icons.Outlined.Key, ::signInWithPasskey))
+            add(AuthPillSpec(label = "Passkey", icon = Icons.Outlined.Key, emphasized = true, onClick = ::signInWithPasskey))
         }
         if (methods.hasPasswordlessEmail) {
             add(
-                Triple(
-                    if (methods.magicLink && !methods.emailOtp) "Magic link" else "Email code",
-                    Icons.Outlined.MailOutline,
-                    onOpenEmailSheet,
+                AuthPillSpec(
+                    label = if (methods.magicLink && !methods.emailOtp) "Magic link" else "Email code",
+                    icon = Icons.Outlined.MailOutline,
+                    onClick = onOpenEmailSheet,
                 ),
             )
         }
         if (methods.google) {
-            add(Triple("Google", Icons.Outlined.AccountCircle, ::signInWithGoogle))
+            add(AuthPillSpec(label = "Google", providerKey = "google", icon = Icons.Outlined.AccountCircle, onClick = ::signInWithGoogle))
         }
         methods.webSocialProviders.forEach { provider ->
-            add(Triple(provider.label, Icons.Outlined.Public) { launchWebSocial(provider) })
+            add(
+                AuthPillSpec(
+                    label = provider.label,
+                    providerKey = provider.key,
+                    icon = Icons.Outlined.Public,
+                    onClick = { launchWebSocial(provider) },
+                ),
+            )
         }
     }
 
     if (pills.isNotEmpty()) {
-        FlowRow(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            maxItemsInEachRow = 2,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            pills.forEach { (label, icon, onClick) ->
-                QuietTonalAuthPill(
-                    label = label,
-                    icon = icon,
-                    emphasized = icon == Icons.Outlined.Key,
-                    enabled = !busy,
-                    onClick = onClick,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = colors.outlineVariant.copy(alpha = 0.45f),
                 )
+                Text(
+                    text = "OR CONTINUE WITH",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.3.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                )
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = colors.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                maxItemsInEachRow = 2,
+            ) {
+                pills.forEach { spec ->
+                    QuietTonalAuthPill(
+                        label = spec.label,
+                        icon = spec.icon,
+                        providerKey = spec.providerKey,
+                        emphasized = spec.emphasized,
+                        enabled = !busy,
+                        onClick = spec.onClick,
+                    )
+                }
             }
         }
     }
@@ -226,6 +306,7 @@ internal fun AlternativeSignInSection(
 private fun QuietTonalAuthPill(
     label: String,
     icon: ImageVector,
+    providerKey: String?,
     emphasized: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -265,16 +346,153 @@ private fun QuietTonalAuthPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-            )
+            if (providerKey != null) {
+                SocialProviderMark(providerKey = providerKey, fallbackIcon = icon)
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SocialProviderMark(
+    providerKey: String,
+    fallbackIcon: ImageVector,
+) {
+    val colors = MaterialTheme.colorScheme
+    when (providerKey.lowercase()) {
+        "google" -> {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val strokeWidth = size.minDimension * 0.19f
+                val inset = strokeWidth / 2f
+                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val topLeft = Offset(inset, inset)
+                val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                // Red top-left arc
+                drawArc(Color(0xFFEA4335), startAngle = 205f, sweepAngle = 115f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+                // Yellow left arc
+                drawArc(Color(0xFFFBBC05), startAngle = 140f, sweepAngle = 68f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+                // Green bottom arc
+                drawArc(Color(0xFF34A853), startAngle = 42f, sweepAngle = 102f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+                // Blue right-bottom arc + horizontal G crossbar
+                drawArc(Color(0xFF4285F4), startAngle = -10f, sweepAngle = 56f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+                drawLine(
+                    color = Color(0xFF4285F4),
+                    start = Offset(size.width * 0.52f, size.height * 0.50f),
+                    end = Offset(size.width - inset, size.height * 0.50f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Butt,
+                )
+            }
+        }
+
+        "facebook" -> {
+            Surface(
+                modifier = Modifier.size(19.dp),
+                shape = CircleShape,
+                color = Color(0xFF1877F2),
+                contentColor = Color.White,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "f",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                        ),
+                    )
+                }
+            }
+        }
+
+        "linkedin" -> {
+            Surface(
+                modifier = Modifier.size(19.dp),
+                shape = RoundedCornerShape(4.dp),
+                color = Color(0xFF0A66C2),
+                contentColor = Color.White,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "in",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp,
+                            letterSpacing = (-0.4).sp,
+                        ),
+                    )
+                }
+            }
+        }
+
+        "twitter", "x" -> {
+            Surface(
+                modifier = Modifier.size(19.dp),
+                shape = CircleShape,
+                color = colors.onSurface,
+                contentColor = colors.surface,
+            ) {
+                Canvas(modifier = Modifier.padding(5.dp).size(9.dp)) {
+                    val stroke = size.minDimension * 0.18f
+                    drawLine(
+                        color = colors.surface,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = colors.surface,
+                        start = Offset(size.width, 0f),
+                        end = Offset(0f, size.height),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+
+        "github" -> {
+            Surface(
+                modifier = Modifier.size(19.dp),
+                shape = CircleShape,
+                color = colors.onSurface,
+                contentColor = colors.surface,
+            ) {
+                Canvas(modifier = Modifier.padding(4.dp).size(11.dp)) {
+                    val stroke = size.minDimension * 0.15f
+                    val nodeR = size.minDimension * 0.14f
+                    val fg = colors.surface
+                    // Clean git-branch mark (left trunk + right branch joining bottom node)
+                    val leftX = size.width * 0.28f
+                    val rightX = size.width * 0.74f
+                    val topY = size.height * 0.22f
+                    val botY = size.height * 0.78f
+                    drawLine(fg, Offset(leftX, topY), Offset(leftX, botY), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(fg, Offset(rightX, topY), Offset(leftX, botY), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawCircle(fg, radius = nodeR, center = Offset(leftX, topY))
+                    drawCircle(fg, radius = nodeR, center = Offset(rightX, topY))
+                    drawCircle(fg, radius = nodeR, center = Offset(leftX, botY))
+                }
+            }
+        }
+
+        else -> {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
             )
         }
     }

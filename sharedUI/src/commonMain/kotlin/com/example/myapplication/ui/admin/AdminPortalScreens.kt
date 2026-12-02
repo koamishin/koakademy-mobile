@@ -503,13 +503,12 @@ fun AdminOverviewScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KoMorphChip(
-                    label = "Schedules",
+                    label = "Timetable",
                     icon = Icons.Outlined.Schedule,
                     selected = false,
                     onClick = {
                         portalState.adminScheduleDayFilter = "All"
-                        portalState.adminSelectedRecordCategory = AdminRecordCategory.Schedules
-                        onOpenTab(PortalTab.AdminRecords)
+                        onOpenTab(PortalTab.AdminSchedules)
                     },
                 )
                 KoMorphChip(
@@ -560,8 +559,7 @@ fun AdminOverviewScreen(
             },
             onOpenScheduleDay = { day ->
                 portalState.adminScheduleDayFilter = day
-                portalState.adminSelectedRecordCategory = AdminRecordCategory.Schedules
-                onOpenTab(PortalTab.AdminRecords)
+                onOpenTab(PortalTab.AdminSchedules)
             },
         )
 

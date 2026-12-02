@@ -45,9 +45,26 @@ class AuthMethodsTest {
         val https = parseSocialCallbackDeepLink("https://portal.stjude.edu.ph/mobile/social-callback?code=c1")
         assertEquals("c1", https?.code)
         assertEquals("https://portal.stjude.edu.ph", https?.serverUrl)
+        assertNull(https?.error)
+
+        val err = parseSocialCallbackDeepLink(
+            "koakademy://auth/social?error=Account%20not%20found&provider=google&server=https%3A%2F%2Fportal.stjude.edu.ph",
+        )
+        assertEquals("", err?.code)
+        assertEquals("Account not found", err?.error)
+        assertEquals("google", err?.provider)
+        assertEquals("https://portal.stjude.edu.ph", err?.serverUrl)
 
         assertNull(parseSocialCallbackDeepLink("koakademy://auth/social"))
+        assertNull(parseSocialCallbackDeepLink("koakademy://auth/social?provider=google"))
         assertNull(parseSocialCallbackDeepLink("koakademy://auth/magic?token=abc"))
+
+        val withFragmentAndTokenAlias = parseSocialCallbackDeepLink(
+            "KOAKADEMY://AUTH/SOCIAL?token=legacy_code&provider=GitHub&server=https%3A%2F%2Fportal.stjude.edu.ph%2F#done",
+        )
+        assertEquals("legacy_code", withFragmentAndTokenAlias?.code)
+        assertEquals("github", withFragmentAndTokenAlias?.provider)
+        assertEquals("https://portal.stjude.edu.ph", withFragmentAndTokenAlias?.serverUrl)
     }
 
     @Test
@@ -55,17 +72,26 @@ class AuthMethodsTest {
         val methods = AuthMethods(
             googleClientId = "123.apps.googleusercontent.com",
             socialProviders = listOf(
-                SocialProvider("google", "Google"),
+                SocialProvider("google", "Google", "https://portal.stjude.edu.ph/auth/google/redirect?mobile=1"),
                 SocialProvider("github", "GitHub"),
                 SocialProvider("linkedin", "LinkedIn"),
             ),
         )
         assertTrue(methods.google)
+        assertTrue(methods.hasAlternatives)
+        assertEquals("google", methods.googleProvider?.key)
         assertEquals(listOf("github", "linkedin"), methods.webSocialProviders.map { it.key })
 
         val withoutNativeGoogle = methods.copy(googleClientId = null)
         assertFalse(withoutNativeGoogle.google)
+        assertTrue(withoutNativeGoogle.hasAlternatives)
         assertEquals(listOf("google", "github", "linkedin"), withoutNativeGoogle.webSocialProviders.map { it.key })
+
+        val onlyGithub = AuthMethods(socialProviders = listOf(SocialProvider("github", "GitHub")))
+        assertFalse(onlyGithub.google)
+        assertNull(onlyGithub.googleProvider)
+        assertTrue(onlyGithub.hasAlternatives)
+        assertEquals(listOf("github"), onlyGithub.webSocialProviders.map { it.key })
     }
 
     @Test

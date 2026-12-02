@@ -88,6 +88,7 @@ import com.example.myapplication.auth.MagicLinkTarget
 import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.auth.advertisedAuthMethods
 import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.normalizeServerUrl
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
@@ -218,9 +219,10 @@ fun LoginScreen(
         val target = pendingMagicLink ?: return@LaunchedEffect
         onConsumeMagicLink()
         val linkServer = target.serverUrl
+        val currentServer = normalizeServerUrl(institution.serverUrl) ?: institution.serverUrl.trim().trimEnd('/')
         when {
             !useLiveAuth -> authError = "Connect to your campus server before opening a sign-in link."
-            linkServer != null && !linkServer.equals(institution.serverUrl.trimEnd('/'), ignoreCase = true) ->
+            linkServer != null && !linkServer.equals(currentServer, ignoreCase = true) ->
                 authError = "That sign-in link is for $linkServer. Switch to that campus first."
 
             else -> {
@@ -237,14 +239,26 @@ fun LoginScreen(
         val target = pendingSocialCallback ?: return@LaunchedEffect
         onConsumeSocialCallback()
         val linkServer = target.serverUrl
+        val currentServer = normalizeServerUrl(institution.serverUrl) ?: institution.serverUrl.trim().trimEnd('/')
         when {
             !useLiveAuth -> authError = "Connect to your campus server before finishing social sign-in."
-            linkServer != null && !linkServer.equals(institution.serverUrl.trimEnd('/'), ignoreCase = true) ->
+            linkServer != null && !linkServer.equals(currentServer, ignoreCase = true) ->
                 authError = "That sign-in callback is for $linkServer. Switch to that campus first."
+
+            !target.error.isNullOrBlank() -> {
+                authError = target.error
+                authApiError = null
+            }
+
+            target.code.isBlank() -> {
+                authError = "Social sign-in did not return an authorization code. Please try again."
+                authApiError = null
+            }
 
             else -> {
                 isAuthenticating = true
                 authError = null
+                authApiError = null
                 val result = exchangeSocialAuthCode(institution.serverUrl, target.code)
                 isAuthenticating = false
                 handleLoginResult(result)

@@ -909,14 +909,25 @@ private class AndroidPlatformActions(
         }
     }
 
-    override fun openExternalAuthUrl(url: String) {
+    override fun openExternalAuthUrl(url: String, toolbarColorArgb: Int?) {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        val isDark = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         val extras = android.os.Bundle().apply {
             putBinder("android.support.customtabs.extra.SESSION", null)
         }
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             putExtras(extras)
             putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true)
+            putExtra("android.support.customtabs.extra.SHARE_MENU_ITEM", false)
+            putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 2) // SHARE_STATE_OFF
+            putExtra("androidx.browser.customtabs.extra.COLOR_SCHEME", if (isDark) 2 else 1)
+            if (toolbarColorArgb != null) {
+                putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", toolbarColorArgb)
+                putExtra("androidx.browser.customtabs.extra.NAVIGATION_BAR_COLOR", toolbarColorArgb)
+            }
         }
         startSafely(intent)
     }

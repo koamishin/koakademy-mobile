@@ -88,6 +88,7 @@ import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
 import com.example.myapplication.ui.admin.AdminRecordCategory
 import com.example.myapplication.ui.admin.AdminRecordsScreen
+import com.example.myapplication.ui.admin.AdminSchedulePlannerScreen
 import com.example.myapplication.ui.admin.AdminScannerScreen
 import com.example.myapplication.ui.admin.ResolvedScannedStudent
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
@@ -309,6 +310,7 @@ fun tabsFor(
     PortalRole.Admin -> listOf(
         PortalTab.AdminOverview,
         PortalTab.AdminApprovals,
+        PortalTab.AdminSchedules,
         PortalTab.AdminRecords,
         PortalTab.AdminOps,
     )
@@ -765,6 +767,14 @@ private fun PortalSection(
 
             PortalTab.AdminApprovals -> AdminApprovalsScreen(
                 account = account,
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                innerPadding = innerPadding,
+            )
+
+            PortalTab.AdminSchedules -> AdminSchedulePlannerScreen(
                 data = adminData,
                 institution = institution,
                 authToken = authToken,

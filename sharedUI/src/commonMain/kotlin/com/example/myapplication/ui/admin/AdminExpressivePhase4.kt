@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Class
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -61,13 +62,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.portal.AdminClassSnapshot
+import com.example.myapplication.portal.AdminCourseRecord
 import com.example.myapplication.portal.AdminRosterLookup
+import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDossier
 import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.buildDemoStudentDetail
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.fetchAdminCourses
+import com.example.myapplication.ui.fetchAdminStudentDetail
 import com.example.myapplication.ui.placeAdminStudentHold
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.searchAdminClasses
@@ -79,8 +85,8 @@ import com.example.myapplication.ui.theme.ScheduleBlockShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.pressScale
+import com.example.myapplication.ui.updateAdminStudentRecord
 import kotlinx.coroutines.launch
-import kotlin.math.roundToLong
 
 /**
  * Pure Material 3 Expressive Students Dossier & Live Classes Directory:
@@ -116,11 +122,12 @@ fun AdminStudentsAndClassesSection(
                 email = r.email,
                 program = r.program,
                 status = if (r.status == GateScanStatus.FinancialHold) "Hold" else "Enrolled",
-                overallTuition = 28_500.0,
-                balance = if (r.status == GateScanStatus.FinancialHold) 4_500.0 else 0.0,
+                studentType = "college",
+                yearLevel = "${(idx % 4) + 1}${when ((idx % 4) + 1) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }} Year",
+                academicYear = (idx % 4) + 1,
                 isCleared = r.status != GateScanStatus.FinancialHold,
                 activeHolds = if (r.status == GateScanStatus.FinancialHold) {
-                    listOf(AdminStudentHoldBadge("HOLD-1", "Pending Bursar Balance", "Accounting", "blocking"))
+                    listOf(AdminStudentHoldBadge("HOLD-1", "Clearance Hold", "Registrar", "blocking"))
                 } else {
                     emptyList()
                 },
@@ -138,10 +145,33 @@ fun AdminStudentsAndClassesSection(
 
     var students by remember { mutableStateOf(fallbackStudents) }
     var classes by remember { mutableStateOf(fallbackClasses) }
+    var courses by remember { mutableStateOf<List<AdminCourseRecord>>(emptyList()) }
+    var activeStudentDetail by remember { mutableStateOf<AdminStudentDetail?>(null) }
+    var loadingStudentDetail by remember { mutableStateOf(false) }
+    var savingStudentEdit by remember { mutableStateOf(false) }
+    var studentEditError by remember { mutableStateOf<String?>(null) }
     var expandedHoldStudentId by remember { mutableStateOf<String?>(null) }
     var holdOffice by remember { mutableStateOf("registrar") }
     var holdTitle by remember { mutableStateOf("") }
     var holdReason by remember { mutableStateOf("") }
+
+    fun openStudentRecord(dossier: AdminStudentDossier) {
+        platformActions.performHapticFeedback(HapticPattern.Tick)
+        studentEditError = null
+        activeStudentDetail = buildDemoStudentDetail(dossier)
+        if (!isLive) return
+        loadingStudentDetail = true
+        scope.launch {
+            if (courses.isEmpty()) {
+                fetchAdminCourses(institution.serverUrl, authToken.orEmpty(), "")
+                    .onSuccess { courses = it }
+            }
+            fetchAdminStudentDetail(institution.serverUrl, authToken.orEmpty(), dossier.id)
+                .onSuccess { activeStudentDetail = it }
+                .onFailure { err -> feedback = "Could not load full student record: ${err.message}" }
+            loadingStudentDetail = false
+        }
+    }
 
     fun runStudentSearch(query: String, prefixMessage: String? = null) {
         if (!isLive) {
@@ -238,11 +268,11 @@ fun AdminStudentsAndClassesSection(
                             )
                         }
                         AdminScanIconButton(
-                            contentDescription = "Scan student QR or barcode to lookup dossier",
+                            contentDescription = "Scan student QR or barcode to lookup record",
                             onClick = {
                                 platformActions.scanStudentCode(
-                                    title = "Scan Student Dossier",
-                                    subtitle = "Scan student QR or barcode to view balance, clearance & holds",
+                                    title = "Scan Student Record",
+                                    subtitle = "Scan student QR or barcode to view & edit student information",
                                     onScanned = { result ->
                                         scope.launch {
                                             val resolved = resolveScannedStudent(
@@ -280,7 +310,9 @@ fun AdminStudentsAndClassesSection(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f)),
+                                .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f))
+                                .clip(NotchShape)
+                                .clickable { openStudentRecord(st) },
                             shape = NotchShape,
                             color = colors.surfaceContainerLow,
                         ) {
@@ -310,6 +342,13 @@ fun AdminStudentsAndClassesSection(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(st.fullName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${st.studentId} · ${st.program}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val contactMeta = listOfNotNull(
+                                            st.email.takeIf { it.isNotBlank() },
+                                            st.lrn.takeIf { it.isNotBlank() }?.let { "LRN $it" },
+                                        ).joinToString(" · ")
+                                        if (contactMeta.isNotBlank()) {
+                                            Text(contactMeta, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                     Surface(
                                         shape = if (hasHolds) CloverShape(0.14f) else SoftStarburstShape(10),
@@ -337,11 +376,13 @@ fun AdminStudentsAndClassesSection(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                            Text("Balance", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                            Text("Year & Type", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                                             Text(
-                                                text = "₱${st.balance.roundToLong()}",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                                text = listOf(st.yearLevel, st.studentType.uppercase()).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Student" },
+                                                style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -351,28 +392,42 @@ fun AdminStudentsAndClassesSection(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                            Text("Clearance", style = MaterialTheme.typography.labelSmall, color = if (hasHolds) colors.onErrorContainer else colors.onSurfaceVariant)
+                                            Text("Status", style = MaterialTheme.typography.labelSmall, color = if (hasHolds) colors.onErrorContainer else colors.onSurfaceVariant)
                                             Text(
-                                                text = if (hasHolds) "${st.activeHolds.size} active hold(s)" else if (st.isCleared) "Cleared" else "Pending",
+                                                text = if (hasHolds) "${st.status} · ${st.activeHolds.size} hold(s)" else st.status.ifBlank { "Active" },
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (hasHolds) colors.onErrorContainer else colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
                                 }
 
-                                OutlinedButton(
-                                    onClick = {
-                                        expandedHoldStudentId = if (isHoldOpen) null else st.id
-                                        holdTitle = ""
-                                        holdReason = ""
-                                    },
+                                Row(
                                     modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isHoldOpen) "Close Hold Form" else "Place Hold")
+                                    FilledTonalButton(
+                                        onClick = { openStudentRecord(st) },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("View & Edit")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            expandedHoldStudentId = if (isHoldOpen) null else st.id
+                                            holdTitle = ""
+                                            holdReason = ""
+                                        },
+                                    ) {
+                                        Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isHoldOpen) "Close" else "Hold")
+                                    }
                                 }
 
                                 AnimatedVisibility(
@@ -568,5 +623,164 @@ fun AdminStudentsAndClassesSection(
                 }
             }
         }
+    }
+
+    activeStudentDetail?.let { detail ->
+        AdminStudentDetailSheet(
+            detail = detail,
+            courses = courses,
+            loading = loadingStudentDetail,
+            savingEdit = savingStudentEdit,
+            editError = studentEditError,
+            onDismiss = {
+                activeStudentDetail = null
+                studentEditError = null
+            },
+            onOpenClass = {
+                activeStudentDetail = null
+                activeTab = "Classes"
+            },
+            onSaveStudent = { payload, onSaved ->
+                studentEditError = null
+                if (isLive) {
+                    savingStudentEdit = true
+                    scope.launch {
+                        updateAdminStudentRecord(institution.serverUrl, authToken.orEmpty(), detail.id, payload)
+                            .onSuccess { updated ->
+                                activeStudentDetail = updated
+                                students = students.map { s -> if (s.id == updated.id) updated.toDossier() else s }
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                feedback = "Updated student record for ${updated.fullName}."
+                                onSaved()
+                            }
+                            .onFailure { err ->
+                                studentEditError = err.message ?: "Failed to update student record."
+                            }
+                        savingStudentEdit = false
+                    }
+                } else {
+                    val matchedCourse = courses.firstOrNull { it.id == payload.courseId }
+                    val newFullName = listOf(payload.firstName, payload.middleName, payload.lastName, payload.suffix)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { detail.fullName }
+                    val newYearInt = payload.academicYear ?: detail.academicYear
+                    val newYearLabel = when (newYearInt) {
+                        1 -> "1st Year"
+                        2 -> "2nd Year"
+                        3 -> "3rd Year"
+                        4 -> "4th Year"
+                        5 -> "5th Year"
+                        11 -> "Grade 11"
+                        12 -> "Grade 12"
+                        else -> "Year $newYearInt"
+                    }
+                    val statusLabel = payload.status.split('_').joinToString(" ") { part ->
+                        part.replaceFirstChar { it.uppercase() }
+                    }
+                    val updated = detail.copy(
+                        studentId = payload.studentId.ifBlank { detail.studentId },
+                        lrn = payload.lrn,
+                        firstName = payload.firstName,
+                        middleName = payload.middleName,
+                        lastName = payload.lastName,
+                        suffix = payload.suffix,
+                        fullName = newFullName,
+                        studentType = payload.studentType,
+                        studentTypeLabel = when (payload.studentType.lowercase()) {
+                            "shs" -> "Senior High School Student"
+                            "tesda" -> "TESDA Student"
+                            "dhrt" -> "DHRT Student"
+                            else -> "College Student"
+                        },
+                        statusKey = payload.status,
+                        status = statusLabel,
+                        courseId = payload.courseId,
+                        program = matchedCourse?.code ?: detail.program,
+                        programTitle = matchedCourse?.title ?: detail.programTitle,
+                        academicYear = newYearInt,
+                        yearLevel = newYearLabel,
+                        scholarshipType = payload.scholarshipType,
+                        scholarshipDetails = payload.scholarshipDetails,
+                        remarks = payload.remarks,
+                        email = payload.email,
+                        phone = payload.phone,
+                        birthDate = payload.birthDate,
+                        birthDateLabel = payload.birthDate.ifBlank { detail.birthDateLabel },
+                        gender = payload.gender,
+                        civilStatus = payload.civilStatus,
+                        nationality = payload.nationality,
+                        religion = payload.religion,
+                        address = payload.address,
+                        cityOfOrigin = payload.cityOfOrigin,
+                        provinceOfOrigin = payload.provinceOfOrigin,
+                        birthplace = payload.birthplace,
+                        bloodType = payload.bloodType,
+                        currentAddress = payload.currentAddress,
+                        permanentAddress = payload.permanentAddress,
+                        emergencyContactName = payload.emergencyContactName,
+                        emergencyContactPhone = payload.emergencyContactPhone,
+                        emergencyContactRelationship = payload.emergencyContactRelationship,
+                        emergencyContactAddress = payload.emergencyContactAddress,
+                        facebook = payload.facebook,
+                        fatherName = payload.fatherName,
+                        fatherOccupation = payload.fatherOccupation,
+                        fatherContact = payload.fatherContact,
+                        motherName = payload.motherName,
+                        motherOccupation = payload.motherOccupation,
+                        motherContact = payload.motherContact,
+                        guardianName = payload.guardianName,
+                        guardianRelationship = payload.guardianRelationship,
+                        guardianContact = payload.guardianContact,
+                        familyAddress = payload.familyAddress,
+                        elementarySchool = payload.elementarySchool,
+                        elementaryYearGraduated = payload.elementaryYearGraduated,
+                        juniorHighSchool = payload.juniorHighSchool,
+                        juniorHighYearGraduated = payload.juniorHighYearGraduated,
+                        seniorHighSchool = payload.seniorHighSchool,
+                        seniorHighYearGraduated = payload.seniorHighYearGraduated,
+                        collegeSchool = payload.collegeSchool,
+                        collegeCourse = payload.collegeCourse,
+                        collegeYearGraduated = payload.collegeYearGraduated,
+                    )
+                    activeStudentDetail = updated
+                    students = students.map { s -> if (s.id == updated.id) updated.toDossier() else s }
+                    platformActions.performHapticFeedback(HapticPattern.Success)
+                    feedback = "Updated student record for ${updated.fullName} (demo)."
+                    onSaved()
+                }
+            },
+            onPlaceHold = { office, title, reason ->
+                if (isLive) {
+                    scope.launch {
+                        placeAdminStudentHold(
+                            serverUrl = institution.serverUrl,
+                            token = authToken.orEmpty(),
+                            studentDbId = detail.id,
+                            office = office,
+                            title = title,
+                            reason = reason,
+                        ).onSuccess { badge ->
+                            val updatedHolds = listOf(badge) + detail.activeHolds
+                            activeStudentDetail = detail.copy(activeHolds = updatedHolds, isCleared = false)
+                            students = students.map { s ->
+                                if (s.id == detail.id) s.copy(activeHolds = updatedHolds, isCleared = false) else s
+                            }
+                            feedback = "Placed $office hold on ${detail.fullName}."
+                        }.onFailure { err ->
+                            feedback = "Hold failed: ${err.message}"
+                        }
+                    }
+                } else {
+                    val localBadge = AdminStudentHoldBadge("HOLD-LOCAL", title, office.replaceFirstChar { it.uppercaseChar() }, "blocking")
+                    val updatedHolds = listOf(localBadge) + detail.activeHolds
+                    activeStudentDetail = detail.copy(activeHolds = updatedHolds, isCleared = false)
+                    students = students.map { s ->
+                        if (s.id == detail.id) s.copy(activeHolds = updatedHolds, isCleared = false) else s
+                    }
+                    feedback = "Placed $office hold on ${detail.fullName} (demo)."
+                }
+            },
+        )
     }
 }
