@@ -115,7 +115,6 @@ internal enum class GradeTrend { Improved, Steady, Declined, Pending }
 private enum class GradesViewMode(val label: String) {
     ThisTerm("This Term"),
     Checklist("Checklist"),
-    WhatIf("What-If"),
 }
 
 /** Compares midterm vs final on the Philippine 1.00-5.00 scale (lower is better). */
@@ -227,8 +226,8 @@ internal fun buildReceiptShareText(
 
 /**
  * Redesigned Grades screen: perforated academic standing ticket, concise summary metrics,
- * tap-to-expand course rows with midterm-to-final progression badges, an interactive
- * What-If GWA simulator, and native grade slip sharing.
+ * tap-to-expand course rows with midterm-to-final progression badges, curriculum checklist,
+ * and native grade slip sharing.
  */
 @Composable
 fun StudentGradesScreen(
@@ -244,7 +243,6 @@ fun StudentGradesScreen(
     var mode by rememberSaveable { mutableStateOf(GradesViewMode.ThisTerm) }
     var improvedOnly by rememberSaveable { mutableStateOf(false) }
     var expandedCode by rememberSaveable { mutableStateOf<String?>(data.courses.firstOrNull()?.code) }
-    var simulatedOverrides by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
 
     val gpa = data.gpaOrNull
     val improvedCount = remember(data.courses) {
@@ -527,126 +525,6 @@ fun StudentGradesScreen(
                 GradesViewMode.Checklist -> {
                     StudentChecklistView(checklist = data.checklist)
                 }
-
-                GradesViewMode.WhatIf -> {
-                    val projected = computeSimulatedGpa(data.courses, simulatedOverrides)
-                    val delta = if (gpa != null && projected != null) gpa - projected else 0.0
-                    val deltaText = when {
-                        delta > 0.005 -> "${formatRating(delta)} stronger"
-                        delta < -0.005 -> "${formatRating(-delta)} lower"
-                        else -> "Baseline GWA"
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
-                            color = colors.secondaryContainer,
-                            contentColor = colors.onSecondaryContainer,
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Projected GWA",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onSecondaryContainer.copy(alpha = 0.8f),
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = projected?.let(::formatRating) ?: "—",
-                                            style = MaterialTheme.typography.headlineLarge,
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        StatusPill(
-                                            text = academicStandingFor(projected),
-                                            tone = StatusTone.Primary,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = deltaText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSecondaryContainer.copy(alpha = 0.85f),
-                                    )
-                                }
-                                if (simulatedOverrides.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            simulatedOverrides = emptyMap()
-                                        },
-                                    ) {
-                                        Text("Reset")
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = "Tap − to test a higher grade (1.00 is best).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-
-                        GroupedCard {
-                            data.courses.forEachIndexed { index, course ->
-                                if (index > 0) {
-                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-                                }
-                                val baseRating = course.finalGrade.trim().toDoubleOrNull() ?: 2.00
-                                val activeRating = simulatedOverrides[course.code] ?: baseRating
-                                val isChanged = course.code in simulatedOverrides
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${course.code} · ${course.units}u",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isChanged) colors.primary else colors.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = course.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    RatingStepper(
-                                        rating = activeRating,
-                                        highlighted = isChanged,
-                                        onImprove = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val next = stepRating(activeRating, -1)
-                                            simulatedOverrides = if (abs(next - baseRating) < 0.001) {
-                                                simulatedOverrides - course.code
-                                            } else {
-                                                simulatedOverrides + (course.code to next)
-                                            }
-                                        },
-                                        onLower = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val next = stepRating(activeRating, +1)
-                                            simulatedOverrides = if (abs(next - baseRating) < 0.001) {
-                                                simulatedOverrides - course.code
-                                            } else {
-                                                simulatedOverrides + (course.code to next)
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -882,51 +760,5 @@ private fun GradeMicroStat(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.titleSmall,
         )
-    }
-}
-
-@Composable
-private fun RatingStepper(
-    rating: Double,
-    highlighted: Boolean,
-    onImprove: () -> Unit,
-    onLower: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            modifier = Modifier.size(32.dp),
-            shape = CircleShape,
-            color = colors.surfaceContainerHigh,
-            onClick = onImprove,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Remove,
-                    contentDescription = "Stronger grade",
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        Text(
-            text = formatRating(rating),
-            style = MaterialTheme.typography.titleSmall,
-            color = if (highlighted) colors.primary else colors.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp),
-        )
-        Surface(
-            modifier = Modifier.size(32.dp),
-            shape = CircleShape,
-            color = colors.surfaceContainerHigh,
-            onClick = onLower,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Lower grade",
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
     }
 }

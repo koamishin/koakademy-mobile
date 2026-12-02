@@ -87,9 +87,9 @@ private enum class ChecklistStatusFilter(
     val matchKey: String,
 ) {
     All("All", "All"),
-    Finished("Done", "Finished"),
-    InProgress("Now", "In Progress"),
-    Remaining("Left", "Remaining"),
+    Finished("Passed", "Finished"),
+    InProgress("Ongoing", "In Progress"),
+    Remaining("Pending", "Remaining"),
 }
 
 private data class ChecklistFilterState(
@@ -102,9 +102,9 @@ internal fun matchesChecklistFilter(
     subject: ChecklistSubject,
     filter: String,
 ): Boolean = when (filter) {
-    "Finished", "Done" -> subject.status == ChecklistSubjectStatus.Passed
+    "Finished", "Done", "Passed" -> subject.status == ChecklistSubjectStatus.Passed
     "In Progress", "Ongoing", "Now" -> subject.status == ChecklistSubjectStatus.InProgress
-    "Remaining", "Left" -> subject.status != ChecklistSubjectStatus.Passed &&
+    "Remaining", "Left", "Pending" -> subject.status != ChecklistSubjectStatus.Passed &&
         subject.status != ChecklistSubjectStatus.InProgress
     else -> true
 }
