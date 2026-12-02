@@ -20,3 +20,5 @@ node_modules/
 
 # Freebuff local preview artefacts (emulator logs, scratch screenshots)
 .freebuff/
+__pycache__/
+*.py[cod]

@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.3] - 2026-12-02
+
+### Build & CI
+- **release**: Add CHANGELOG.md, automated GitHub release notes, and bump helper (`c2c9c94`)
+  - Add full Keep-a-Changelog CHANGELOG.md covering every release from v0.1 through v0.5.2
+  - Add scripts/ci/generate_release_notes.py to generate categorized release notes from CHANGELOG.md or Conventional Commits since previous tag
+  - Add scripts/bump_release.py to bump versionCode/versionName and automatically prepend release sections to CHANGELOG.md
+  - Add .github/release.yml and update release.yml & sync-release.yml (fetch-depth: 0, auto-generated notes file, upstream notes sync for white-label builds)
+  - Fix in-app About changelog fallback when a GitHub release only contains a compare URL, and add unit tests
+
 ## [v0.5.2] - 2026-12-02
 
 ### What's New
@@ -143,7 +153,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...HEAD
+[v0.5.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...v0.5.3
 [v0.5.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2
 [v0.5.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.0...v0.5.1
 [v0.5.0]: https://github.com/koamishin/koakademy-mobile/compare/v0.4.4...v0.5.0
