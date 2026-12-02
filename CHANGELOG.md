@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.4] - 2026-12-02
+
+### Bug Fixes
+- **auth**: Fix silent Google sign-in failure and deep-link coroutine cancellation (`6a3a01c`)
+  - Fix LaunchedEffect(pendingSocialCallback/pendingMagicLink) self-cancellation bug in LoginScreen so exchangeSocialAuthCode is never aborted when consuming the deep link
+  - Default Google sign-in to themed Chrome Custom Tab OAuth unless the campus explicitly opts into Android Credential Manager (native_enabled), avoiding Play Services error 28444 on self-hosted servers
+  - Treat Credential Manager setup/developer errors (28444/reauth/16/10) as Failure for automatic Custom Tab fallback instead of silent Cancelled
+  - Match callback server host case-insensitively across http/https proxy schemes and rewrite redirect URLs onto the verified campus origin
+  - Add unit tests for Google native opt-in deduplication and proxy-tolerant campus host matching
+
 ## [v0.5.3] - 2026-12-02
 
 ### Build & CI
@@ -153,7 +163,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.4...HEAD
+[v0.5.4]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.3...v0.5.4
 [v0.5.3]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.2...v0.5.3
 [v0.5.2]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.1...v0.5.2
 [v0.5.1]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.0...v0.5.1
