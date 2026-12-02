@@ -15,8 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -33,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
@@ -121,7 +120,6 @@ private data class AuthPillSpec(
  * Quiet bottom tonal pills rendered beneath the Perforated Credential Card on [LoginScreen]:
  * Passkey, Email code / Magic link, Google Credential Manager, and school-enabled Socialite providers.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AlternativeSignInSection(
     methods: AuthMethods,
@@ -235,9 +233,9 @@ internal fun AlternativeSignInSection(
         }
     }
 
-    val pills = buildList {
-        if (methods.passkeys) {
-            add(AuthPillSpec(label = "Passkey", icon = Icons.Outlined.Key, emphasized = true, onClick = ::signInWithPasskey))
+    val secondaryPills = buildList {
+        if (methods.google) {
+            add(AuthPillSpec(label = "Google", providerKey = "google", icon = Icons.Outlined.AccountCircle, onClick = ::signInWithGoogle))
         }
         if (methods.hasPasswordlessEmail) {
             add(
@@ -247,9 +245,6 @@ internal fun AlternativeSignInSection(
                     onClick = onOpenEmailSheet,
                 ),
             )
-        }
-        if (methods.google) {
-            add(AuthPillSpec(label = "Google", providerKey = "google", icon = Icons.Outlined.AccountCircle, onClick = ::signInWithGoogle))
         }
         methods.webSocialProviders.forEach { provider ->
             add(
@@ -263,7 +258,7 @@ internal fun AlternativeSignInSection(
         }
     }
 
-    if (pills.isNotEmpty()) {
+    if (methods.passkeys || secondaryPills.isNotEmpty()) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -272,41 +267,65 @@ internal fun AlternativeSignInSection(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                HorizontalDivider(
-                    modifier = Modifier.weight(1f),
-                    color = colors.outlineVariant.copy(alpha = 0.45f),
-                )
                 Text(
                     text = "OR CONTINUE WITH",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.3.sp,
+                        letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                 )
                 HorizontalDivider(
                     modifier = Modifier.weight(1f),
-                    color = colors.outlineVariant.copy(alpha = 0.45f),
+                    thickness = 0.75.dp,
+                    color = colors.outlineVariant.copy(alpha = 0.42f),
                 )
             }
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                maxItemsInEachRow = 2,
-            ) {
-                pills.forEach { spec ->
-                    QuietTonalAuthPill(
-                        label = spec.label,
-                        icon = spec.icon,
-                        providerKey = spec.providerKey,
-                        emphasized = spec.emphasized,
-                        enabled = !busy,
-                        onClick = spec.onClick,
-                    )
+            // First-class formal Material 3 Expressive Passkey button (supports web-synced passkeys)
+            if (methods.passkeys) {
+                KoButton(
+                    text = "Continue with Passkey",
+                    onClick = ::signInWithPasskey,
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    enabled = !busy,
+                    leadingIcon = Icons.Outlined.Fingerprint,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // Symmetric full-width rows for remaining providers (1 or 2 equal-width buttons per row)
+            if (secondaryPills.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    secondaryPills.chunked(2).forEach { rowSpecs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowSpecs.forEach { spec ->
+                                val displayLabel = if (secondaryPills.size == 1) {
+                                    "Continue with ${spec.label}"
+                                } else {
+                                    spec.label
+                                }
+                                QuietTonalAuthPill(
+                                    label = displayLabel,
+                                    icon = spec.icon,
+                                    providerKey = spec.providerKey,
+                                    emphasized = spec.emphasized,
+                                    enabled = !busy,
+                                    onClick = spec.onClick,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -321,11 +340,12 @@ private fun QuietTonalAuthPill(
     emphasized: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val scale = if (enabled) pressScale(interactionSource) else 1f
+    val scale = if (enabled) pressScale(interactionSource, pressedScale = 0.98f) else 1f
 
     Surface(
         onClick = {
@@ -334,28 +354,30 @@ private fun QuietTonalAuthPill(
         },
         enabled = enabled,
         interactionSource = interactionSource,
-        modifier = Modifier
-            .defaultMinSize(minHeight = 46.dp)
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             },
-        shape = CircleShape,
-        color = if (emphasized) colors.primaryContainer else colors.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+        color = if (emphasized) colors.primaryContainer.copy(alpha = 0.72f) else colors.surfaceContainerLow,
         contentColor = if (emphasized) colors.onPrimaryContainer else colors.onSurface,
         border = BorderStroke(
-            width = 1.dp,
+            width = 0.75.dp,
             color = if (emphasized) {
-                colors.primary.copy(alpha = 0.25f)
+                colors.primary.copy(alpha = 0.24f)
             } else {
-                colors.outlineVariant.copy(alpha = 0.50f)
+                colors.outlineVariant.copy(alpha = 0.55f)
             },
         ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             if (providerKey != null) {
                 SocialProviderMark(providerKey = providerKey, fallbackIcon = icon)
@@ -368,7 +390,7 @@ private fun QuietTonalAuthPill(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
