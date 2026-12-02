@@ -22,6 +22,39 @@ enum class GateScanStatus(val label: String) {
     NotFound("Not found"),
 }
 
+/** Campus transaction checkpoint recorded alongside a camera QR / barcode scan. */
+enum class AdminScanTransactionType(
+    val shortLabel: String,
+    val gateLabel: String,
+    val scanSubtitle: String,
+) {
+    GateEntry("Main Gate", "Main Gate", "Scan student QR or barcode for campus gate entry"),
+    ExamPermit("Exam Permit", "Exam Permit Desk", "Verify student clearance & exam permit status"),
+    Library("Library", "Main Library", "Scan student ID for library access & borrowing"),
+    Registrar("Registrar", "Registrar Counter", "Verify student identity for registrar transaction"),
+    Bursar("Bursar", "Bursar Window", "Verify student tuition balance & clearance"),
+    EventCheckIn("Event", "Campus Event", "Check in student for campus event attendance"),
+}
+
+/** Structured identity extracted from any student QR code or 1D/2D barcode payload. */
+data class ParsedStudentScan(
+    val studentId: String?,
+    val email: String?,
+    val displayName: String? = null,
+    val rawValue: String = "",
+    val formatLabel: String = "QR / Barcode",
+) {
+    /** Best single search query for student dossiers, approvals, or user lookups. */
+    val primaryQuery: String
+        get() = studentId?.takeIf { it.isNotBlank() }
+            ?: email?.takeIf { it.isNotBlank() }
+            ?: displayName?.takeIf { it.isNotBlank() }
+            ?: rawValue.trim()
+
+    val hasIdentity: Boolean
+        get() = !studentId.isNullOrBlank() || !email.isNullOrBlank()
+}
+
 /** An actionable approval item (enrollment, clearance, financial override, registrar document). */
 data class AdminApprovalItem(
     val id: String,
@@ -335,44 +368,171 @@ data class AdminPortalData(
         }
 }
 
-/**
- * Extracts a student ID or email from a raw Digital Campus ID QR string, deep link,
- * or typed input. Supports `koakademy://id?student=...`, `ID:2024-00123`, JSON-like strings,
- * or plain student IDs / emails.
- */
-fun parseCampusQrScan(raw: String): Pair<String?, String?> {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return null to null
+private fun decodePercentParam(raw: String): String {
+    val plusDecoded = raw.replace('+', ' ')
+    val out = StringBuilder(plusDecoded.length)
+    var i = 0
+    while (i < plusDecoded.length) {
+        val ch = plusDecoded[i]
+        if (ch == '%' && i + 2 < plusDecoded.length) {
+            val hex = plusDecoded.substring(i + 1, i + 3)
+            val code = hex.toIntOrNull(16)
+            if (code != null) {
+                out.append(code.toChar())
+                i += 3
+                continue
+            }
+        }
+        out.append(ch)
+        i++
+    }
+    return out.toString().trim()
+}
 
-    // Query parameters e.g. koakademy://verify?student_id=2024-00123&email=ada@school.edu
-    if (trimmed.contains("?")) {
-        val query = trimmed.substringAfter("?")
-        val params = query.split("&").mapNotNull { part ->
-            val idx = part.indexOf('=')
-            if (idx <= 0) null else part.substring(0, idx).lowercase() to part.substring(idx + 1)
-        }.toMap()
-        val id = params["student_id"] ?: params["student"] ?: params["id"]
-        val email = params["email"]
+private fun extractJsonStringField(json: String, vararg keys: String): String? {
+    for (key in keys) {
+        val regex = Regex("\"${Regex.escape(key)}\"\\s*:\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        val match = regex.find(json)?.groupValues?.getOrNull(1)?.trim()
+        if (!match.isNullOrEmpty()) return match
+    }
+    return null
+}
+
+/**
+ * Extracts student ID, email, and optional display name from any QR code or 1D/2D barcode payload:
+ * - JSON QR (`{"student_id":"2024-00123","email":"ada@school.edu","name":"Ada Santos"}`)
+ * - Deep links & verification URLs (`koakademy://verify?student_id=...&email=...`, `https://.../students/2024-00123`)
+ * - Pipe-delimited Campus ID QR (`KOAKADEMY|2024-00123|Ada Santos|ada@school.edu`)
+ * - Key-value / multi-line QR (`STUDENT_ID: 2024-00123\nEMAIL: ada@school.edu` or `ID:2024-00123`)
+ * - 1D barcodes (Code 128B / Code 39 / numeric student IDs such as `2024-00123` or `202600045`)
+ * - Plain institutional emails (`ada.santos@school.edu`)
+ */
+fun parseStudentScanPayload(
+    raw: String,
+    formatLabel: String = "QR / Barcode",
+): ParsedStudentScan {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return ParsedStudentScan(null, null, null, "", formatLabel)
+    }
+
+    // 1. JSON payload e.g. {"student_id":"2024-00123","email":"ada@school.edu","name":"Ada Santos"}
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+        val id = extractJsonStringField(trimmed, "student_id", "studentId", "student_no", "studentNo", "id")
+        val email = extractJsonStringField(trimmed, "email", "student_email", "studentEmail")
+        val name = extractJsonStringField(trimmed, "full_name", "fullName", "name", "student_name")
         if (!id.isNullOrBlank() || !email.isNullOrBlank()) {
-            return id?.trim() to email?.trim()
+            return ParsedStudentScan(id, email, name, trimmed, formatLabel)
         }
     }
 
-    // Pipe-delimited campus ID format e.g. KOAKADEMY|2024-00123|Ada Santos|ada@school.edu
+    // 2. Query parameters e.g. koakademy://verify?student_id=2024-00123&email=ada%40school.edu
+    if (trimmed.contains("?")) {
+        val query = trimmed.substringAfter("?").substringBefore("#")
+        val params = query.split("&").mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) {
+                null
+            } else {
+                part.substring(0, idx).lowercase() to decodePercentParam(part.substring(idx + 1))
+            }
+        }.toMap()
+        val id = params["student_id"] ?: params["studentid"] ?: params["student"] ?: params["student_no"] ?: params["id"]
+        val email = params["email"]
+        val name = params["name"] ?: params["full_name"]
+        if (!id.isNullOrBlank() || !email.isNullOrBlank()) {
+            return ParsedStudentScan(
+                studentId = id?.takeIf { it.isNotBlank() },
+                email = email?.takeIf { it.isNotBlank() },
+                displayName = name?.takeIf { it.isNotBlank() },
+                rawValue = trimmed,
+                formatLabel = formatLabel,
+            )
+        }
+    }
+
+    // 3. URL path segment containing student ID e.g. https://portal.school.edu/verify/student/2024-00123
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("koakademy://", ignoreCase = true)
+    ) {
+        val path = trimmed.substringBefore("?").substringBefore("#").trimEnd('/')
+        val lastSegment = decodePercentParam(path.substringAfterLast('/'))
+        if (Regex("^[A-Za-z0-9_-]*\\d{4}[-_]?\\d{3,}$").matches(lastSegment) ||
+            Regex("^\\d{6,}$").matches(lastSegment)
+        ) {
+            return ParsedStudentScan(lastSegment, null, null, trimmed, formatLabel)
+        }
+    }
+
+    // 4. Pipe-delimited campus ID format e.g. KOAKADEMY|2024-00123|Ada Santos|ada@school.edu
     if (trimmed.contains("|")) {
         val tokens = trimmed.split("|").map { it.trim() }.filter { it.isNotEmpty() }
         val email = tokens.firstOrNull { it.contains("@") }
-        val id = tokens.firstOrNull { Regex("^\\d{4}[-_]?\\d{3,}$").matches(it) }
+        val id = tokens.firstOrNull { Regex("^[A-Za-z]{0,4}[-_]?\\d{4}[-_]?\\d{3,}$").matches(it) }
             ?: tokens.getOrNull(1)?.takeIf { !it.contains("@") }
-        if (id != null || email != null) return id to email
+        val name = tokens.firstOrNull { token ->
+            token != id && token != email &&
+                !token.equals("KOAKADEMY", ignoreCase = true) &&
+                !token.equals("STUDENT", ignoreCase = true)
+        }
+        if (id != null || email != null) {
+            return ParsedStudentScan(id, email, name, trimmed, formatLabel)
+        }
     }
 
+    // 5. Multi-line or semicolon key-value QR e.g. STUDENT_ID: 2024-00123\nEMAIL: ada@school.edu
+    if (trimmed.contains('\n') || trimmed.contains(';')) {
+        val lines = trimmed.split('\n', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        var foundId: String? = null
+        var foundEmail: String? = null
+        var foundName: String? = null
+        for (line in lines) {
+            val sep = when {
+                line.contains(':') -> ':'
+                line.contains('=') -> '='
+                else -> null
+            }
+            if (sep != null) {
+                val key = line.substringBefore(sep).trim().lowercase()
+                val value = line.substringAfter(sep).trim()
+                if (value.isEmpty()) continue
+                when {
+                    key in listOf("student_id", "student id", "studentid", "id", "student_no", "student no") -> foundId = value
+                    key in listOf("email", "student_email", "e-mail") -> foundEmail = value
+                    key in listOf("name", "full_name", "full name", "student_name") -> foundName = value
+                }
+            } else if (line.contains("@") && !line.contains(" ")) {
+                foundEmail = line
+            } else if (foundId == null && Regex("^\\d{4}[-_]?\\d{3,}$").matches(line)) {
+                foundId = line
+            }
+        }
+        if (foundId != null || foundEmail != null) {
+            return ParsedStudentScan(foundId, foundEmail, foundName, trimmed, formatLabel)
+        }
+    }
+
+    // 6. Plain email
     if (trimmed.contains("@") && !trimmed.contains(" ")) {
-        return null to trimmed
+        return ParsedStudentScan(null, trimmed, null, trimmed, formatLabel)
     }
 
-    val cleanedId = trimmed.removePrefix("ID:").removePrefix("id:").trim()
-    return cleanedId to null
+    // 7. Prefixed or raw 1D barcode / student ID (Code 128B, Code 39, etc.)
+    val cleanedId = trimmed
+        .replace(Regex("^(STUDENT[_\\s-]?ID|STUDENT|STU|ID)\\s*[:=]\\s*", RegexOption.IGNORE_CASE), "")
+        .trim()
+    return ParsedStudentScan(cleanedId.ifEmpty { null }, null, null, trimmed, formatLabel)
+}
+
+/**
+ * Extracts a student ID or email from a raw Digital Campus ID QR string, barcode, deep link,
+ * or typed input. Supports JSON, `koakademy://verify?student_id=...`, pipe-delimited IDs,
+ * `ID:2024-00123`, Code 128B barcodes, or plain student IDs / emails.
+ */
+fun parseCampusQrScan(raw: String): Pair<String?, String?> {
+    val parsed = parseStudentScanPayload(raw)
+    return parsed.studentId to parsed.email
 }
 
 /** Exports gate scan logs as a clean RFC-4180 CSV string for registrar/security archival. */

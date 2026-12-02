@@ -58,6 +58,7 @@ import com.example.myapplication.ui.components.KoProgressTrack
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +87,7 @@ import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
@@ -779,19 +781,21 @@ fun AdminSegmentedCapsule(
     }
 }
 
-/** Searchable User Management with Squircle monogram avatars & live online ring. */
+/** Searchable User Management with Squircle monogram avatars, camera ID scan & live online ring. */
 @Composable
 fun AdminUsersSection(
     users: List<AdminManagedUser>,
     institution: InstitutionBrandConfig,
     authToken: String?,
     portalState: PortalSessionState,
+    offlineRoster: List<AdminRosterLookup> = emptyList(),
+    initialQuery: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
     var filterMode by remember { mutableStateOf("All") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var serverResults by remember { mutableStateOf<List<AdminManagedUser>?>(null) }
@@ -819,6 +823,32 @@ fun AdminUsersSection(
 
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
+    fun runServerUserSearch(query: String, mode: String = filterMode, prefixMessage: String? = null) {
+        if (!isLive) {
+            if (!prefixMessage.isNullOrBlank()) feedback = prefixMessage
+            return
+        }
+        searchingServer = true
+        scope.launch {
+            searchAdminUsers(institution.serverUrl, authToken.orEmpty(), query, mode)
+                .onSuccess { list ->
+                    serverResults = list
+                    feedback = prefixMessage?.let { "$it · Found ${list.size} account(s)." }
+                        ?: "Found ${list.size} account(s) on server."
+                }
+                .onFailure { err ->
+                    feedback = "Server search failed: ${err.message}"
+                }
+            searchingServer = false
+        }
+    }
+
+    LaunchedEffect(isLive, initialQuery) {
+        if (isLive && initialQuery.isNotBlank()) {
+            runServerUserSearch(initialQuery, mode = "All")
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -832,27 +862,43 @@ fun AdminUsersSection(
                     if (it.isBlank()) serverResults = null
                 },
                 leadingIcon = Icons.Outlined.Search,
-                placeholder = "Search name, email, or role…",
+                placeholder = "Search or scan student ID…",
                 singleLine = true,
                 cornerRadius = 999.dp,
             )
         }
+        AdminScanIconButton(
+            contentDescription = "Scan student QR or barcode to find user account",
+            onClick = {
+                platformActions.scanStudentCode(
+                    title = "Scan Student Account",
+                    subtitle = "Scan student QR or barcode to manage sessions, password & access",
+                    onScanned = { result ->
+                        scope.launch {
+                            val resolved = resolveScannedStudent(
+                                rawValue = result.rawValue,
+                                formatLabel = result.formatLabel,
+                                offlineRoster = offlineRoster,
+                                institution = institution,
+                                authToken = authToken,
+                            )
+                            val q = resolved?.userSearchQuery ?: result.rawValue.trim()
+                            filterMode = "All"
+                            searchQuery = q
+                            serverResults = null
+                            platformActions.performHapticFeedback(HapticPattern.Success)
+                            val note = resolved?.let { "Scanned ${it.badgeTitle} (${result.formatLabel})" }
+                                ?: "Scanned $q (${result.formatLabel})"
+                            runServerUserSearch(q, mode = "All", prefixMessage = note)
+                        }
+                    },
+                    onInfo = { feedback = it },
+                )
+            },
+        )
         if (isLive) {
             FilledTonalButton(
-                onClick = {
-                    searchingServer = true
-                    scope.launch {
-                        searchAdminUsers(institution.serverUrl, authToken.orEmpty(), searchQuery, filterMode)
-                            .onSuccess { list ->
-                                serverResults = list
-                                feedback = "Found ${list.size} account(s) on server."
-                            }
-                            .onFailure { err ->
-                                feedback = "Server search failed: ${err.message}"
-                            }
-                        searchingServer = false
-                    }
-                },
+                onClick = { runServerUserSearch(searchQuery) },
                 enabled = !searchingServer,
             ) {
                 Text(if (searchingServer) "…" else "Search")
@@ -1110,7 +1156,7 @@ fun AdminUsersSection(
     }
 }
 
-/** Help Desk Ticket Triage with TimelineCardShape + Bottom Sheet Conversation Thread. */
+/** Help Desk Ticket Triage with Camera ID Scan Filter + Bottom Sheet Conversation Thread. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminTicketsSection(
@@ -1119,11 +1165,14 @@ fun AdminTicketsSection(
     institution: InstitutionBrandConfig,
     authToken: String?,
     portalState: PortalSessionState,
+    offlineRoster: List<AdminRosterLookup> = emptyList(),
+    initialQuery: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
 
+    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
     var filterStatus by remember { mutableStateOf("Open") }
     var activeSheetTicketId by remember { mutableStateOf<String?>(null) }
     var replyDraft by remember { mutableStateOf("") }
@@ -1132,16 +1181,68 @@ fun AdminTicketsSection(
     val effectiveTickets = portalState.applyAdminTicketOverrides(tickets)
     val filters = listOf("Open", "Urgent", "Resolved", "All")
     val filtered = effectiveTickets.filter { t ->
-        when (filterStatus) {
+        val matchesStatus = when (filterStatus) {
             "Open" -> t.status == AdminTicketStatus.Open || t.status == AdminTicketStatus.InProgress
             "Urgent" -> (t.priority == AdminTicketPriority.Urgent || t.priority == AdminTicketPriority.High) &&
                 t.status != AdminTicketStatus.Resolved && t.status != AdminTicketStatus.Closed
             "Resolved" -> t.status == AdminTicketStatus.Resolved || t.status == AdminTicketStatus.Closed
             else -> true
         }
+        val q = searchQuery.trim()
+        val matchesQuery = q.isEmpty() ||
+            t.subject.contains(q, ignoreCase = true) ||
+            t.message.contains(q, ignoreCase = true) ||
+            t.reporterName.contains(q, ignoreCase = true) ||
+            t.reporterEmail.contains(q, ignoreCase = true) ||
+            t.id.contains(q, ignoreCase = true)
+        matchesStatus && matchesQuery
     }
 
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            KoTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                leadingIcon = Icons.Outlined.Search,
+                placeholder = "Search or scan student ID…",
+                singleLine = true,
+                cornerRadius = 999.dp,
+            )
+        }
+        AdminScanIconButton(
+            contentDescription = "Scan student QR or barcode to filter support tickets",
+            onClick = {
+                platformActions.scanStudentCode(
+                    title = "Scan Student Tickets",
+                    subtitle = "Scan student QR or barcode to find their help desk tickets",
+                    onScanned = { result ->
+                        scope.launch {
+                            val resolved = resolveScannedStudent(
+                                rawValue = result.rawValue,
+                                formatLabel = result.formatLabel,
+                                offlineRoster = offlineRoster,
+                                institution = institution,
+                                authToken = authToken,
+                            )
+                            val q = resolved?.userSearchQuery ?: result.rawValue.trim()
+                            filterStatus = "All"
+                            searchQuery = q
+                            platformActions.performHapticFeedback(HapticPattern.Success)
+                            feedback = resolved?.let { "Filtered tickets for ${it.badgeTitle} (${result.formatLabel})." }
+                                ?: "Filtered tickets for $q (${result.formatLabel})."
+                        }
+                    },
+                    onInfo = { feedback = it },
+                )
+            },
+        )
+    }
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(filters) { mode ->

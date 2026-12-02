@@ -40,6 +40,70 @@ class AdminPortalTest {
     }
 
     @Test
+    fun parsesMultiFormatStudentQrAndBarcodePayloads() {
+        val json = parseStudentScanPayload(
+            """{"student_id":"2024-00123","email":"ada.santos@school.edu","name":"Ada Santos"}""",
+            formatLabel = "QR Code",
+        )
+        assertEquals("2024-00123", json.studentId)
+        assertEquals("ada.santos@school.edu", json.email)
+        assertEquals("Ada Santos", json.displayName)
+        assertEquals("2024-00123", json.primaryQuery)
+        assertEquals("QR Code", json.formatLabel)
+
+        val encodedUrl = parseStudentScanPayload(
+            "koakademy://verify?student_id=2024-00123&email=ada.santos%40school.edu&name=Ada+Santos",
+            formatLabel = "QR Code",
+        )
+        assertEquals("2024-00123", encodedUrl.studentId)
+        assertEquals("ada.santos@school.edu", encodedUrl.email)
+        assertEquals("Ada Santos", encodedUrl.displayName)
+
+        val pathUrl = parseStudentScanPayload(
+            "https://portal.school.edu/verify/student/2024-00123",
+            formatLabel = "QR Code",
+        )
+        assertEquals("2024-00123", pathUrl.studentId)
+        assertEquals(null, pathUrl.email)
+
+        val pipe = parseStudentScanPayload(
+            "KOAKADEMY|2024-00123|Ada Santos|ada.santos@school.edu",
+            formatLabel = "QR Code",
+        )
+        assertEquals("2024-00123", pipe.studentId)
+        assertEquals("ada.santos@school.edu", pipe.email)
+        assertEquals("Ada Santos", pipe.displayName)
+
+        val multiLine = parseStudentScanPayload(
+            "STUDENT_ID: 2023-00819\nNAME: Marco Villanueva\nEMAIL: m.villanueva@school.edu",
+            formatLabel = "QR Code",
+        )
+        assertEquals("2023-00819", multiLine.studentId)
+        assertEquals("m.villanueva@school.edu", multiLine.email)
+        assertEquals("Marco Villanueva", multiLine.displayName)
+
+        val code128 = parseStudentScanPayload("2024-00123", formatLabel = "Code 128")
+        assertEquals("2024-00123", code128.studentId)
+        assertEquals(null, code128.email)
+        assertEquals("Code 128", code128.formatLabel)
+        assertTrue(code128.hasIdentity)
+
+        val numericBarcode = parseStudentScanPayload("202600045", formatLabel = "Code 128")
+        assertEquals("202600045", numericBarcode.studentId)
+        assertTrue(numericBarcode.hasIdentity)
+
+        val prefixed = parseStudentScanPayload("STU: 2024-00123", formatLabel = "Code 39")
+        assertEquals("2024-00123", prefixed.studentId)
+
+        val blank = parseStudentScanPayload("   ")
+        assertEquals(false, blank.hasIdentity)
+        assertEquals("", blank.primaryQuery)
+
+        assertTrue(AdminScanTransactionType.entries.size >= 6)
+        assertEquals("Exam Permit Desk", AdminScanTransactionType.ExamPermit.gateLabel)
+    }
+
+    @Test
     fun buildsGateScanAndApprovalAuditCsv() {
         val gateCsv = buildGateScanLogCsv(
             listOf(

@@ -83,13 +83,14 @@ fun AdminAiAssistantSection(
     data: AdminPortalData,
     institution: InstitutionBrandConfig,
     authToken: String?,
+    initialPrompt: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
-    var prompt by remember { mutableStateOf("") }
+    var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
     var thinking by remember { mutableStateOf(false) }
     var latestReply by remember {
         mutableStateOf(
@@ -225,7 +226,7 @@ fun AdminAiAssistantSection(
             }
         }
 
-        // Voice + Text Prompt Bar
+        // Camera Scan + Voice + Text Prompt Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -235,11 +236,34 @@ fun AdminAiAssistantSection(
                 KoTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    placeholder = "Ask about campus stats…",
+                    placeholder = "Ask about campus or scan ID…",
                     singleLine = true,
                     cornerRadius = 999.dp,
                 )
             }
+            AdminScanIconButton(
+                contentDescription = "Scan student QR or barcode to ask Campus AI",
+                onClick = {
+                    platformActions.scanStudentCode(
+                        title = "Scan Student for AI",
+                        subtitle = "Scan student QR or barcode to check their status & holds",
+                        onScanned = { result ->
+                            scope.launch {
+                                val resolved = resolveScannedStudent(
+                                    rawValue = result.rawValue,
+                                    formatLabel = result.formatLabel,
+                                    data = data,
+                                    institution = institution,
+                                    authToken = authToken,
+                                )
+                                val label = resolved?.badgeTitle ?: result.rawValue.trim()
+                                submitPrompt("Check tuition, clearance, and holds for $label")
+                            }
+                        },
+                        onInfo = { },
+                    )
+                },
+            )
             Surface(shape = SquircleShape, color = colors.secondaryContainer, modifier = Modifier.size(46.dp)) {
                 IconButton(
                     onClick = {

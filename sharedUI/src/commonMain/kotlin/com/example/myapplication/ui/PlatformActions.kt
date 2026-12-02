@@ -74,6 +74,12 @@ enum class HapticPattern {
     Tick,
 }
 
+/** Result returned by the native in-app camera QR & barcode scanner. */
+data class CameraScanResult(
+    val rawValue: String,
+    val formatLabel: String = "QR / Barcode",
+)
+
 /** Platform-native mobile actions behind a KMP expect/actual boundary. */
 interface PlatformActions {
     fun isNetworkAvailable(): Boolean = true
@@ -200,12 +206,25 @@ interface PlatformActions {
         onError("Camera capture is unavailable on this device.")
     }
 
-    /** Launches a native QR scanner (or reads a campus ID from clipboard) for student verification. */
+    /** Launches the native in-app camera scanner supporting both QR codes and 1D/2D student ID barcodes. */
+    fun scanStudentCode(
+        title: String = "Scan Student ID",
+        subtitle: String = "Point camera at a student QR code or ID barcode",
+        onScanned: (CameraScanResult) -> Unit,
+        onInfo: (String) -> Unit = {},
+    ) {
+        onInfo("Enter a Student ID or email, or paste a Digital Campus ID payload.")
+    }
+
+    /** Convenience wrapper for launching the camera QR & barcode scanner and receiving the raw scanned string. */
     fun scanStudentQr(
         onScanned: (String) -> Unit,
         onInfo: (String) -> Unit = {},
     ) {
-        onInfo("Enter a Student ID or email, or paste a Digital Campus ID QR payload.")
+        scanStudentCode(
+            onScanned = { result -> onScanned(result.rawValue) },
+            onInfo = onInfo,
+        )
     }
 }
 

@@ -94,6 +94,7 @@ fun AdminStudentsAndClassesSection(
     offlineRoster: List<AdminRosterLookup>,
     institution: InstitutionBrandConfig,
     authToken: String?,
+    initialStudentQuery: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -101,7 +102,7 @@ fun AdminStudentsAndClassesSection(
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
     var activeTab by remember { mutableStateOf("Students") }
-    var studentQuery by remember { mutableStateOf("") }
+    var studentQuery by remember(initialStudentQuery) { mutableStateOf(initialStudentQuery) }
     var classQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -142,10 +143,28 @@ fun AdminStudentsAndClassesSection(
     var holdTitle by remember { mutableStateOf("") }
     var holdReason by remember { mutableStateOf("") }
 
-    LaunchedEffect(isLive) {
+    fun runStudentSearch(query: String, prefixMessage: String? = null) {
+        if (!isLive) {
+            if (!prefixMessage.isNullOrBlank()) feedback = prefixMessage
+            return
+        }
+        loading = true
+        scope.launch {
+            searchAdminStudents(institution.serverUrl, authToken.orEmpty(), query)
+                .onSuccess {
+                    students = it
+                    feedback = prefixMessage?.let { p -> "$p · Found ${it.size} student(s)." }
+                        ?: "Found ${it.size} student(s)."
+                }
+                .onFailure { err -> feedback = "Search failed: ${err.message}" }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(isLive, initialStudentQuery) {
         if (isLive) {
-            searchAdminStudents(institution.serverUrl, authToken.orEmpty(), "")
-                .onSuccess { if (it.isNotEmpty()) students = it }
+            searchAdminStudents(institution.serverUrl, authToken.orEmpty(), initialStudentQuery)
+                .onSuccess { if (it.isNotEmpty() || initialStudentQuery.isNotBlank()) students = it }
             searchAdminClasses(institution.serverUrl, authToken.orEmpty(), "")
                 .onSuccess { if (it.isNotEmpty()) classes = it }
         }
@@ -197,6 +216,7 @@ fun AdminStudentsAndClassesSection(
                     students.filter {
                         it.fullName.contains(studentQuery, true) ||
                             it.studentId.contains(studentQuery, true) ||
+                            it.email.contains(studentQuery, true) ||
                             it.program.contains(studentQuery, true)
                     }
                 }
@@ -212,25 +232,41 @@ fun AdminStudentsAndClassesSection(
                                 value = studentQuery,
                                 onValueChange = { studentQuery = it },
                                 leadingIcon = Icons.Outlined.Search,
-                                placeholder = "Search student name or ID…",
+                                placeholder = "Search or scan student ID…",
                                 singleLine = true,
                                 cornerRadius = 999.dp,
                             )
                         }
+                        AdminScanIconButton(
+                            contentDescription = "Scan student QR or barcode to lookup dossier",
+                            onClick = {
+                                platformActions.scanStudentCode(
+                                    title = "Scan Student Dossier",
+                                    subtitle = "Scan student QR or barcode to view balance, clearance & holds",
+                                    onScanned = { result ->
+                                        scope.launch {
+                                            val resolved = resolveScannedStudent(
+                                                rawValue = result.rawValue,
+                                                formatLabel = result.formatLabel,
+                                                offlineRoster = offlineRoster,
+                                                institution = institution,
+                                                authToken = authToken,
+                                            )
+                                            val q = resolved?.dossierQuery ?: result.rawValue.trim()
+                                            studentQuery = q
+                                            platformActions.performHapticFeedback(HapticPattern.Success)
+                                            val note = resolved?.let { "Scanned ${it.badgeTitle} (${result.formatLabel})" }
+                                                ?: "Scanned $q (${result.formatLabel})"
+                                            runStudentSearch(q, prefixMessage = note)
+                                        }
+                                    },
+                                    onInfo = { feedback = it },
+                                )
+                            },
+                        )
                         if (isLive) {
                             FilledTonalButton(
-                                onClick = {
-                                    loading = true
-                                    scope.launch {
-                                        searchAdminStudents(institution.serverUrl, authToken.orEmpty(), studentQuery)
-                                            .onSuccess {
-                                                students = it
-                                                feedback = "Found ${it.size} student(s)."
-                                            }
-                                            .onFailure { err -> feedback = "Search failed: ${err.message}" }
-                                        loading = false
-                                    }
-                                },
+                                onClick = { runStudentSearch(studentQuery) },
                                 enabled = !loading,
                             ) { Text(if (loading) "…" else "Find") }
                         }

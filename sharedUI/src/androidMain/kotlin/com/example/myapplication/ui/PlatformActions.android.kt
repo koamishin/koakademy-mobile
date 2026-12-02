@@ -113,7 +113,7 @@ private class AndroidPlatformActions(
     private val onRequestDeviceCredentialConfirm: (Intent, () -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchVoiceInput: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchPhotoCapture: (Uri, String, (String) -> Unit, (String) -> Unit) -> Unit,
-    private val onLaunchQrScanner: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
+    private val onLaunchCameraScanner: (ActiveCameraScanSession) -> Unit,
 ) : PlatformActions {
 
     private val activity: Activity? get() = context.findActivity()
@@ -812,12 +812,21 @@ private class AndroidPlatformActions(
             return
         }
 
-        val scanIntent = Intent("com.google.zxing.client.android.SCAN")
-        if (scanIntent.resolveActivity(context.packageManager) != null) {
-            startSafely(scanIntent)
-        } else {
-            onInfo("Scan your portal QR with your camera app, or copy a koakademy://connect link and tap this icon again.")
-        }
+        onLaunchCameraScanner(
+            ActiveCameraScanSession(
+                title = "Scan Portal QR",
+                subtitle = "Point camera at your school's KoAkademy Connect QR code",
+                onScanned = { result ->
+                    val resolved = parseConnectDeepLink(result.rawValue) ?: result.rawValue.trim()
+                    if (resolved.isNotEmpty()) {
+                        onLinkFound(resolved)
+                    } else {
+                        onInfo("Unrecognized QR code. Try a KoAkademy Connect link.")
+                    }
+                },
+                onInfo = onInfo,
+            ),
+        )
     }
 
     override fun scheduleBackgroundSync(
@@ -1150,26 +1159,35 @@ private class AndroidPlatformActions(
         }
     }
 
+    override fun scanStudentCode(
+        title: String,
+        subtitle: String,
+        onScanned: (CameraScanResult) -> Unit,
+        onInfo: (String) -> Unit,
+    ) {
+        onLaunchCameraScanner(
+            ActiveCameraScanSession(
+                title = title,
+                subtitle = subtitle,
+                onScanned = { result ->
+                    performHapticFeedback(HapticPattern.Tick)
+                    onScanned(result)
+                },
+                onInfo = onInfo,
+            ),
+        )
+    }
+
     override fun scanStudentQr(
         onScanned: (String) -> Unit,
         onInfo: (String) -> Unit,
     ) {
-        val scanIntent = Intent("com.google.zxing.client.android.SCAN").apply {
-            putExtra("SCAN_MODE", "QR_CODE_MODE")
-            putExtra("PROMPT_MESSAGE", "Align student Digital Campus ID QR inside the frame")
-        }
-        if (scanIntent.resolveActivity(context.packageManager) != null) {
-            onLaunchQrScanner(scanIntent, onScanned, onInfo)
-            return
-        }
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-        if (clipText.isNotEmpty() && (clipText.contains("koakademy", ignoreCase = true) || clipText.contains("|") || Regex("\\d{4}-\\d{3,}").containsMatchIn(clipText))) {
-            onScanned(clipText)
-            onInfo("Read Digital Campus ID from clipboard")
-        } else {
-            onInfo("Install a QR scanner app or copy a student's Digital Campus ID QR, then tap Scan again — or type their ID below.")
-        }
+        scanStudentCode(
+            title = "Scan Student ID",
+            subtitle = "Align student QR code or ID barcode inside the frame",
+            onScanned = { result -> onScanned(result.rawValue) },
+            onInfo = onInfo,
+        )
     }
 
     override suspend fun testNtfyPoll(
@@ -1408,7 +1426,7 @@ actual fun rememberPlatformActions(): PlatformActions {
     var pendingCredentialCallbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
     var pendingVoiceCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
     var pendingPhotoCallbacks by remember { mutableStateOf<Triple<String, (String) -> Unit, (String) -> Unit>?>(null) }
-    var pendingQrCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
+    var activeScanSession by remember { mutableStateOf<ActiveCameraScanSession?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -1460,22 +1478,14 @@ actual fun rememberPlatformActions(): PlatformActions {
         }
     }
 
-    val qrScanLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val callbacks = pendingQrCallbacks
-        pendingQrCallbacks = null
-        if (callbacks != null) {
-            val scanned = result.data?.getStringExtra("SCAN_RESULT")?.trim()
-            if (result.resultCode == Activity.RESULT_OK && !scanned.isNullOrEmpty()) {
-                callbacks.first.invoke(scanned)
-            } else {
-                callbacks.second.invoke("QR scan cancelled.")
-            }
-        }
+    activeScanSession?.let { session ->
+        KoCameraBarcodeScannerDialog(
+            session = session,
+            onDismiss = { activeScanSession = null },
+        )
     }
 
-    return remember(context, permissionLauncher, credentialLauncher, voiceLauncher, photoLauncher, qrScanLauncher) {
+    return remember(context, permissionLauncher, credentialLauncher, voiceLauncher, photoLauncher) {
         AndroidPlatformActions(
             context = context,
             onRequestNotificationPermission = { callback ->
@@ -1510,13 +1520,8 @@ actual fun rememberPlatformActions(): PlatformActions {
                         onError("No camera app available to capture evidence.")
                     }
             },
-            onLaunchQrScanner = { intent, onScanned, onInfo ->
-                pendingQrCallbacks = onScanned to onInfo
-                runCatching { qrScanLauncher.launch(intent) }
-                    .onFailure {
-                        pendingQrCallbacks = null
-                        onInfo("Unable to open QR scanner app.")
-                    }
+            onLaunchCameraScanner = { session ->
+                activeScanSession = session
             },
         )
     }

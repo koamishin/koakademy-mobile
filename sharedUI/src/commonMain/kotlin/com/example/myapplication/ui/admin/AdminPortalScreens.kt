@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Email
@@ -106,6 +107,7 @@ import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
@@ -180,6 +182,12 @@ fun AdminOverviewScreen(
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showUsersSheet by remember { mutableStateOf(false) }
+    var usersInitialQuery by remember { mutableStateOf("") }
+    var showDirectorySheet by remember { mutableStateOf(false) }
+    var directoryInitialQuery by remember { mutableStateOf("") }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var aiInitialPrompt by remember { mutableStateOf("") }
+    var scannedHubTarget by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
     var showBroadcastSheet by remember { mutableStateOf(false) }
     var showFinanceSheet by remember { mutableStateOf(false) }
     var showTermSheet by remember { mutableStateOf(false) }
@@ -190,6 +198,37 @@ fun AdminOverviewScreen(
     var broadcastAudience by remember { mutableStateOf("All Students & Faculty") }
     var broadcastUrgent by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    fun launchUniversalStudentScan() {
+        platformActions.scanStudentCode(
+            title = "Scan Student QR / Barcode",
+            subtitle = "Scan any student ID for gate, approvals, dossier, holds, or account actions",
+            onScanned = { result ->
+                scope.launch {
+                    val resolved = resolveScannedStudent(
+                        rawValue = result.rawValue,
+                        formatLabel = result.formatLabel,
+                        data = data,
+                        institution = institution,
+                        authToken = authToken,
+                    )
+                    if (resolved != null) {
+                        scannedHubTarget = resolved
+                        platformActions.performHapticFeedback(
+                            when (resolved.status) {
+                                GateScanStatus.Verified -> HapticPattern.Success
+                                GateScanStatus.FinancialHold -> HapticPattern.Warning
+                                GateScanStatus.NotFound -> HapticPattern.Error
+                            },
+                        )
+                    } else {
+                        statusBanner = "Could not extract a student ID from scanned ${result.formatLabel}."
+                    }
+                }
+            },
+            onInfo = { statusBanner = it },
+        )
+    }
 
     PortalPage(innerPadding = innerPadding) {
         // 1. Calm 3-Second Status Hero
@@ -342,10 +381,10 @@ fun AdminOverviewScreen(
             )
             SimpleActionTile(
                 title = "Scan ID",
-                subtitle = "Gate QR & flashlight",
+                subtitle = "Camera QR & barcode",
                 icon = Icons.Outlined.QrCodeScanner,
                 modifier = Modifier.weight(1f),
-                onClick = { onOpenTab(PortalTab.AdminOps) },
+                onClick = ::launchUniversalStudentScan,
             )
         }
         Row(
@@ -364,7 +403,10 @@ fun AdminOverviewScreen(
                 subtitle = "${data.serverMetrics.onlineTotal} online · Manage",
                 icon = Icons.Outlined.People,
                 modifier = Modifier.weight(1f),
-                onClick = { showUsersSheet = true },
+                onClick = {
+                    usersInitialQuery = ""
+                    showUsersSheet = true
+                },
             )
         }
         Row(
@@ -501,9 +543,120 @@ fun AdminOverviewScreen(
                     institution = institution,
                     authToken = authToken,
                     portalState = portalState,
+                    offlineRoster = data.offlineRoster,
+                    initialQuery = usersInitialQuery,
                 )
             }
         }
+    }
+
+    // Progressive Disclosure Sheet 2b: Student Dossier & Holds (launched from Universal Camera Scan)
+    if (showDirectorySheet) {
+        KoBottomSheet(
+            onDismissRequest = { showDirectorySheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Students & Classes",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminStudentsAndClassesSection(
+                    offlineRoster = data.offlineRoster,
+                    institution = institution,
+                    authToken = authToken,
+                    initialStudentQuery = directoryInitialQuery,
+                )
+            }
+        }
+    }
+
+    // Progressive Disclosure Sheet 2c: Campus AI Assistant (launched from Universal Camera Scan)
+    if (showAiSheet) {
+        KoBottomSheet(
+            onDismissRequest = { showAiSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Campus AI Assistant",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminAiAssistantSection(
+                    data = data,
+                    institution = institution,
+                    authToken = authToken,
+                    initialPrompt = aiInitialPrompt,
+                )
+            }
+        }
+    }
+
+    // Universal Camera QR / Barcode Scan Transaction Router Sheet
+    scannedHubTarget?.let { scanned ->
+        val pendingMatches = approvals.count { it.status == AdminApprovalStatus.Pending && scanned.matchesApproval(it) } +
+            tickets.count { (it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress) && scanned.matchesTicket(it) }
+        AdminUniversalScanHubSheet(
+            scanned = scanned,
+            selectedCheckpoint = portalState.adminActiveCheckpoint,
+            pendingInboxMatches = pendingMatches,
+            onSelectCheckpoint = { portalState.adminActiveCheckpoint = it },
+            onLogCheckpointScan = { checkpoint ->
+                val record = GateScanRecord(
+                    id = "SCAN-${100 + portalState.adminGateScans.size}",
+                    studentId = scanned.studentId,
+                    studentName = scanned.fullName,
+                    program = scanned.program,
+                    gateLabel = checkpoint.gateLabel,
+                    status = scanned.status,
+                    note = "${scanned.note} (${scanned.formatLabel})",
+                    timestamp = "Just now",
+                    syncedToServer = scanned.syncedToServer,
+                )
+                portalState.addGateScan(record)
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                statusBanner = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+            },
+            onOpenInbox = {
+                portalState.adminScannedStudentFilter = scanned
+                scannedHubTarget = null
+                onOpenTab(PortalTab.AdminApprovals)
+            },
+            onOpenDossier = {
+                directoryInitialQuery = scanned.dossierQuery
+                scannedHubTarget = null
+                showDirectorySheet = true
+            },
+            onOpenAccount = {
+                usersInitialQuery = scanned.userSearchQuery
+                scannedHubTarget = null
+                showUsersSheet = true
+            },
+            onOpenAi = {
+                aiInitialPrompt = "Check tuition, clearance, and holds for ${scanned.badgeTitle}"
+                scannedHubTarget = null
+                showAiSheet = true
+            },
+            onScanNext = {
+                scannedHubTarget = null
+                launchUniversalStudentScan()
+            },
+            onDismiss = { scannedHubTarget = null },
+        )
     }
 
     // Progressive Disclosure Sheet 3: 1-Tap Voice Broadcast
@@ -922,18 +1075,69 @@ fun AdminApprovalsScreen(
 
     val approvals = portalState.applyAdminApprovals(data.approvals)
     val tickets = portalState.applyAdminTicketOverrides(data.tickets)
+    val scannedFilter = portalState.adminScannedStudentFilter
 
-    val pendingItems: List<UnifiedInboxItem> = (
+    val allPendingItems: List<UnifiedInboxItem> = (
         approvals.filter { it.status == AdminApprovalStatus.Pending }.map { UnifiedInboxItem.Approval(it) } +
             tickets.filter { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }.map { UnifiedInboxItem.Ticket(it) }
         ).sortedByDescending { it.urgent }
 
+    val pendingItems: List<UnifiedInboxItem> = if (scannedFilter == null) {
+        allPendingItems
+    } else {
+        allPendingItems.filter { entry ->
+            when (entry) {
+                is UnifiedInboxItem.Approval -> scannedFilter.matchesApproval(entry.item)
+                is UnifiedInboxItem.Ticket -> scannedFilter.matchesTicket(entry.item)
+            }
+        }
+    }
+
     val totalItems = (approvals.size + tickets.size).coerceAtLeast(1)
-    val handledCount = (totalItems - pendingItems.size).coerceAtLeast(0)
+    val handledCount = (totalItems - allPendingItems.size).coerceAtLeast(0)
 
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var requireBiometric by remember { mutableStateOf(true) }
     var feedback by remember { mutableStateOf<String?>(null) }
+
+    fun scanStudentForInbox() {
+        platformActions.scanStudentCode(
+            title = "Scan Student for Inbox",
+            subtitle = "Pull up a student's pending approvals, holds, or support tickets",
+            onScanned = { result ->
+                scope.launch {
+                    val resolved = resolveScannedStudent(
+                        rawValue = result.rawValue,
+                        formatLabel = result.formatLabel,
+                        data = data,
+                        institution = institution,
+                        authToken = authToken,
+                    )
+                    if (resolved != null) {
+                        portalState.adminScannedStudentFilter = resolved
+                        focusedKey = null
+                        val matches = allPendingItems.count { entry ->
+                            when (entry) {
+                                is UnifiedInboxItem.Approval -> resolved.matchesApproval(entry.item)
+                                is UnifiedInboxItem.Ticket -> resolved.matchesTicket(entry.item)
+                            }
+                        }
+                        platformActions.performHapticFeedback(
+                            if (matches > 0) HapticPattern.Success else HapticPattern.Tick,
+                        )
+                        feedback = if (matches > 0) {
+                            "Showing $matches pending item${if (matches == 1) "" else "s"} for ${resolved.badgeTitle} (${result.formatLabel})."
+                        } else {
+                            "No pending approvals or tickets for ${resolved.badgeTitle} (${result.formatLabel})."
+                        }
+                    } else {
+                        feedback = "Could not parse student ID from scanned ${result.formatLabel}."
+                    }
+                }
+            },
+            onInfo = { feedback = it },
+        )
+    }
 
     var returnTarget by remember { mutableStateOf<AdminApprovalItem?>(null) }
     var returnNote by remember { mutableStateOf("") }
@@ -985,30 +1189,61 @@ fun AdminApprovalsScreen(
                     color = colors.onSurfaceVariant,
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (requireBiometric) colors.primaryContainer else colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable { requireBiometric = !requireBiometric },
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (scannedFilter != null) colors.secondaryContainer else colors.surfaceContainerHigh,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { scanStudentForInbox() },
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Fingerprint,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                    )
-                    Text(
-                        text = if (requireBiometric) "Bio ON" else "Bio OFF",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCodeScanner,
+                            contentDescription = "Scan student QR or barcode",
+                            modifier = Modifier.size(16.dp),
+                            tint = if (scannedFilter != null) colors.onSecondaryContainer else colors.primary,
+                        )
+                        Text(
+                            text = "Scan",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (scannedFilter != null) colors.onSecondaryContainer else colors.onSurface,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (requireBiometric) colors.primaryContainer else colors.surfaceContainerHigh,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { requireBiometric = !requireBiometric },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (requireBiometric) "Bio ON" else "Bio OFF",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (requireBiometric) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -1018,6 +1253,52 @@ fun AdminApprovalsScreen(
             height = 8.dp,
             trackColor = colors.surfaceContainerHighest,
         )
+
+        scannedFilter?.let { scanned ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Column {
+                            Text(
+                                text = "FILTERED BY SCANNED STUDENT · ${scanned.formatLabel.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = scanned.badgeTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            portalState.adminScannedStudentFilter = null
+                            focusedKey = null
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear student filter", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
 
         feedback?.let { msg ->
             Surface(
@@ -1056,11 +1337,43 @@ fun AdminApprovalsScreen(
                             Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(32.dp))
                         }
                     }
-                    Text("Inbox Zero!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Every approval and campus support ticket has been handled.",
+                        text = if (scannedFilter != null) "All Clear for ${scannedFilter.fullName}" else "Inbox Zero!",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (scannedFilter != null) {
+                            "No pending approvals or open support tickets matched ${scannedFilter.badgeTitle}."
+                        } else {
+                            "Every approval and campus support ticket has been handled."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (scannedFilter != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = { scanStudentForInbox() },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Scan Next")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    portalState.adminScannedStudentFilter = null
+                                    focusedKey = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Show All")
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -1309,6 +1622,8 @@ fun AdminApprovalsScreen(
                     institution = institution,
                     authToken = authToken,
                     portalState = portalState,
+                    offlineRoster = data.offlineRoster,
+                    initialQuery = scannedFilter?.userSearchQuery.orEmpty(),
                 )
             }
         }
@@ -1461,6 +1776,7 @@ fun AdminOpsScreen(
     authToken: String?,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
+    onOpenTab: (PortalTab) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -1468,16 +1784,24 @@ fun AdminOpsScreen(
     val heroFg = colors.onHero()
     val connectLink = "koakademy://connect?server=${institution.serverUrl.ifBlank { "https://portal.school.edu" }}"
 
+    val activeCheckpoint = portalState.adminActiveCheckpoint
     var torchEnabled by remember { mutableStateOf(false) }
     var latestScan by remember { mutableStateOf(portalState.adminGateScans.firstOrNull()) }
+    var latestResolved by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
+    var scannedHubTarget by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
     var showManualScanSheet by remember { mutableStateOf(false) }
     var scanIdInput by remember { mutableStateOf("") }
     var scanEmailInput by remember { mutableStateOf("") }
     var showIncidentSheet by remember { mutableStateOf(false) }
     var showDirectorySheet by remember { mutableStateOf(false) }
+    var directoryInitialQuery by remember { mutableStateOf("") }
+    var showUsersSheet by remember { mutableStateOf(false) }
+    var usersInitialQuery by remember { mutableStateOf("") }
     var showAiSheet by remember { mutableStateOf(false) }
+    var aiInitialPrompt by remember { mutableStateOf("") }
     var showGradeReleaseSheet by remember { mutableStateOf(false) }
     var incidentLoc by remember { mutableStateOf("") }
+    var incidentStudentTag by remember { mutableStateOf<String?>(null) }
     var incidentNotes by remember { mutableStateOf("") }
     var incidentPhoto by remember { mutableStateOf<String?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
@@ -1486,33 +1810,36 @@ fun AdminOpsScreen(
         onDispose { if (torchEnabled) platformActions.toggleFlashlight(false) }
     }
 
-    fun runVerify(rawId: String, explicitEmail: String = "") {
-        val (pId, pEmail) = parseCampusQrScan(rawId)
-        val sid = pId.orEmpty().trim()
-        val email = explicitEmail.trim().ifEmpty { pEmail.orEmpty().trim() }
-        if (sid.isEmpty() && email.isEmpty()) return
-
+    fun runVerify(
+        rawId: String,
+        explicitEmail: String = "",
+        formatLabel: String = "QR / Barcode",
+        checkpoint: AdminScanTransactionType = portalState.adminActiveCheckpoint,
+    ) {
         scope.launch {
-            val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
-            val live = if (isLive && (sid.isNotEmpty() || email.isNotEmpty())) {
-                verifyStudentOnServer(institution.serverUrl, authToken.orEmpty(), sid, email)
-            } else {
-                null
-            }
-            val record = if (live != null) {
-                GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", live.studentId, live.fullName, live.email.ifEmpty { "Live" }, "Main Gate", live.status, live.note, "Just now", true)
-            } else {
-                val match = data.offlineRoster.firstOrNull {
-                    (sid.isNotEmpty() && it.studentId.equals(sid, true)) || (email.isNotEmpty() && it.email.equals(email, true))
-                }
-                if (match != null) {
-                    GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", match.studentId, match.fullName, match.program, "Main Gate", match.status, match.note, "Just now", false)
-                } else {
-                    GateScanRecord("SCAN-${100 + portalState.adminGateScans.size}", sid.ifEmpty { email }, "Unregistered ID", "Not in roster", "Main Gate", GateScanStatus.NotFound, "No matching student found", "Just now", false)
-                }
-            }
+            val resolved = resolveScannedStudent(
+                rawValue = rawId,
+                formatLabel = formatLabel,
+                explicitEmail = explicitEmail,
+                data = data,
+                institution = institution,
+                authToken = authToken,
+            ) ?: return@launch
+
+            val record = GateScanRecord(
+                id = "SCAN-${100 + portalState.adminGateScans.size}",
+                studentId = resolved.studentId,
+                studentName = resolved.fullName,
+                program = resolved.program,
+                gateLabel = checkpoint.gateLabel,
+                status = resolved.status,
+                note = "${resolved.note} · $formatLabel",
+                timestamp = "Just now",
+                syncedToServer = resolved.syncedToServer,
+            )
             portalState.addGateScan(record)
             latestScan = record
+            latestResolved = resolved
             platformActions.performHapticFeedback(
                 when (record.status) {
                     GateScanStatus.Verified -> HapticPattern.Success
@@ -1521,6 +1848,16 @@ fun AdminOpsScreen(
                 },
             )
         }
+    }
+
+    fun launchCameraScanForCheckpoint() {
+        val cp = portalState.adminActiveCheckpoint
+        platformActions.scanStudentCode(
+            title = "Scan ID · ${cp.shortLabel}",
+            subtitle = cp.scanSubtitle,
+            onScanned = { result -> runVerify(result.rawValue, formatLabel = result.formatLabel, checkpoint = cp) },
+            onInfo = { statusNote = it },
+        )
     }
 
     PortalPage(innerPadding = innerPadding) {
@@ -1543,7 +1880,7 @@ fun AdminOpsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("CAMPUS GATE", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = heroFg.copy(alpha = 0.85f))
+                            Text("CAMPUS CAMERA SCANNER", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), color = heroFg.copy(alpha = 0.85f))
                             Text("Scan Student ID", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = heroFg)
                         }
                         Surface(
@@ -1565,19 +1902,39 @@ fun AdminOpsScreen(
                         }
                     }
 
+                    // Selectable Campus Transaction / Checkpoint Mode
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(AdminScanTransactionType.entries) { checkpoint ->
+                            val selected = activeCheckpoint == checkpoint
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) heroFg else heroFg.copy(alpha = 0.16f),
+                                contentColor = if (selected) colors.primary else heroFg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        portalState.adminActiveCheckpoint = checkpoint
+                                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                                    },
+                            ) {
+                                Text(
+                                    text = checkpoint.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+
                     Button(
-                        onClick = {
-                            platformActions.scanStudentQr(
-                                onScanned = { raw -> runVerify(raw) },
-                                onInfo = { statusNote = it },
-                            )
-                        },
+                        onClick = ::launchCameraScanForCheckpoint,
                         colors = ButtonDefaults.buttonColors(containerColor = heroFg, contentColor = colors.primary),
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                     ) {
                         Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open QR Scanner", fontWeight = FontWeight.Bold)
+                        Text("Scan QR / Barcode · ${activeCheckpoint.shortLabel}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1624,7 +1981,11 @@ fun AdminOpsScreen(
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(scan.status.label.uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp), fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "${scan.status.label.uppercase()} · ${scan.gateLabel.uppercase()}",
+                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                fontWeight = FontWeight.Bold,
+                            )
                             Text(scan.studentName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                             Text("${scan.studentId} · ${scan.program}", style = MaterialTheme.typography.bodySmall)
                         }
@@ -1648,6 +2009,66 @@ fun AdminOpsScreen(
                                     platformActions.exportCsv("koakademy-gate-scans.csv", buildGateScanLogCsv(portalState.adminGateScans), "${institution.name} Gate Log")
                                 },
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val effectiveResolved = latestResolved?.takeIf { it.studentId == scan.studentId }
+                        ?: ResolvedScannedStudent(
+                            studentId = scan.studentId,
+                            fullName = scan.studentName,
+                            email = data.offlineRoster.firstOrNull { it.studentId.equals(scan.studentId, true) }?.email.orEmpty(),
+                            program = scan.program,
+                            status = scan.status,
+                            note = scan.note,
+                            syncedToServer = scan.syncedToServer,
+                        )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = fg.copy(alpha = 0.14f),
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                    directoryInitialQuery = effectiveResolved.dossierQuery
+                                    showDirectorySheet = true
+                                },
+                            ) {
+                                Text("Dossier & Hold", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = fg.copy(alpha = 0.14f),
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                    portalState.adminScannedStudentFilter = effectiveResolved
+                                    onOpenTab(PortalTab.AdminApprovals)
+                                },
+                            ) {
+                                Text("Inbox", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = fg.copy(alpha = 0.14f),
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                    usersInitialQuery = effectiveResolved.userSearchQuery
+                                    showUsersSheet = true
+                                },
+                            ) {
+                                Text("Account", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = fg.copy(alpha = 0.14f),
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable {
+                                    scannedHubTarget = effectiveResolved
+                                },
+                            ) {
+                                Text("All Actions", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
                         }
                     }
                 }
@@ -1678,8 +2099,11 @@ fun AdminOpsScreen(
                 SimpleToolRow(
                     icon = Icons.Outlined.AutoAwesome,
                     title = "Ask Campus AI Assistant",
-                    subtitle = "Voice or text briefing on tuition, holds & health",
-                    onClick = { showAiSheet = true },
+                    subtitle = "Voice, camera scan, or text briefing",
+                    onClick = {
+                        aiInitialPrompt = ""
+                        showAiSheet = true
+                    },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SimpleToolRow(
@@ -1692,8 +2116,11 @@ fun AdminOpsScreen(
                 SimpleToolRow(
                     icon = Icons.Outlined.School,
                     title = "Students & Classes Directory",
-                    subtitle = "Search dossiers, place holds & check class capacity",
-                    onClick = { showDirectorySheet = true },
+                    subtitle = "Scan or search dossiers, place holds & check capacity",
+                    onClick = {
+                        directoryInitialQuery = ""
+                        showDirectorySheet = true
+                    },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SimpleToolRow(
@@ -1840,7 +2267,66 @@ fun AdminOpsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Report Campus Issue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Report Campus Issue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    AdminScanIconButton(
+                        contentDescription = "Scan student QR or barcode to tag incident report",
+                        onClick = {
+                            platformActions.scanStudentCode(
+                                title = "Tag Student to Incident",
+                                subtitle = "Scan student QR or barcode to attach their ID to this report",
+                                onScanned = { result ->
+                                    scope.launch {
+                                        val resolved = resolveScannedStudent(
+                                            rawValue = result.rawValue,
+                                            formatLabel = result.formatLabel,
+                                            data = data,
+                                            institution = institution,
+                                            authToken = authToken,
+                                        )
+                                        val tag = resolved?.badgeTitle ?: result.rawValue.trim()
+                                        incidentStudentTag = tag
+                                        platformActions.performHapticFeedback(HapticPattern.Success)
+                                    }
+                                },
+                                onInfo = { statusNote = it },
+                            )
+                        },
+                    )
+                }
+                incidentStudentTag?.let { tagged ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Tagged student: $tagged",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            IconButton(
+                                onClick = { incidentStudentTag = null },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Remove student tag", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
                 KoTextField(
                     value = incidentLoc,
                     onValueChange = { incidentLoc = it },
@@ -1884,11 +2370,15 @@ fun AdminOpsScreen(
                         onClick = {
                             if (incidentNotes.isBlank()) return@KoButton
                             val loc = incidentLoc.trim().ifEmpty { "Campus" }
-                            val notesClean = incidentNotes.trim()
+                            val notesClean = buildString {
+                                incidentStudentTag?.takeIf { it.isNotBlank() }?.let { append("[Student: $it] ") }
+                                append(incidentNotes.trim())
+                            }
                             val photoCopy = incidentPhoto
                             val localFallback = FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", notesClean, photoCopy, "Just now")
                             platformActions.performHapticFeedback(HapticPattern.Success)
                             incidentLoc = ""
+                            incidentStudentTag = null
                             incidentNotes = ""
                             incidentPhoto = null
                             showIncidentSheet = false
@@ -1963,6 +2453,34 @@ fun AdminOpsScreen(
                     offlineRoster = data.offlineRoster,
                     institution = institution,
                     authToken = authToken,
+                    initialStudentQuery = directoryInitialQuery,
+                )
+            }
+        }
+    }
+
+    if (showUsersSheet) {
+        KoBottomSheet(onDismissRequest = { showUsersSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "People & Accounts",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                AdminUsersSection(
+                    users = data.managedUsers,
+                    institution = institution,
+                    authToken = authToken,
+                    portalState = portalState,
+                    offlineRoster = data.offlineRoster,
+                    initialQuery = usersInitialQuery,
                 )
             }
         }
@@ -1987,9 +2505,65 @@ fun AdminOpsScreen(
                     data = data,
                     institution = institution,
                     authToken = authToken,
+                    initialPrompt = aiInitialPrompt,
                 )
             }
         }
+    }
+
+    scannedHubTarget?.let { scanned ->
+        val pendingMatches = portalState.applyAdminApprovals(data.approvals)
+            .count { it.status == AdminApprovalStatus.Pending && scanned.matchesApproval(it) } +
+            portalState.applyAdminTicketOverrides(data.tickets)
+                .count { (it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress) && scanned.matchesTicket(it) }
+        AdminUniversalScanHubSheet(
+            scanned = scanned,
+            selectedCheckpoint = portalState.adminActiveCheckpoint,
+            pendingInboxMatches = pendingMatches,
+            onSelectCheckpoint = { portalState.adminActiveCheckpoint = it },
+            onLogCheckpointScan = { checkpoint ->
+                val record = GateScanRecord(
+                    id = "SCAN-${100 + portalState.adminGateScans.size}",
+                    studentId = scanned.studentId,
+                    studentName = scanned.fullName,
+                    program = scanned.program,
+                    gateLabel = checkpoint.gateLabel,
+                    status = scanned.status,
+                    note = "${scanned.note} · ${scanned.formatLabel}",
+                    timestamp = "Just now",
+                    syncedToServer = scanned.syncedToServer,
+                )
+                portalState.addGateScan(record)
+                latestScan = record
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                statusNote = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+            },
+            onOpenInbox = {
+                portalState.adminScannedStudentFilter = scanned
+                scannedHubTarget = null
+                onOpenTab(PortalTab.AdminApprovals)
+            },
+            onOpenDossier = {
+                directoryInitialQuery = scanned.dossierQuery
+                scannedHubTarget = null
+                showDirectorySheet = true
+            },
+            onOpenAccount = {
+                usersInitialQuery = scanned.userSearchQuery
+                scannedHubTarget = null
+                showUsersSheet = true
+            },
+            onOpenIncident = {
+                incidentStudentTag = scanned.badgeTitle
+                scannedHubTarget = null
+                showIncidentSheet = true
+            },
+            onScanNext = {
+                scannedHubTarget = null
+                launchCameraScanForCheckpoint()
+            },
+            onDismiss = { scannedHubTarget = null },
+        )
     }
 
     if (showGradeReleaseSheet) {

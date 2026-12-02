@@ -55,6 +55,7 @@ import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.FacultyPortalData
@@ -86,6 +87,7 @@ import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
 import com.example.myapplication.ui.admin.AdminScannerScreen
+import com.example.myapplication.ui.admin.ResolvedScannedStudent
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
@@ -122,6 +124,8 @@ class PortalSessionState {
     var adminTicketStatusOverrides by mutableStateOf<Map<String, AdminTicketStatus>>(emptyMap())
     var adminTicketAddedReplies by mutableStateOf<Map<String, List<AdminTicketReply>>>(emptyMap())
     var adminFeatureToggleOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    var adminScannedStudentFilter by mutableStateOf<ResolvedScannedStudent?>(null)
+    var adminActiveCheckpoint by mutableStateOf(AdminScanTransactionType.GateEntry)
 
     fun setUserSuspended(userId: String, suspended: Boolean) {
         adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
@@ -766,6 +770,7 @@ private fun PortalSection(
                 authToken = authToken,
                 portalState = portalState,
                 innerPadding = innerPadding,
+                onOpenTab = onOpenTab,
             )
         }
     }
