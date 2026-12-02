@@ -81,9 +81,13 @@ import com.example.myapplication.auth.AuthMethods
 import com.example.myapplication.auth.SocialProvider
 import com.example.myapplication.auth.isValidEmail
 import com.example.myapplication.auth.validateNewPassword
+import com.example.myapplication.server.isSecureOrLocalUrl
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.NativeCredentialResult
+import com.example.myapplication.ui.PendingSocialPkceStore
+import com.example.myapplication.ui.generateAuthNonce
+import com.example.myapplication.ui.generatePkcePair
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
@@ -141,6 +145,10 @@ internal fun AlternativeSignInSection(
     fun launchWebSocial(provider: SocialProvider) {
         onError("")
         val cleanBase = serverUrl.trim().trimEnd('/')
+        if (!isSecureOrLocalUrl(cleanBase)) {
+            onError("Refusing insecure HTTP social sign-in. Connect over HTTPS.")
+            return
+        }
         val baseUrl = provider.redirectUrl
             ?.takeIf { it.isNotBlank() }
             ?.let { raw ->
@@ -153,7 +161,15 @@ internal fun AlternativeSignInSection(
                 }
             }
             ?: "$cleanBase/auth/${provider.key}/redirect?mobile=1"
-        platformActions.openExternalAuthUrl(baseUrl, toolbarColorArgb = toolbarColorArgb)
+        if (!isSecureOrLocalUrl(baseUrl)) {
+            onError("Refusing insecure OAuth redirect URL.")
+            return
+        }
+        val pkce = generatePkcePair()
+        PendingSocialPkceStore.store(cleanBase, pkce.codeVerifier)
+        val sep = if ('?' in baseUrl) "&" else "?"
+        val authUrl = "$baseUrl${sep}code_challenge=${pkce.codeChallenge}&code_challenge_method=S256"
+        platformActions.openExternalAuthUrl(authUrl, toolbarColorArgb = toolbarColorArgb)
     }
 
     fun signInWithPasskey() {
@@ -194,10 +210,11 @@ internal fun AlternativeSignInSection(
         onError("")
         scope.launch {
             onBusyChange(true)
-            when (val token = platformActions.getGoogleIdToken(clientId)) {
+            val rawNonce = generateAuthNonce()
+            when (val token = platformActions.getGoogleIdToken(clientId, nonce = rawNonce)) {
                 is NativeCredentialResult.Success -> {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    val loginResult = signInWithGoogleIdToken(serverUrl, token.payload)
+                    val loginResult = signInWithGoogleIdToken(serverUrl, token.payload, nonce = rawNonce)
                     val apiErr = (loginResult as? KoLoginResult.Failure)?.error
                     val isTokenRejected = apiErr != null &&
                         apiErr.httpStatus == 401 &&

@@ -206,6 +206,28 @@ private fun parseCapabilitiesCsv(csv: String?): Set<String> =
         ?.ifEmpty { DEFAULT_CAPABILITIES }
         ?: DEFAULT_CAPABILITIES
 
+/** True when [hostPort] targets a local emulator/loopback dev host where plain HTTP is permitted. */
+fun isLocalDevHost(hostPort: String): Boolean {
+    val clean = hostPort.trim().lowercase()
+    val host = if (clean.startsWith("[")) {
+        clean.substringAfter('[').substringBefore(']')
+    } else {
+        clean.substringBefore(':')
+    }
+    return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host == "::1"
+}
+
+/** True when [url] uses HTTPS, or HTTP exclusively to a local loopback/emulator development host. */
+fun isSecureOrLocalUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.startsWith("https://", ignoreCase = true)) return true
+    if (trimmed.startsWith("http://", ignoreCase = true)) {
+        val hostPort = trimmed.substringAfter("://").substringBefore('/')
+        return isLocalDevHost(hostPort)
+    }
+    return false
+}
+
 /** Normalizes user-entered or scanned server addresses (including `koakademy://connect?...`) into scheme + host(+port). */
 fun normalizeServerUrl(raw: String): String? {
     val trimmed = raw.trim().trimEnd('/')
@@ -215,7 +237,11 @@ fun normalizeServerUrl(raw: String): String? {
     }
     val withScheme = when {
         trimmed.startsWith("https://", ignoreCase = true) -> "https://" + trimmed.substring(8)
-        trimmed.startsWith("http://", ignoreCase = true) -> "http://" + trimmed.substring(7)
+        trimmed.startsWith("http://", ignoreCase = true) -> {
+            val hostPort = trimmed.substring(7).substringBefore('/')
+            if (!isLocalDevHost(hostPort)) return null
+            "http://" + trimmed.substring(7)
+        }
         trimmed.startsWith("localhost", ignoreCase = true) ||
             trimmed.startsWith("127.0.0.1") ||
             trimmed.startsWith("10.0.2.2") -> "http://$trimmed"

@@ -165,7 +165,10 @@ interface PlatformActions {
         NativeCredentialResult.Unavailable("Passkey creation isn't supported on this platform.")
 
     /** Shows the system "Sign in with Google" sheet and returns a Google ID token. */
-    suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult =
+    suspend fun getGoogleIdToken(
+        serverClientId: String,
+        nonce: String? = null,
+    ): NativeCredentialResult =
         NativeCredentialResult.Unavailable("Google sign-in isn't supported on this platform.")
 
     /** Opens an OAuth sign-in URL in the platform's native browser / themed Custom Tab. */

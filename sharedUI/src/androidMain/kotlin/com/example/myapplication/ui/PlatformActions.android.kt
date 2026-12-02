@@ -963,12 +963,20 @@ private class AndroidPlatformActions(
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }.getOrNull()
 
-    override suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult {
+    override suspend fun getGoogleIdToken(
+        serverClientId: String,
+        nonce: String?,
+    ): NativeCredentialResult {
         val act = activity ?: return NativeCredentialResult.Failure("No active window available for Google sign-in.")
         return runCredentialRequest {
-            val request = GetCredentialRequest(
-                listOf(GetSignInWithGoogleOption.Builder(serverClientId).build()),
-            )
+            val builder = GetSignInWithGoogleOption.Builder(serverClientId)
+            nonce?.trim()?.takeIf { it.isNotEmpty() }?.let { rawNonce ->
+                val hashed = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(rawNonce.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { b -> "%02x".format(b) }
+                builder.setNonce(hashed)
+            }
+            val request = GetCredentialRequest(listOf(builder.build()))
             val credential = CredentialManager.create(act).getCredential(act, request).credential
             if (credential is CustomCredential &&
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -1039,6 +1047,9 @@ private class AndroidPlatformActions(
             var currentUrl = url
             var conn: java.net.HttpURLConnection? = null
             for (hop in 0 until 6) {
+                if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                    return@runCatching null
+                }
                 val c = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 15_000
                     readTimeout = 30_000

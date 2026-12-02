@@ -120,6 +120,7 @@ import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
+import com.example.myapplication.ui.PendingSocialPkceStore
 import com.example.myapplication.ui.exchangeSocialAuthCode
 import com.example.myapplication.ui.fetchAuthMethods
 import com.example.myapplication.ui.loginToKoAkademy
@@ -306,7 +307,12 @@ fun LoginScreen(
                     authError = null
                     authApiError = null
                     try {
-                        val result = exchangeSocialAuthCode(institution.serverUrl, target.code)
+                        val pkceVerifier = PendingSocialPkceStore.consume(institution.serverUrl)
+                val result = exchangeSocialAuthCode(
+                    serverUrl = institution.serverUrl,
+                    code = target.code,
+                    codeVerifier = pkceVerifier,
+                )
                         handleLoginResult(result)
                     } finally {
                         isAuthenticating = false

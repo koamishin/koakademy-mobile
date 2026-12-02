@@ -4,6 +4,9 @@ import com.example.myapplication.auth.AuthMethods
 import com.example.myapplication.auth.SocialProvider
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -475,26 +478,61 @@ actual suspend fun deletePasskey(
     }
 }
 
-actual suspend fun signInWithGoogleIdToken(serverUrl: String, idToken: String): KoLoginResult =
+private val authSecureRandom = SecureRandom()
+
+actual fun generatePkcePair(): KoPkcePair {
+    val bytes = ByteArray(48)
+    authSecureRandom.nextBytes(bytes)
+    val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+    val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    return KoPkcePair(codeVerifier = verifier, codeChallenge = challenge)
+}
+
+actual fun generateAuthNonce(): String {
+    val bytes = ByteArray(32)
+    authSecureRandom.nextBytes(bytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
+
+actual suspend fun signInWithGoogleIdToken(
+    serverUrl: String,
+    idToken: String,
+    nonce: String?,
+): KoLoginResult =
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+        val fields = buildMap<String, KoJson> {
+            put("id_token", KoJson.Str(idToken))
+            put("device_name", KoJson.Str(DEVICE_NAME))
+            nonce?.trim()?.takeIf { it.isNotEmpty() }?.let { put("nonce", KoJson.Str(it)) }
+        }
         val res = requestJson(
             base = base,
             path = "/api/v1/auth/social/google",
-            fields = mapOf("id_token" to KoJson.Str(idToken), "device_name" to KoJson.Str(DEVICE_NAME)),
+            fields = fields,
         )
         toLoginResult(res, base, fallbackEmail = "")
     }
 
-actual suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLoginResult =
+actual suspend fun exchangeSocialAuthCode(
+    serverUrl: String,
+    code: String,
+    codeVerifier: String?,
+): KoLoginResult =
     withContext(Dispatchers.IO) {
         val base = cleanBaseUrl(serverUrl)
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+        val fields = buildMap<String, KoJson> {
+            put("code", KoJson.Str(code))
+            put("device_name", KoJson.Str(DEVICE_NAME))
+            codeVerifier?.trim()?.takeIf { it.isNotEmpty() }?.let { put("code_verifier", KoJson.Str(it)) }
+        }
         val res = requestJson(
             base = base,
             path = "/api/v1/auth/social/exchange",
-            fields = mapOf("code" to KoJson.Str(code), "device_name" to KoJson.Str(DEVICE_NAME)),
+            fields = fields,
         )
         toLoginResult(res, base, fallbackEmail = "")
     }

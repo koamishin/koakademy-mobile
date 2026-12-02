@@ -12,6 +12,47 @@ import com.example.myapplication.auth.ThemePreference
 class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
 
     private val storage = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+    private val secureStorage = context.getSharedPreferences(SECURE_FILE_NAME, Context.MODE_PRIVATE)
+
+    private fun readProtected(key: String): String? {
+        val current = secureStorage.getString(key, null)
+        if (current != null) {
+            return if (SecureTokenCipher.isEncrypted(current)) {
+                val decrypted = SecureTokenCipher.decrypt(current)
+                if (decrypted == null) {
+                    secureStorage.edit().remove(key).apply()
+                }
+                decrypted
+            } else {
+                // Migrate legacy plaintext value inside secureStorage into Keystore-encrypted ciphertext.
+                writeProtected(key, current)
+                current
+            }
+        }
+        // One-time transparent migration from legacy app_preferences.xml -> encrypted koakademy_secure_prefs.xml.
+        val legacy = storage.getString(key, null) ?: return null
+        writeProtected(key, legacy)
+        storage.edit().remove(key).apply()
+        return legacy
+    }
+
+    private fun writeProtected(key: String, value: String?) {
+        if (value == null) {
+            secureStorage.edit().remove(key).apply()
+            storage.edit().remove(key).apply()
+            return
+        }
+        val encrypted = SecureTokenCipher.encrypt(value)
+        if (encrypted != null) {
+            secureStorage.edit().putString(key, encrypted).apply()
+            storage.edit().remove(key).apply()
+        } else {
+            // Avoid silently losing sessions if Keystore is unavailable on a broken emulator image,
+            // while still keeping the value isolated in the backup-excluded secure prefs file.
+            secureStorage.edit().putString(key, value).apply()
+            storage.edit().remove(key).apply()
+        }
+    }
 
     override var hasCompletedOnboarding: Boolean
         get() = storage.getBoolean(KEY_ONBOARDING_COMPLETED, false)
@@ -144,33 +185,33 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         }
 
     override var authToken: String?
-        get() = storage.getString(KEY_AUTH_TOKEN, null)
+        get() = readProtected(KEY_AUTH_TOKEN)
         set(value) {
-            storage.edit().putString(KEY_AUTH_TOKEN, value).apply()
+            writeProtected(KEY_AUTH_TOKEN, value)
         }
 
     override var cachedAccountJson: String?
-        get() = storage.getString(KEY_CACHED_ACCOUNT_JSON, null)
+        get() = readProtected(KEY_CACHED_ACCOUNT_JSON)
         set(value) {
-            storage.edit().putString(KEY_CACHED_ACCOUNT_JSON, value).apply()
+            writeProtected(KEY_CACHED_ACCOUNT_JSON, value)
         }
 
     override var cachedStudentPortalJson: String?
-        get() = storage.getString(KEY_CACHED_STUDENT_PORTAL_JSON, null)
+        get() = readProtected(KEY_CACHED_STUDENT_PORTAL_JSON)
         set(value) {
-            storage.edit().putString(KEY_CACHED_STUDENT_PORTAL_JSON, value).apply()
+            writeProtected(KEY_CACHED_STUDENT_PORTAL_JSON, value)
         }
 
     override var cachedFacultyPortalJson: String?
-        get() = storage.getString(KEY_CACHED_FACULTY_PORTAL_JSON, null)
+        get() = readProtected(KEY_CACHED_FACULTY_PORTAL_JSON)
         set(value) {
-            storage.edit().putString(KEY_CACHED_FACULTY_PORTAL_JSON, value).apply()
+            writeProtected(KEY_CACHED_FACULTY_PORTAL_JSON, value)
         }
 
     override var cachedAdminPortalJson: String?
-        get() = storage.getString(KEY_CACHED_ADMIN_PORTAL_JSON, null)
+        get() = readProtected(KEY_CACHED_ADMIN_PORTAL_JSON)
         set(value) {
-            storage.edit().putString(KEY_CACHED_ADMIN_PORTAL_JSON, value).apply()
+            writeProtected(KEY_CACHED_ADMIN_PORTAL_JSON, value)
         }
 
     override var skippedUpdateVersion: String?
@@ -199,6 +240,7 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
 
     private companion object {
         const val FILE_NAME = "app_preferences"
+        const val SECURE_FILE_NAME = "koakademy_secure_prefs"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         const val KEY_SIGNED_IN_USER = "signed_in_user_email"
         const val KEY_THEME = "theme_preference"

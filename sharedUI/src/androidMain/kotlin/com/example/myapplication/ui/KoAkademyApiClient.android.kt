@@ -69,6 +69,7 @@ import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentChecklistData
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
+import com.example.myapplication.server.isSecureOrLocalUrl
 import android.util.Log
 import java.io.EOFException
 import java.io.IOException
@@ -2547,47 +2548,92 @@ internal fun executeApiRequest(
     connectTimeoutMs: Int = 10_000,
     readTimeoutMs: Int = 20_000,
 ): ApiHttpResponse {
+    if (!isSecureOrLocalUrl(endpoint)) {
+        return ApiHttpResponse(
+            code = -1,
+            error = "Blocked insecure HTTP request to non-local host. HTTPS is required.",
+            method = method,
+            endpoint = endpoint,
+            exceptionClass = "SecurityException",
+            readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+        )
+    }
     // Retry safe GET requests once when Android's keep-alive pool hits a stale closed socket (EOFException).
-    val maxAttempts = if (method.equals("GET", ignoreCase = true)) 2 else 1
+    val isGet = method.equals("GET", ignoreCase = true)
+    val maxAttempts = if (isGet) 2 else 1
     var lastResponse: ApiHttpResponse? = null
+
+    fun effectivePort(u: URL): Int = if (u.port != -1) u.port else u.defaultPort
 
     for (attempt in 1..maxAttempts) {
         val startedAt = System.currentTimeMillis()
         val timestamp = currentTimestampLabel()
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                instanceFollowRedirects = true
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
-            setRequestProperty("X-KoAkademy-Client", "android")
-            setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
-            setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
-                if (attempt > 1) {
-                    setRequestProperty("Connection", "close")
+            val originUrl = URL(endpoint)
+            var currentUrl = originUrl
+            var sendAuth = !bearerToken.isNullOrBlank()
+            var code = -1
+
+            // Controlled redirect loop: never auto-follow via HttpURLConnection.
+            // Mutations never follow redirects; GET follows at most 3 same-origin hops and strips
+            // Authorization whenever leaving /api/ (e.g., expired-session redirect to /login).
+            for (hop in 0..3) {
+                conn?.disconnect()
+                val activeConn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    instanceFollowRedirects = false
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = readTimeoutMs
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                    setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
+                    setRequestProperty("X-KoAkademy-Client", "android")
+                    setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
+                    setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
+                    if (attempt > 1) {
+                        setRequestProperty("Connection", "close")
+                    }
+                    if (sendAuth && !bearerToken.isNullOrBlank()) {
+                        setRequestProperty("Authorization", "Bearer $bearerToken")
+                    }
+                    if (hop == 0 && !ifNoneMatch.isNullOrBlank()) {
+                        setRequestProperty("If-None-Match", ifNoneMatch)
+                    }
+                    if (hop == 0 && jsonBody != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                    }
                 }
-                if (!bearerToken.isNullOrBlank()) {
-                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                conn = activeConn
+                code = activeConn.responseCode
+
+                val isRedirect = code in 301..303 || code == 307 || code == 308
+                if (!isRedirect || !isGet || hop == 3) break
+
+                val loc = activeConn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() } ?: break
+                val nextUrl = URL(currentUrl, loc)
+                val sameOrigin = nextUrl.protocol.equals(originUrl.protocol, ignoreCase = true) &&
+                    nextUrl.host.equals(originUrl.host, ignoreCase = true) &&
+                    effectivePort(nextUrl) == effectivePort(originUrl)
+                if (!sameOrigin || !isSecureOrLocalUrl(nextUrl.toString())) {
+                    // Refuse cross-origin or protocol-downgrading redirects so Bearer tokens can never leak.
+                    break
                 }
-                if (!ifNoneMatch.isNullOrBlank()) {
-                    setRequestProperty("If-None-Match", ifNoneMatch)
+                // Strip Bearer token if redirected away from /api/ (e.g., to a web /login HTML page).
+                if (!nextUrl.path.startsWith("/api/", ignoreCase = true)) {
+                    sendAuth = false
                 }
-                if (jsonBody != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
-                }
+                currentUrl = nextUrl
             }
-            val code = conn.responseCode
+
+            val activeConn = conn ?: continue
             val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
-            val etag = conn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
-            val contentType = conn.contentType?.trim()?.takeIf { it.isNotEmpty() }
-            val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
-            val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            val etag = activeConn.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+            val contentType = activeConn.contentType?.trim()?.takeIf { it.isNotEmpty() }
+            val finalUrl = activeConn.url?.toString()?.takeIf { it.isNotBlank() }
+            val httpReason = runCatching { activeConn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             val requestId = listOf(
                 "X-Request-Id",
                 "X-Correlation-Id",
@@ -2595,9 +2641,9 @@ internal fun executeApiRequest(
                 "CF-Ray",
                 "X-Amzn-RequestId",
             ).firstNotNullOfOrNull { header ->
-                conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() }
+                activeConn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() }
             }
-            val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
+            val retryAfter = activeConn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
 
             if (code == 304) {
                 return ApiHttpResponse(
@@ -2614,7 +2660,7 @@ internal fun executeApiRequest(
                     readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
                 )
             }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             return ApiHttpResponse(
                 code = code,

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.server.isLocalDevHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,9 +15,12 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 import java.security.SecureRandom
 import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -262,7 +266,15 @@ private fun authorizePusherChannel(
     socketId: String,
     channelName: String,
 ): String? {
+    val cleanBase = URL(baseUrl)
     val endpoint = if (authEndpoint.startsWith("http://") || authEndpoint.startsWith("https://")) {
+        val candidate = runCatching { URL(authEndpoint) }.getOrNull() ?: return null
+        val basePort = if (cleanBase.port != -1) cleanBase.port else cleanBase.defaultPort
+        val candPort = if (candidate.port != -1) candidate.port else candidate.defaultPort
+        val sameOrigin = candidate.protocol.equals(cleanBase.protocol, ignoreCase = true) &&
+            candidate.host.equals(cleanBase.host, ignoreCase = true) &&
+            candPort == basePort
+        if (!sameOrigin) return null
         authEndpoint
     } else {
         "$baseUrl/${authEndpoint.trimStart('/')}"
@@ -285,6 +297,9 @@ private fun authorizePusherChannel(
 }
 
 private fun openPusherSocket(config: KoPusherRealtimeConfig): Socket {
+    if (!config.useTls && !isLocalDevHost(config.wsHost)) {
+        throw SecurityException("Refusing unencrypted WebSocket connection to non-local host ${config.wsHost}.")
+    }
     val rawSocket = Socket()
     rawSocket.connect(InetSocketAddress(config.wsHost, config.wsPort), 12_000)
     rawSocket.soTimeout = 75_000
@@ -293,11 +308,16 @@ private fun openPusherSocket(config: KoPusherRealtimeConfig): Socket {
     val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
     val sslSocket = sslFactory.createSocket(rawSocket, config.wsHost, config.wsPort, true) as SSLSocket
     val params = sslSocket.sslParameters
+    params.endpointIdentificationAlgorithm = "HTTPS"
     runCatching {
         params.serverNames = listOf(SNIHostName(config.wsHost))
     }
     sslSocket.sslParameters = params
     sslSocket.startHandshake()
+    if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(config.wsHost, sslSocket.session)) {
+        runCatching { sslSocket.close() }
+        throw SSLPeerUnverifiedException("TLS certificate hostname mismatch for ${config.wsHost}.")
+    }
     return sslSocket
 }
 

@@ -147,11 +147,51 @@ expect suspend fun deletePasskey(
     currentPassword: String,
 ): KoApiResult<String>
 
+/** PKCE S256 verifier + challenge pair for binding mobile Custom Tab OAuth callbacks to this app. */
+data class KoPkcePair(
+    val codeVerifier: String,
+    val codeChallenge: String,
+)
+
+/** In-memory holder for the active Custom Tab OAuth PKCE verifier (never persisted to disk). */
+object PendingSocialPkceStore {
+    private var activeServerUrl: String? = null
+    private var activeVerifier: String? = null
+
+    fun store(serverUrl: String, codeVerifier: String) {
+        activeServerUrl = serverUrl.trim().trimEnd('/').lowercase()
+        activeVerifier = codeVerifier
+    }
+
+    fun consume(serverUrl: String): String? {
+        val normalized = serverUrl.trim().trimEnd('/').lowercase()
+        val storedServer = activeServerUrl
+        val verifier = activeVerifier
+        activeServerUrl = null
+        activeVerifier = null
+        return if (storedServer == null || storedServer == normalized) verifier else null
+    }
+}
+
+/** Generates a cryptographically random PKCE S256 verifier/challenge pair. */
+expect fun generatePkcePair(): KoPkcePair
+
+/** Generates a cryptographically random URL-safe nonce for native Google ID token replay protection. */
+expect fun generateAuthNonce(): String
+
 /** `POST /api/v1/auth/social/google` — exchanges a native Google ID token for a bearer token. */
-expect suspend fun signInWithGoogleIdToken(serverUrl: String, idToken: String): KoLoginResult
+expect suspend fun signInWithGoogleIdToken(
+    serverUrl: String,
+    idToken: String,
+    nonce: String? = null,
+): KoLoginResult
 
 /** `POST /api/v1/auth/social/exchange` — exchanges a one-time social callback code for a bearer token. */
-expect suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLoginResult
+expect suspend fun exchangeSocialAuthCode(
+    serverUrl: String,
+    code: String,
+    codeVerifier: String? = null,
+): KoLoginResult
 
 /** Result of looking up an institutional email for self-service account activation. */
 data class KoSignupLookupResult(
