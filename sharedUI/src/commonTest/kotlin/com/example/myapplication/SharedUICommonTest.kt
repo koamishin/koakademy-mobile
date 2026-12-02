@@ -2,6 +2,8 @@ package com.example.myapplication
 
 import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.portal.ChecklistSubject
+import com.example.myapplication.portal.ChecklistSubjectStatus
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.PortalDirectory
@@ -30,6 +32,7 @@ import com.example.myapplication.ui.student.buildReceiptShareText
 import com.example.myapplication.ui.student.computeGradeTrend
 import com.example.myapplication.ui.student.computeSimulatedGpa
 import com.example.myapplication.ui.student.formatGradeDelta
+import com.example.myapplication.ui.student.matchesChecklistFilter
 import com.example.myapplication.ui.student.parsePesoAmount
 import com.example.myapplication.ui.student.stepRating
 import kotlin.test.Test
@@ -215,5 +218,34 @@ class SharedUICommonTest {
         state.addReply(msg.subject, "Office hours today 2:00 PM")
         assertEquals(listOf("Office hours today 2:00 PM"), state.sentReplies[msg.subject])
         assertFalse(state.isUnread(msg.subject, msg.unread))
+    }
+
+    @Test
+    fun studentChecklistModelsAndFiltersClassifyFinishedInProgressAndRemainingSubjects() {
+        val checklist = SampleStudentPortal.checklist
+        assertFalse(checklist.isEmpty)
+        assertEquals(2, checklist.years.size)
+        assertEquals(7, checklist.summary.completedSubjects)
+        assertEquals(6, checklist.summary.inProgressSubjects)
+        assertEquals(3, checklist.summary.notCompletedSubjects)
+        assertEquals(20, checklist.summary.completedUnits)
+        assertEquals(45, checklist.summary.totalUnits)
+
+        val passedSubject = ChecklistSubject(1, "CS 101", "Intro", 3, status = ChecklistSubjectStatus.Passed, grade = "1.25")
+        val ongoingSubject = ChecklistSubject(2, "CS 201", "DS", 3, status = ChecklistSubjectStatus.InProgress)
+        val failedSubject = ChecklistSubject(3, "MATH 101", "Calc", 3, status = ChecklistSubjectStatus.Failed, grade = "5.00")
+        val pendingSubject = ChecklistSubject(4, "CS 204", "Algo", 3, status = ChecklistSubjectStatus.NotCompleted)
+
+        assertTrue(matchesChecklistFilter(passedSubject, "Finished"))
+        assertFalse(matchesChecklistFilter(ongoingSubject, "Finished"))
+        assertTrue(matchesChecklistFilter(ongoingSubject, "In Progress"))
+        assertTrue(matchesChecklistFilter(failedSubject, "Remaining"))
+        assertTrue(matchesChecklistFilter(pendingSubject, "Remaining"))
+        assertFalse(matchesChecklistFilter(passedSubject, "Remaining"))
+
+        assertEquals(ChecklistSubjectStatus.Passed, ChecklistSubjectStatus.fromKey("completed"))
+        assertEquals(ChecklistSubjectStatus.InProgress, ChecklistSubjectStatus.fromKey("in_progress"))
+        assertEquals(ChecklistSubjectStatus.Dropped, ChecklistSubjectStatus.fromKey("withdrawn"))
+        assertEquals(ChecklistSubjectStatus.NotCompleted, ChecklistSubjectStatus.fromKey("unknown"))
     }
 }

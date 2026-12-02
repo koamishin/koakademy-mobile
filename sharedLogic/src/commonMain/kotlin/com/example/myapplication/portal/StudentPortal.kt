@@ -67,6 +67,122 @@ data class FeeItem(val label: String, val amount: String)
 
 data class Payment(val date: String, val method: String, val reference: String, val amount: String)
 
+enum class ChecklistSubjectStatus(val label: String) {
+    Passed("Passed"),
+    InProgress("In Progress"),
+    Failed("Failed"),
+    Dropped("Dropped"),
+    Incomplete("Incomplete"),
+    NotCompleted("Not Completed");
+
+    val isPassed: Boolean get() = this == Passed
+
+    companion object {
+        fun fromKey(key: String?): ChecklistSubjectStatus = when (key?.trim()?.lowercase()) {
+            "passed", "pass", "completed" -> Passed
+            "in_progress", "in progress", "ongoing" -> InProgress
+            "failed", "fail" -> Failed
+            "dropped", "withdrawn" -> Dropped
+            "incomplete", "inc" -> Incomplete
+            else -> NotCompleted
+        }
+    }
+}
+
+data class ChecklistAttempt(
+    val takeNumber: Int,
+    val isPrimary: Boolean = false,
+    val grade: String? = null,
+    val equivalentGrade: String? = null,
+    val status: ChecklistSubjectStatus = ChecklistSubjectStatus.InProgress,
+    val classification: String = "internal",
+    val remarks: String? = null,
+    val schoolYear: String? = null,
+    val semester: Int? = null,
+    val schoolName: String? = null,
+)
+
+data class ChecklistSubject(
+    val id: Int,
+    val code: String,
+    val title: String,
+    val units: Int,
+    val classification: String = "internal",
+    val status: ChecklistSubjectStatus = ChecklistSubjectStatus.NotCompleted,
+    val grade: String? = null,
+    val equivalentGrade: String? = null,
+    val remarks: String? = null,
+    val schoolYear: String? = null,
+    val semesterTaken: Int? = null,
+    val schoolName: String? = null,
+    val externalSubjectCode: String? = null,
+    val externalSubjectTitle: String? = null,
+    val retakeCount: Int = 0,
+    val history: List<ChecklistAttempt> = emptyList(),
+)
+
+data class ChecklistSemesterGroup(
+    val semester: Int,
+    val label: String,
+    val gwa: String? = null,
+    val gradedSubjects: Int = 0,
+    val totalSubjects: Int = 0,
+    val gradedUnits: Int = 0,
+    val totalUnits: Int = 0,
+    val subjects: List<ChecklistSubject> = emptyList(),
+)
+
+data class ChecklistYearGroup(
+    val year: Int,
+    val label: String,
+    val gwa: String? = null,
+    val completedSubjects: Int = 0,
+    val totalSubjects: Int = 0,
+    val completedUnits: Int = 0,
+    val totalUnits: Int = 0,
+    val semesters: List<ChecklistSemesterGroup> = emptyList(),
+)
+
+data class ChecklistGradingMeta(
+    val direction: String = "lower_is_better",
+    val decimalPlaces: Int = 2,
+    val numericMin: Double = 1.0,
+    val numericMax: Double = 5.0,
+    val scaleLabel: String = "1.00–5.00",
+)
+
+data class ChecklistSummary(
+    val overallGwa: String? = null,
+    val totalUnits: Int = 0,
+    val completedUnits: Int = 0,
+    val inProgressUnits: Int = 0,
+    val failedUnits: Int = 0,
+    val remainingUnits: Int = 0,
+    val progressPercentage: Double = 0.0,
+    val totalSubjects: Int = 0,
+    val completedSubjects: Int = 0,
+    val inProgressSubjects: Int = 0,
+    val failedSubjects: Int = 0,
+    val droppedSubjects: Int = 0,
+    val notCompletedSubjects: Int = 0,
+    val gradedSubjects: Int = 0,
+    val gradedUnits: Int = 0,
+)
+
+data class StudentChecklistData(
+    val grading: ChecklistGradingMeta = ChecklistGradingMeta(),
+    val summary: ChecklistSummary = ChecklistSummary(),
+    val years: List<ChecklistYearGroup> = emptyList(),
+) {
+    val isEmpty: Boolean get() = years.isEmpty()
+    val progressFraction: Float
+        get() = if (summary.totalUnits <= 0) {
+            0f
+        } else {
+            (summary.completedUnits.toFloat() / summary.totalUnits.toFloat()).coerceIn(0f, 1f)
+        }
+}
+
 /**
  * Sample student term used until the app is connected to an institution's KoAkademy server.
  * Ratings follow the Philippine 1.00–5.00 scale, where lower is better.
@@ -98,6 +214,7 @@ data class StudentPortalData(
         ClassDay.Sat to "31",
     ),
     val holdNote: String? = null,
+    val checklist: StudentChecklistData = StudentChecklistData(),
 ) {
     val units: Int get() = courses.sumOf { it.units }
     val paidFraction: Float
@@ -270,4 +387,217 @@ val SampleStudentPortal = StudentPortalData(
         ),
     ),
     holdNote = null,
+    checklist = StudentChecklistData(
+        grading = ChecklistGradingMeta(
+            direction = "lower_is_better",
+            decimalPlaces = 2,
+            numericMin = 1.0,
+            numericMax = 5.0,
+            scaleLabel = "1.00–5.00",
+        ),
+        summary = ChecklistSummary(
+            overallGwa = "1.61",
+            totalUnits = 45,
+            completedUnits = 20,
+            inProgressUnits = 17,
+            failedUnits = 0,
+            remainingUnits = 8,
+            progressPercentage = 44.4,
+            totalSubjects = 16,
+            completedSubjects = 7,
+            inProgressSubjects = 6,
+            failedSubjects = 0,
+            droppedSubjects = 0,
+            notCompletedSubjects = 3,
+            gradedSubjects = 7,
+            gradedUnits = 20,
+        ),
+        years = listOf(
+            ChecklistYearGroup(
+                year = 1,
+                label = "1st Year",
+                gwa = "1.61",
+                completedSubjects = 7,
+                totalSubjects = 7,
+                completedUnits = 20,
+                totalUnits = 20,
+                semesters = listOf(
+                    ChecklistSemesterGroup(
+                        semester = 1,
+                        label = "1st Semester",
+                        gwa = "1.55",
+                        gradedSubjects = 4,
+                        totalSubjects = 4,
+                        gradedUnits = 11,
+                        totalUnits = 11,
+                        subjects = listOf(
+                            ChecklistSubject(
+                                id = 101,
+                                code = "CS 101",
+                                title = "Introduction to Computing",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.25",
+                                remarks = "Passed",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 1,
+                            ),
+                            ChecklistSubject(
+                                id = 102,
+                                code = "CS 102",
+                                title = "Computer Programming 1",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.50",
+                                remarks = "Passed",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 1,
+                            ),
+                            ChecklistSubject(
+                                id = 103,
+                                code = "MATH 101",
+                                title = "Calculus 1",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "2.00",
+                                remarks = "Passed on retake",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 2,
+                                retakeCount = 1,
+                                history = listOf(
+                                    ChecklistAttempt(
+                                        takeNumber = 2,
+                                        isPrimary = true,
+                                        grade = "2.00",
+                                        status = ChecklistSubjectStatus.Passed,
+                                        classification = "internal",
+                                        remarks = "Passed on retake",
+                                        schoolYear = "2025 - 2026",
+                                        semester = 2,
+                                    ),
+                                    ChecklistAttempt(
+                                        takeNumber = 1,
+                                        isPrimary = false,
+                                        grade = "5.00",
+                                        status = ChecklistSubjectStatus.Failed,
+                                        classification = "internal",
+                                        remarks = "Retake required",
+                                        schoolYear = "2025 - 2026",
+                                        semester = 1,
+                                    ),
+                                ),
+                            ),
+                            ChecklistSubject(
+                                id = 104,
+                                code = "PE 101",
+                                title = "Movement Enhancement",
+                                units = 2,
+                                classification = "credited",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.25",
+                                remarks = "Credited from prior college",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 1,
+                                schoolName = "Metro State University",
+                                externalSubjectCode = "PATHFIT 1",
+                                externalSubjectTitle = "Physical Activities Toward Health and Fitness 1",
+                            ),
+                        ),
+                    ),
+                    ChecklistSemesterGroup(
+                        semester = 2,
+                        label = "2nd Semester",
+                        gwa = "1.67",
+                        gradedSubjects = 3,
+                        totalSubjects = 3,
+                        gradedUnits = 9,
+                        totalUnits = 9,
+                        subjects = listOf(
+                            ChecklistSubject(
+                                id = 105,
+                                code = "CS 103",
+                                title = "Computer Programming 2",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.50",
+                                remarks = "Passed",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 2,
+                            ),
+                            ChecklistSubject(
+                                id = 106,
+                                code = "GE 102",
+                                title = "Purposive Communication",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.75",
+                                remarks = "Passed",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 2,
+                            ),
+                            ChecklistSubject(
+                                id = 107,
+                                code = "GE 103",
+                                title = "Readings in Philippine History",
+                                units = 3,
+                                classification = "internal",
+                                status = ChecklistSubjectStatus.Passed,
+                                grade = "1.75",
+                                remarks = "Passed",
+                                schoolYear = "2025 - 2026",
+                                semesterTaken = 2,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            ChecklistYearGroup(
+                year = 2,
+                label = "2nd Year",
+                gwa = null,
+                completedSubjects = 0,
+                totalSubjects = 9,
+                completedUnits = 0,
+                totalUnits = 25,
+                semesters = listOf(
+                    ChecklistSemesterGroup(
+                        semester = 1,
+                        label = "1st Semester",
+                        gwa = null,
+                        gradedSubjects = 0,
+                        totalSubjects = 6,
+                        gradedUnits = 0,
+                        totalUnits = 17,
+                        subjects = listOf(
+                            ChecklistSubject(201, "CS 201", "Data Structures", 3, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                            ChecklistSubject(202, "CS 210", "Object-Oriented Programming", 3, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                            ChecklistSubject(203, "MATH 102", "Discrete Mathematics", 3, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                            ChecklistSubject(204, "GE 105", "Ethics and Society", 3, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                            ChecklistSubject(205, "FIL 101", "Komunikasyon sa Akademikong Filipino", 3, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                            ChecklistSubject(206, "PE 102", "Physical Fitness", 2, status = ChecklistSubjectStatus.InProgress, schoolYear = "2026 - 2027", semesterTaken = 1),
+                        ),
+                    ),
+                    ChecklistSemesterGroup(
+                        semester = 2,
+                        label = "2nd Semester",
+                        gwa = null,
+                        gradedSubjects = 0,
+                        totalSubjects = 3,
+                        gradedUnits = 0,
+                        totalUnits = 8,
+                        subjects = listOf(
+                            ChecklistSubject(207, "CS 204", "Algorithms and Complexity", 3, status = ChecklistSubjectStatus.NotCompleted),
+                            ChecklistSubject(208, "CS 205", "Database Management Systems", 3, status = ChecklistSubjectStatus.NotCompleted),
+                            ChecklistSubject(209, "PE 103", "Individual & Dual Sports", 2, status = ChecklistSubjectStatus.NotCompleted),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    ),
 )

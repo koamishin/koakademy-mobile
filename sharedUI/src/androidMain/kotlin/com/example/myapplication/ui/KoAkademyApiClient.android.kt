@@ -28,6 +28,13 @@ import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.Announcement
 import com.example.myapplication.portal.CampusKeyContact
+import com.example.myapplication.portal.ChecklistAttempt
+import com.example.myapplication.portal.ChecklistGradingMeta
+import com.example.myapplication.portal.ChecklistSemesterGroup
+import com.example.myapplication.portal.ChecklistSubject
+import com.example.myapplication.portal.ChecklistSubjectStatus
+import com.example.myapplication.portal.ChecklistSummary
+import com.example.myapplication.portal.ChecklistYearGroup
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
@@ -42,6 +49,7 @@ import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
+import com.example.myapplication.portal.StudentChecklistData
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import android.util.Log
@@ -1921,6 +1929,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val holdNote = data.str("hold_note")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
+    val checklist = parseStudentChecklist(data.obj("checklist"))
 
     return StudentPortalData(
         term = data.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
@@ -1947,6 +1956,134 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             announcements = emptyList(),
         ).dayDates,
         holdNote = holdNote,
+        checklist = checklist,
+    )
+}
+
+private fun parseStudentChecklist(obj: KoJson.Obj?): StudentChecklistData {
+    if (obj == null) return StudentChecklistData()
+
+    val gradingObj = obj.obj("grading")
+    val grading = if (gradingObj != null) {
+        ChecklistGradingMeta(
+            direction = gradingObj.str("direction")?.trim()?.ifEmpty { "higher_is_better" } ?: "higher_is_better",
+            decimalPlaces = gradingObj.int("decimal_places", 2),
+            numericMin = gradingObj.double("numeric_min", 0.0),
+            numericMax = gradingObj.double("numeric_max", 100.0),
+            scaleLabel = gradingObj.str("scale_label")?.trim()?.ifEmpty { "0–100" } ?: "0–100",
+        )
+    } else {
+        ChecklistGradingMeta()
+    }
+
+    val summaryObj = obj.obj("summary")
+    val summary = if (summaryObj != null) {
+        ChecklistSummary(
+            overallGwa = summaryObj.str("overall_gwa")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) },
+            totalUnits = summaryObj.int("total_units", 0),
+            completedUnits = summaryObj.int("completed_units", 0),
+            inProgressUnits = summaryObj.int("in_progress_units", 0),
+            failedUnits = summaryObj.int("failed_units", 0),
+            remainingUnits = summaryObj.int("remaining_units", 0),
+            progressPercentage = summaryObj.double("progress_percentage", 0.0),
+            totalSubjects = summaryObj.int("total_subjects", 0),
+            completedSubjects = summaryObj.int("completed_subjects", 0),
+            inProgressSubjects = summaryObj.int("in_progress_subjects", 0),
+            failedSubjects = summaryObj.int("failed_subjects", 0),
+            droppedSubjects = summaryObj.int("dropped_subjects", 0),
+            notCompletedSubjects = summaryObj.int("not_completed_subjects", 0),
+            gradedSubjects = summaryObj.int("graded_subjects", 0),
+            gradedUnits = summaryObj.int("graded_units", 0),
+        )
+    } else {
+        ChecklistSummary()
+    }
+
+    fun KoJson.Obj.optCleanStr(key: String): String? =
+        str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    val years = obj.arr("years").filterIsInstance<KoJson.Obj>().map { y ->
+        val yearInt = y.int("year", 1)
+        val semesters = y.arr("semesters").filterIsInstance<KoJson.Obj>().map { sem ->
+            val semInt = sem.int("semester", 1)
+            val subjects = sem.arr("subjects").filterIsInstance<KoJson.Obj>().map { s ->
+                val history = s.arr("history").filterIsInstance<KoJson.Obj>().map { h ->
+                    val statusKey = h.optCleanStr("status_key") ?: h.optCleanStr("status")
+                    val semTaken = h.int("semester", -1).takeIf { it > 0 }
+                    ChecklistAttempt(
+                        takeNumber = h.int("take_number", 1),
+                        isPrimary = h.bool("is_primary", false),
+                        grade = h.optCleanStr("grade"),
+                        equivalentGrade = h.optCleanStr("equivalent_grade"),
+                        status = ChecklistSubjectStatus.fromKey(statusKey),
+                        classification = h.optCleanStr("classification") ?: "internal",
+                        remarks = h.optCleanStr("remarks"),
+                        schoolYear = h.optCleanStr("school_year"),
+                        semester = semTaken,
+                        schoolName = h.optCleanStr("school_name"),
+                    )
+                }
+                val statusKey = s.optCleanStr("status_key") ?: s.optCleanStr("status")
+                val semTaken = s.int("semester_taken", -1).takeIf { it > 0 }
+                ChecklistSubject(
+                    id = s.int("id", 0),
+                    code = s.optCleanStr("code") ?: "SUBJ",
+                    title = s.optCleanStr("title") ?: "Curriculum Subject",
+                    units = s.int("units", 0),
+                    classification = s.optCleanStr("classification") ?: "internal",
+                    status = ChecklistSubjectStatus.fromKey(statusKey),
+                    grade = s.optCleanStr("grade"),
+                    equivalentGrade = s.optCleanStr("equivalent_grade"),
+                    remarks = s.optCleanStr("remarks"),
+                    schoolYear = s.optCleanStr("school_year"),
+                    semesterTaken = semTaken,
+                    schoolName = s.optCleanStr("school_name"),
+                    externalSubjectCode = s.optCleanStr("external_subject_code"),
+                    externalSubjectTitle = s.optCleanStr("external_subject_title"),
+                    retakeCount = s.int("retake_count", maxOf(0, history.size - 1)),
+                    history = history,
+                )
+            }
+            ChecklistSemesterGroup(
+                semester = semInt,
+                label = sem.optCleanStr("label") ?: when (semInt) {
+                    1 -> "1st Semester"
+                    2 -> "2nd Semester"
+                    3 -> "Summer"
+                    else -> "Semester $semInt"
+                },
+                gwa = sem.optCleanStr("gwa"),
+                gradedSubjects = sem.int("graded_subjects", 0),
+                totalSubjects = sem.int("total_subjects", subjects.size),
+                gradedUnits = sem.int("graded_units", 0),
+                totalUnits = sem.int("total_units", subjects.sumOf { it.units }),
+                subjects = subjects,
+            )
+        }
+        ChecklistYearGroup(
+            year = yearInt,
+            label = y.optCleanStr("label") ?: when (yearInt) {
+                1 -> "1st Year"
+                2 -> "2nd Year"
+                3 -> "3rd Year"
+                4 -> "4th Year"
+                11 -> "Grade 11"
+                12 -> "Grade 12"
+                else -> "${yearInt}th Year"
+            },
+            gwa = y.optCleanStr("gwa"),
+            completedSubjects = y.int("completed_subjects", 0),
+            totalSubjects = y.int("total_subjects", semesters.sumOf { it.subjects.size }),
+            completedUnits = y.int("completed_units", 0),
+            totalUnits = y.int("total_units", semesters.sumOf { it.totalUnits }),
+            semesters = semesters,
+        )
+    }
+
+    return StudentChecklistData(
+        grading = grading,
+        summary = summary,
+        years = years,
     )
 }
 

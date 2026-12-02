@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.portal.ChecklistSubjectStatus
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
@@ -317,5 +318,165 @@ class KoAkademyApiParserTest {
         assertEquals("₱12,000.00", parsed.tuitionBalance)
         assertEquals(4, parsed.fees.size)
         assertEquals(1, parsed.payments.size)
+    }
+
+    @Test
+    fun parsesStudentChecklistWithYearsSemestersGradesAndRetakeHistory() {
+        val json = """
+            {
+              "data": {
+                "student": {
+                  "id": 1,
+                  "student_id": "20260301",
+                  "full_name": "Mika Villanueva",
+                  "program": "BS Computer Science",
+                  "year_level": "2nd Year",
+                  "section": "CS-2A"
+                },
+                "term": "First Semester · A.Y. 2026-2027",
+                "term_short": "First Semester",
+                "courses": [],
+                "checklist": {
+                  "grading": {
+                    "direction": "higher_is_better",
+                    "decimal_places": 2,
+                    "numeric_min": 0,
+                    "numeric_max": 100,
+                    "scale_label": "0–100"
+                  },
+                  "summary": {
+                    "overall_gwa": "89.00",
+                    "total_units": 12,
+                    "completed_units": 6,
+                    "in_progress_units": 3,
+                    "failed_units": 0,
+                    "remaining_units": 3,
+                    "progress_percentage": 50.0,
+                    "total_subjects": 4,
+                    "completed_subjects": 2,
+                    "in_progress_subjects": 1,
+                    "failed_subjects": 0,
+                    "dropped_subjects": 0,
+                    "not_completed_subjects": 1,
+                    "graded_subjects": 2,
+                    "graded_units": 6
+                  },
+                  "years": [
+                    {
+                      "year": 1,
+                      "label": "1st Year",
+                      "gwa": "89.00",
+                      "completed_subjects": 2,
+                      "total_subjects": 2,
+                      "completed_units": 6,
+                      "total_units": 6,
+                      "semesters": [
+                        {
+                          "semester": 1,
+                          "label": "1st Semester",
+                          "gwa": "89.00",
+                          "graded_subjects": 2,
+                          "total_subjects": 2,
+                          "graded_units": 6,
+                          "total_units": 6,
+                          "subjects": [
+                            {
+                              "id": 10,
+                              "code": "CS-101",
+                              "title": "Intro to Computing",
+                              "units": 3,
+                              "classification": "credited",
+                              "status": "Passed",
+                              "status_key": "passed",
+                              "is_passed": true,
+                              "grade": "1.50",
+                              "equivalent_grade": "93%",
+                              "remarks": "Credited",
+                              "school_year": "2025 - 2026",
+                              "semester_taken": 1,
+                              "school_name": "Metro State University",
+                              "external_subject_code": "COMP-1",
+                              "external_subject_title": "Computing Basics",
+                              "retake_count": 0,
+                              "history": []
+                            },
+                            {
+                              "id": 11,
+                              "code": "MATH-101",
+                              "title": "Calculus 1",
+                              "units": 3,
+                              "classification": "internal",
+                              "status": "Passed",
+                              "status_key": "passed",
+                              "is_passed": true,
+                              "grade": "86.00",
+                              "remarks": "Passed on retake",
+                              "school_year": "2025 - 2026",
+                              "semester_taken": 2,
+                              "retake_count": 1,
+                              "history": [
+                                {
+                                  "take_number": 2,
+                                  "is_primary": true,
+                                  "grade": "86.00",
+                                  "status": "Passed",
+                                  "status_key": "passed",
+                                  "classification": "internal",
+                                  "remarks": "Passed on retake",
+                                  "school_year": "2025 - 2026",
+                                  "semester": 2
+                                },
+                                {
+                                  "take_number": 1,
+                                  "is_primary": false,
+                                  "grade": "68.00",
+                                  "status": "Failed",
+                                  "status_key": "failed",
+                                  "classification": "internal",
+                                  "remarks": "Needs retake",
+                                  "school_year": "2025 - 2026",
+                                  "semester": 1
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "finance": {"tuition_total": 0.0, "tuition_paid": 0.0, "tuition_balance": "₱0.00"},
+                "announcements": []
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedStudentPortal(json))
+        assertFalse(parsed.checklist.isEmpty)
+        assertEquals("0–100", parsed.checklist.grading.scaleLabel)
+        assertEquals("89.00", parsed.checklist.summary.overallGwa)
+        assertEquals(6, parsed.checklist.summary.completedUnits)
+        assertEquals(12, parsed.checklist.summary.totalUnits)
+        assertEquals(0.5f, parsed.checklist.progressFraction)
+        assertEquals(1, parsed.checklist.years.size)
+
+        val subjects = parsed.checklist.years.first().semesters.first().subjects
+        assertEquals(2, subjects.size)
+
+        val credited = subjects[0]
+        assertEquals("CS-101", credited.code)
+        assertEquals(ChecklistSubjectStatus.Passed, credited.status)
+        assertEquals("1.50", credited.grade)
+        assertEquals("93%", credited.equivalentGrade)
+        assertEquals("Metro State University", credited.schoolName)
+        assertEquals("COMP-1", credited.externalSubjectCode)
+
+        val retaken = subjects[1]
+        assertEquals(1, retaken.retakeCount)
+        assertEquals(2, retaken.history.size)
+        assertEquals(2, retaken.history[0].takeNumber)
+        assertEquals(ChecklistSubjectStatus.Passed, retaken.history[0].status)
+        assertEquals(1, retaken.history[1].takeNumber)
+        assertEquals(ChecklistSubjectStatus.Failed, retaken.history[1].status)
     }
 }
