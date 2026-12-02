@@ -21,11 +21,11 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and Tier 1 debug build
-        run: bash scripts/ci/gradlew_retry.sh :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleDebug --no-daemon
+      - name: Run unit tests and Tier 1 debug builds (direct + play)
+        run: bash scripts/ci/gradlew_retry.sh :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleDirectDebug :androidApp:assemblePlayDebug --no-daemon
 
-      - name: Verify Tier 2 white-label overlay build
-        run: bash scripts/ci/gradlew_retry.sh :androidApp:assembleDebug -PbrandFile=docs/white-label-template/school-brand.properties --no-daemon
+      - name: Verify Tier 2 white-label overlay builds (direct + play)
+        run: bash scripts/ci/gradlew_retry.sh :androidApp:assembleDirectDebug :androidApp:assemblePlayDebug -PbrandFile=docs/white-label-template/school-brand.properties --no-daemon
 
       - name: Verify server-logo launcher icon generator
         run: |
@@ -40,12 +40,21 @@ jobs:
           test -f "$RUNNER_TEMP/icons/mipmap-xxxhdpi/ic_launcher.png"
           test -f "$RUNNER_TEMP/icons/mipmap-anydpi-v26/ic_launcher.xml"
 
-      - name: Verify throwaway signing and icon overlay produce an installable APK
+      - name: Verify signed direct APK, Play AAB, and manifest compliance
         run: |
+          set -euo pipefail
           export RUNNER_TEMP="${RUNNER_TEMP}"
           GITHUB_ENV="$RUNNER_TEMP/envfile"; : > "$GITHUB_ENV"; export GITHUB_ENV
           bash scripts/ci/ensure_keystore.sh
           set -a; source "$GITHUB_ENV"; set +a
-          bash scripts/ci/gradlew_retry.sh :androidApp:assembleRelease -PbrandResDir="$RUNNER_TEMP/icons" --no-daemon
+          bash scripts/ci/gradlew_retry.sh :androidApp:assembleDirectRelease :androidApp:bundlePlayRelease -PbrandResDir="$RUNNER_TEMP/icons" --no-daemon
           APKSIGNER="$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)"
-          "$APKSIGNER" verify --verbose androidApp/build/outputs/apk/release/*.apk
+          "$APKSIGNER" verify --verbose androidApp/build/outputs/apk/direct/release/*.apk
+          PLAY_MANIFEST="androidApp/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml"
+          DIRECT_MANIFEST="androidApp/build/intermediates/merged_manifest/directRelease/processDirectReleaseMainManifest/AndroidManifest.xml"
+          grep -q 'package="com.koamishin.koakademy"' "$PLAY_MANIFEST"
+          grep -q 'REQUEST_INSTALL_PACKAGES' "$DIRECT_MANIFEST"
+          if grep -q 'REQUEST_INSTALL_PACKAGES' "$PLAY_MANIFEST"; then
+            echo "playRelease manifest must not include REQUEST_INSTALL_PACKAGES" >&2
+            exit 1
+          fi

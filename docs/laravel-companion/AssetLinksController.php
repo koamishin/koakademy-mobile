@@ -32,7 +32,7 @@ final class AssetLinksController extends Controller
                 ],
                 'target' => [
                     'namespace' => 'android_app',
-                    'package_name' => 'com.example.myapplication',
+                    'package_name' => 'com.koamishin.koakademy',
                     'sha256_cert_fingerprints' => [$officialSha],
                 ],
             ],

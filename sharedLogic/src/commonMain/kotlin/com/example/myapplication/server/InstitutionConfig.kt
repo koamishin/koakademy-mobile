@@ -47,10 +47,12 @@ data class WhiteLabelBrand(
     val defaultPrimaryHex: String = "#3B5BDB",
     val supportEmail: String = "registrar@school.edu",
     val supportPhone: String = "+63285550142",
-    /** GitHub owner/repo whose latest release this build self-updates from. */
+    /** GitHub owner/repo whose latest release this build self-updates from and reads changelogs from. */
     val updateRepo: String = "koamishin/koakademy-mobile",
     /** Installed app versionName used for update comparison. */
     val appVersionName: String = "",
+    /** True on direct-distribution APK builds; false on Google Play Store AAB builds. */
+    val allowSelfUpdate: Boolean = true,
 ) {
     val isLocked: Boolean get() = !lockedServerUrl.isNullOrBlank()
 }

@@ -68,19 +68,23 @@ Institutions that want their **own Google Play package ID, permanent app drawer 
    - Optionally place custom app icons/colors in `res-overlay/` and keep defaults or overrides in `school-brand.properties`.
 3. Build locally at any time with:
    ```powershell
-   ./gradlew :androidApp:assembleRelease -PbrandFile=path/to/school-brand.properties
-   ./gradlew :androidApp:bundleRelease -PbrandFile=path/to/school-brand.properties
+   # Direct APK (GitHub Releases / MDM — includes in-app self-updater)
+   ./gradlew :androidApp:assembleDirectRelease -PbrandFile=path/to/school-brand.properties
+   # Google Play App Bundle (`play` flavor — strips REQUEST_INSTALL_PACKAGES & sideloading)
+   ./gradlew :androidApp:bundlePlayRelease -PbrandFile=path/to/school-brand.properties
    ```
 4. Automatic & manual upstream updates:
-   - Templates created from `koamishin/koakademy-mobile-whitelabel` include a built-in sync check (`schedule` every 6 hours + `repository_dispatch` `upstream-release`) that detects new upstream releases (e.g. `v0.1`, `v1.4.0`), builds your branded APK + AAB against that release tag with **zero merge conflicts**, and publishes a matching GitHub Release automatically.
+   - Templates created from `koamishin/koakademy-mobile-whitelabel` include a built-in sync check (`schedule` every 6 hours + `repository_dispatch` `upstream-release`) that detects new upstream releases (e.g. `v0.1`, `v1.4.0`), builds your branded direct APK (`<slug>-<ver>.apk`) + Google Play AAB (`<slug>-<ver>-play.aab`) against that release tag with **zero merge conflicts**, and publishes a matching GitHub Release automatically.
    - Or run **Actions → Release School Branded App → Run workflow** anytime with a custom `upstream_ref`.
 
-### In-app auto-update
-On launch the app checks the latest GitHub Release of its **own** update source, asks the user, downloads the APK inside the app (with progress) and opens the system installer:
-- **Tier 1 (generic app):** `koamishin/koakademy-mobile`.
-- **Tier 2 (white-label):** the school's own repository. CI sets `brand.updateRepo` to the building repo (`GITHUB_REPOSITORY`) automatically; override it with `brand.updateRepo=owner/repo` in `school-brand.properties` / `BRAND_PROPERTIES`.
-- The repo's releases must be public and include an `.apk` asset (the sync workflow already publishes one). Downloads are only accepted if the APK's package name matches the installed app, and users must allow *Install unknown apps* for the app once.
-- A newer release is detected by comparing the release tag (e.g. `v0.2`) with the installed `versionName`; users can choose *Later* or *Skip this version*.
+### Distribution Flavors (`direct` vs `play`) & In-App Auto-Update
+Android builds split cleanly into two Gradle `distribution` flavors for both Tier 1 (`com.koamishin.koakademy`) and Tier 2 white-label apps:
+- **`play` flavor (`*-play.aab`):** Built for **Google Play Console**. Omits `android.permission.REQUEST_INSTALL_PACKAGES` and disables in-app APK sideloading (`ENABLE_IN_APP_SELF_UPDATE = false`) to comply with Google Play policy, while still displaying GitHub release changelogs in **Settings → About**.
+- **`direct` flavor (`*.apk`):** Built for **GitHub Releases / MDM sideloading**. Includes `REQUEST_INSTALL_PACKAGES` and checks the latest GitHub Release of its **own** update source on launch, downloads the APK with progress, and launches the system installer:
+  - **Tier 1 (generic app):** `koamishin/koakademy-mobile` (`com.koamishin.koakademy`).
+  - **Tier 2 (white-label):** the school's own repository. CI sets `brand.updateRepo` to the building repo (`GITHUB_REPOSITORY`) automatically; override it with `brand.updateRepo=owner/repo` in `school-brand.properties` / `BRAND_PROPERTIES`.
+  - The repo's releases must be public and include an `.apk` asset (the sync workflow already publishes one). Downloads are only accepted if the APK's package name matches the installed app, and users must allow *Install unknown apps* for the app once.
+  - A newer release is detected by comparing the release tag (e.g. `v0.2`) with the installed `versionName`; users can choose *Later* or *Skip this version*.
 
 ---
 
@@ -98,6 +102,6 @@ On launch the app checks the latest GitHub Release of its **own** update source,
   - [`iosApp/`](./iosApp/iosApp) — iOS Xcode host application.
 - **Local Development Commands:**
   - Android unit tests: `./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest`
-  - Android debug build / install: `./gradlew :androidApp:installDebug`
+  - Android debug build / install: `./gradlew :androidApp:installDirectDebug` (or `:androidApp:installPlayDebug`)
   - Connect emulator to local KoAkademy Laravel server (`php artisan serve --host=0.0.0.0 --port=8000`): use `http://10.0.2.2:8000`.
   - iOS build/tests: open [`iosApp/`](./iosApp) in Xcode or run `./gradlew :sharedLogic:iosSimulatorArm64Test` on macOS.

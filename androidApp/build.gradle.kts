@@ -62,7 +62,7 @@ android {
     namespace = "com.example.myapplication"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
-    val brandAppId = brandProp("brand.applicationId", "com.example.myapplication")
+    val brandAppId = brandProp("brand.applicationId", "com.koamishin.koakademy")
     val brandAppName = brandProp("brand.appName", "KoAkademy")
     val brandShortCode = brandProp("brand.shortCode", "K")
     val brandLockedUrl = brandProps.getProperty("brand.lockedServerUrl")?.trim().orEmpty()
@@ -121,6 +121,17 @@ android {
         buildConfigField("String", "BRAND_SUPPORT_EMAIL", quoteJavaString(brandSupportEmail))
         buildConfigField("String", "BRAND_SUPPORT_PHONE", quoteJavaString(brandSupportPhone))
         buildConfigField("String", "BRAND_UPDATE_REPO", quoteJavaString(brandUpdateRepo))
+    }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "false")
+        }
     }
     packaging {
         resources {

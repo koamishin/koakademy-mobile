@@ -68,39 +68,59 @@ jobs:
           print(f"Release tag={tag}, versionName={version_name}, versionCode={version_code}")
           PY
 
-      - name: Prepare signing keystore (provided or throwaway)
+      - name: Prepare persistent release keystore
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_RELEASE_KEYSTORE: "true"
         run: bash scripts/ci/ensure_keystore.sh
 
       - name: Run unit tests
         run: bash scripts/ci/gradlew_retry.sh :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest --no-daemon
 
-      - name: Build official Android APK & AAB
+      - name: Build official direct APK and Google Play AAB
         run: |
-          bash scripts/ci/gradlew_retry.sh :androidApp:assembleRelease :androidApp:bundleRelease \
+          bash scripts/ci/gradlew_retry.sh :androidApp:assembleDirectRelease :androidApp:bundlePlayRelease \
             -PbrandVersionName="${VERSION_NAME}" \
             -PbrandVersionCode="${VERSION_CODE}" \
             --no-daemon --stacktrace
+
+      - name: Verify Google Play AAB manifest compliance and package artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          PLAY_MANIFEST="androidApp/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml"
+          test -f "$PLAY_MANIFEST"
+          grep -q 'package="com.koamishin.koakademy"' "$PLAY_MANIFEST"
+          if grep -q 'REQUEST_INSTALL_PACKAGES' "$PLAY_MANIFEST"; then
+            echo "::error::Google Play release manifest unexpectedly contains REQUEST_INSTALL_PACKAGES." >&2
+            exit 1
+          fi
+          mkdir -p dist
+          shopt -s nullglob
+          for f in androidApp/build/outputs/apk/direct/release/*.apk; do
+            cp "$f" "dist/KoAkademy-${VERSION_NAME}.apk"
+          done
+          for f in androidApp/build/outputs/bundle/playRelease/*.aab; do
+            cp "$f" "dist/KoAkademy-${VERSION_NAME}-play.aab"
+          done
+          ls -la dist
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: koakademy-mobile-android
-          path: |
-            androidApp/build/outputs/apk/release/*.apk
-            androidApp/build/outputs/bundle/release/*.aab
+          path: dist/*
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          FILES=(androidApp/build/outputs/apk/release/*.apk androidApp/build/outputs/bundle/release/*.aab)
+          FILES=(dist/*.apk dist/*.aab)
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "No APK or AAB artifacts produced." >&2
             exit 1

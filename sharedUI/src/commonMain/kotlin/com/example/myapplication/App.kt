@@ -275,13 +275,15 @@ fun App(
         darkTheme = darkTheme,
         schoolBrandHex = institution.primaryColorHex,
     ) {
-        AppUpdateHost(
-            platformActions = platformActions,
-            preferences = preferences,
-            updateRepo = brand.updateRepo,
-            currentVersion = brand.appVersionName,
-            manualCheckNonce = updateCheckNonce,
-        )
+        if (brand.allowSelfUpdate) {
+            AppUpdateHost(
+                platformActions = platformActions,
+                preferences = preferences,
+                updateRepo = brand.updateRepo,
+                currentVersion = brand.appVersionName,
+                manualCheckNonce = updateCheckNonce,
+            )
+        }
         val session = remember(preferences, brand) { AppSession(preferences, brand) }
         val activeAccountId = when (val d = session.destination) {
             is Destination.Home -> d.account
@@ -673,7 +675,11 @@ fun App(
                         onSignOut = ::signOutCleanly,
                         appVersionName = brand.appVersionName,
                         updateRepo = brand.updateRepo,
-                        onCheckForUpdates = { updateCheckNonce++ },
+                        onCheckForUpdates = if (brand.allowSelfUpdate) {
+                            { updateCheckNonce++ }
+                        } else {
+                            null
+                        },
                         initialTab = destination.initialTab,
                         localDemoAvatarBytes = localDemoAvatarBytes,
                         onAvatarUpdated = { avatarUrl, localBytes ->

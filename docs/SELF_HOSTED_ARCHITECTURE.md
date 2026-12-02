@@ -76,7 +76,7 @@ Since KoAkademy uses `marcelweidum/filament-passkeys`, both WebAuthn Passkeys an
 
 ### Built-In Laravel Endpoint
 Drop [`docs/laravel-companion/AssetLinksController.php`](./laravel-companion/AssetLinksController.php) and [`docs/laravel-companion/mobile-routes.php`](./laravel-companion/mobile-routes.php) into KoAkademy:
-- Serves `/.well-known/assetlinks.json` for official Tier 1 package `com.example.myapplication` (`KOAKADEMY_OFFICIAL_ANDROID_SHA256`).
+- Serves `/.well-known/assetlinks.json` for official Tier 1 package `com.koamishin.koakademy` (`MOBILE_OFFICIAL_ANDROID_SHA256` / `KOAKADEMY_OFFICIAL_ANDROID_SHA256`).
 - Automatically appends a school's Tier 2 white-label package (`MOBILE_WHITE_LABEL_PACKAGE`, `MOBILE_WHITE_LABEL_SHA256` from `.env`).
 - Android manifest (`androidApp/src/main/AndroidManifest.xml`) pre-registers `<intent-filter android:autoVerify="true">` for `https://${brandAppLinkHost}/mobile/connect`, automatically derived from `brand.lockedServerUrl` on Tier 2 builds.
 

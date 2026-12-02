@@ -213,6 +213,9 @@ jobs:
           if not re.match(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$", props["brand.applicationId"]):
               sys.exit("Invalid format for brand.applicationId (must be reverse-DNS, e.g. edu.school.koakademy).")
 
+          if props["brand.applicationId"].startswith("com.example."):
+              sys.exit("Placeholder brand.applicationId starting with com.example. is rejected by Google Play; set your institution's real reverse-DNS ID.")
+
           if not re.match(r"^https?://.+", props["brand.lockedServerUrl"]):
               sys.exit("Invalid format for brand.lockedServerUrl (must start with http:// or https://).")
 
@@ -279,13 +282,22 @@ jobs:
 
           TASKS=()
           if [ "${BUILD_FORMAT}" = "apk" ] || [ "${BUILD_FORMAT}" = "both" ]; then
-            TASKS+=(":androidApp:assembleRelease")
+            TASKS+=(":androidApp:assembleDirectRelease")
           fi
           if [ "${BUILD_FORMAT}" = "aab" ] || [ "${BUILD_FORMAT}" = "both" ]; then
-            TASKS+=(":androidApp:bundleRelease")
+            TASKS+=(":androidApp:bundlePlayRelease")
           fi
 
           bash ../ci-tools/scripts/ci/gradlew_retry.sh "${TASKS[@]}" "${ARGS[@]}" --no-daemon --stacktrace
+
+          if [ "${BUILD_FORMAT}" = "aab" ] || [ "${BUILD_FORMAT}" = "both" ]; then
+            PLAY_MANIFEST="androidApp/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml"
+            test -f "$PLAY_MANIFEST"
+            if grep -q 'REQUEST_INSTALL_PACKAGES' "$PLAY_MANIFEST"; then
+              echo "::error::White-label Google Play manifest unexpectedly contains REQUEST_INSTALL_PACKAGES." >&2
+              exit 1
+            fi
+          fi
 
       - name: Name binaries after the app
         shell: bash
@@ -298,8 +310,8 @@ jobs:
           [ -z "$VER" ] && VER="1.0.0"
           mkdir -p dist
           shopt -s nullglob
-          for f in upstream-app/androidApp/build/outputs/apk/release/*.apk; do cp "$f" "dist/${SLUG}-${VER}.apk"; done
-          for f in upstream-app/androidApp/build/outputs/bundle/release/*.aab; do cp "$f" "dist/${SLUG}-${VER}.aab"; done
+          for f in upstream-app/androidApp/build/outputs/apk/direct/release/*.apk; do cp "$f" "dist/${SLUG}-${VER}.apk"; done
+          for f in upstream-app/androidApp/build/outputs/bundle/playRelease/*.aab; do cp "$f" "dist/${SLUG}-${VER}-play.aab"; done
           ls -la dist
 
       - name: Upload signed Android artifacts

@@ -137,7 +137,7 @@ If you also serve `https://portal.myschool.edu.ph/.well-known/assetlinks.json`, 
     "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.example.myapplication",
+      "package_name": "com.koamishin.koakademy",
       "sha256_cert_fingerprints": ["YOUR:RELEASE:SIGNING:CERT:SHA256"]
     }
   }
@@ -209,11 +209,11 @@ To replace the default academic crest foreground/backgrounds for a Tier 2 build:
 Pass `-PbrandFile=...` to Gradle from any release tag:
 
 ```powershell
-# Universal APK (sideloading / MDM / GitHub Releases)
-./gradlew :androidApp:assembleRelease -PbrandFile=path/to/school-brand.properties
+# Universal APK (sideloading / MDM / GitHub Releases — `direct` flavor with in-app self-updater)
+./gradlew :androidApp:assembleDirectRelease -PbrandFile=path/to/school-brand.properties
 
-# Android App Bundle (Google Play Console)
-./gradlew :androidApp:bundleRelease -PbrandFile=path/to/school-brand.properties
+# Android App Bundle (Google Play Console — `play` flavor; omits REQUEST_INSTALL_PACKAGES & sideloading)
+./gradlew :androidApp:bundlePlayRelease -PbrandFile=path/to/school-brand.properties
 ```
 
 ### 4.4 Automated Upstream Updates (GitHub Actions Example)
@@ -252,6 +252,6 @@ jobs:
 2. **Respect `api_version` & `min_mobile_version`:** Self-hosted servers only raise `min_mobile_version` when introducing breaking API changes.
 3. **Run verification before tagging:**
    ```powershell
-   ./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleDebug
+   ./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleDirectDebug :androidApp:assemblePlayDebug
    ```
-4. **Verify Tier 2 manifest & BuildConfig:** Confirm `./gradlew :androidApp:assembleDebug -PbrandFile=path/to/school-brand.properties` succeeds with the target `applicationId` and `${brandAppName}`.
+4. **Verify Tier 2 manifest & BuildConfig:** Confirm `./gradlew :androidApp:assemblePlayDebug -PbrandFile=path/to/school-brand.properties` succeeds with the target `applicationId` (never `com.example.*`), `${brandAppName}`, and no `REQUEST_INSTALL_PACKAGES` permission in the merged `play` manifest.

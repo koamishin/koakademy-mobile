@@ -110,6 +110,7 @@ internal fun buildConfigWhiteLabelBrand(): WhiteLabelBrand = WhiteLabelBrand(
     supportPhone = BuildConfig.BRAND_SUPPORT_PHONE,
     updateRepo = BuildConfig.BRAND_UPDATE_REPO,
     appVersionName = BuildConfig.VERSION_NAME,
+    allowSelfUpdate = BuildConfig.ENABLE_IN_APP_SELF_UPDATE,
 )
 
 @Preview
