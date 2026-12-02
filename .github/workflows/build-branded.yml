@@ -285,7 +285,7 @@ jobs:
             TASKS+=(":androidApp:bundleRelease")
           fi
 
-          ./gradlew "${TASKS[@]}" "${ARGS[@]}" --no-daemon --stacktrace
+          bash ../ci-tools/scripts/ci/gradlew_retry.sh "${TASKS[@]}" "${ARGS[@]}" --no-daemon --stacktrace
 
       - name: Name binaries after the app
         shell: bash

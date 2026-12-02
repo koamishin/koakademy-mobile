@@ -9,6 +9,11 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
+        // High-availability Maven Central mirror to avoid HTTP 429 rate-limits on CI runners.
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -22,6 +27,11 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("com.android")
                 includeGroupAndSubgroups("com.google")
             }
+        }
+        // High-availability Maven Central mirror to avoid HTTP 429 rate-limits on CI runners.
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
         }
         mavenCentral()
     }

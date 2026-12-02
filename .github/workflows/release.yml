@@ -78,13 +78,11 @@ jobs:
         run: bash scripts/ci/ensure_keystore.sh
 
       - name: Run unit tests
-        run: |
-          chmod +x ./gradlew
-          ./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest --no-daemon
+        run: bash scripts/ci/gradlew_retry.sh :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest --no-daemon
 
       - name: Build official Android APK & AAB
         run: |
-          ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease \
+          bash scripts/ci/gradlew_retry.sh :androidApp:assembleRelease :androidApp:bundleRelease \
             -PbrandVersionName="${VERSION_NAME}" \
             -PbrandVersionCode="${VERSION_CODE}" \
             --no-daemon --stacktrace
