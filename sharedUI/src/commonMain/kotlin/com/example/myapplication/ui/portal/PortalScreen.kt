@@ -126,6 +126,7 @@ class PortalSessionState {
     var adminFeatureToggleOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
     var adminScannedStudentFilter by mutableStateOf<ResolvedScannedStudent?>(null)
     var adminActiveCheckpoint by mutableStateOf(AdminScanTransactionType.GateEntry)
+    var adminDeductedTotal by mutableStateOf(0.0)
 
     fun setUserSuspended(userId: String, suspended: Boolean) {
         adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
@@ -699,6 +700,8 @@ private fun PortalSection(
                 data = studentData,
                 innerPadding = innerPadding,
                 account = account,
+                institution = institution,
+                authToken = authToken,
             )
 
             PortalTab.FacultyHome -> FacultyHomeScreen(

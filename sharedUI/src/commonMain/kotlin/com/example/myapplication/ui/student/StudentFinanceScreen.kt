@@ -1,14 +1,18 @@
 package com.example.myapplication.ui.student
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -16,17 +20,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,7 +44,11 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
@@ -53,13 +58,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,50 +90,57 @@ import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.PdfDocumentSpec
-import com.example.myapplication.ui.components.BentoTone
-import com.example.myapplication.ui.components.KoBentoTile
+import com.example.myapplication.ui.StudentTuitionUpdateRequestItem
+import com.example.myapplication.ui.TuitionUpdateEventRecord
+import com.example.myapplication.ui.TuitionUpdateReceiptRecord
+import com.example.myapplication.ui.TuitionUpdateRequestStatus
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
-import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoProgressTrack
 import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.fetchStudentTuitionUpdateRequests
+import com.example.myapplication.ui.formatTuitionPeriodLabel
 import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.GroupedCard
-import com.example.myapplication.ui.portal.InfoNote
 import com.example.myapplication.ui.portal.PortalPage
-import com.example.myapplication.ui.portal.ScreenHeader
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.portal.buildReceiptPdfSpec
 import com.example.myapplication.ui.portal.buildTermSoaPdfSpec
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.sampleStudentTuitionUpdateRequestsBoard
+import com.example.myapplication.ui.submitStudentTuitionUpdateRequest
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.TicketCutoutShape
 import com.example.myapplication.ui.theme.pressScale
+import com.example.myapplication.ui.withdrawStudentTuitionUpdateRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class FinanceTabMode(val label: String) {
-    Breakdown("Breakdown"),
+    Overview("Overview"),
     Payments("Payments"),
-    History("Past Terms"),
+    Requests("Requests"),
 }
 
 /**
- * Revamped Student Tuition & Finance screen in a distinct Material 3 Expressive Tonal Atelier flavor:
- * - Sculpted NotchShape tonal account card (Cobalt when balance due, Mint when settled) with
- *   a 10-lobe starburst completion seal and wavy LinearWavyProgressIndicator
- * - Shape-morphing semester switcher pills (`KoMorphChip`) for instant current & previous semester lookup
- * - Connected `KoSegmentedTrack` switching between Breakdown (installment milestones + fee chart + split planner),
- *   Payments (tappable receipts), and Past Terms (side-by-side semester billing archive with one-tap SOA PDF)
- * - Built-in native A4 Statement of Account (SOA) PDF viewer sheet with external viewer & share actions
+ * Minimalist Material 3 Expressive Student Finance screen ("Calm Ledger"):
+ * - Clean title row + single tappable Term Picker pill (keeps all past semester billings & SOAs 1 tap away)
+ * - Breathable NotchShape tonal Balance Card with animated SoftStarburstShape progress seal & wavy KoProgressTrack
+ * - Crisp 2-pill action bar: View SOA PDF & Request update
+ * - Simple 3-tab KoSegmentedTrack: Overview (itemized fees + collapsible Installments & Split planner + Past terms shortcut),
+ *   Payments (tappable receipt tickets), and Requests (Tuition Update Requests tracker + composer)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,10 +148,14 @@ fun StudentFinanceScreen(
     data: StudentPortalData,
     innerPadding: PaddingValues,
     account: PortalAccount = PortalDirectory.resolve("2024-00123"),
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
     val billingTerms = remember(data) { data.effectiveBillingTerms }
     var selectedTermId by rememberSaveable(billingTerms.firstOrNull()?.id) {
@@ -147,12 +163,46 @@ fun StudentFinanceScreen(
     }
     val activeTerm = billingTerms.firstOrNull { it.id == selectedTermId } ?: billingTerms.first()
 
-    var tabMode by rememberSaveable { mutableStateOf(FinanceTabMode.Breakdown) }
+    var tabMode by rememberSaveable { mutableStateOf(FinanceTabMode.Overview) }
     var splitCount by rememberSaveable { mutableIntStateOf(2) }
+    var showInstallmentsDrawer by rememberSaveable { mutableStateOf(false) }
+    var showTermArchiveSheet by remember { mutableStateOf(false) }
     var copiedAccountId by remember { mutableStateOf(false) }
     var selectedPaymentRef by rememberSaveable { mutableStateOf<String?>(null) }
     var activeSoaTermId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Tuition Update Requests state (live API when connected, interactive sample board in Demo mode)
+    val demoBoard = remember(billingTerms) { sampleStudentTuitionUpdateRequestsBoard(billingTerms) }
+    var requestsBoard by remember(isLive, billingTerms) { mutableStateOf(demoBoard) }
+    var requestsLoading by remember { mutableStateOf(false) }
+    var requestSubmitting by remember { mutableStateOf(false) }
+    var requestWithdrawing by remember { mutableStateOf(false) }
+    var requestSubmitError by remember { mutableStateOf<String?>(null) }
+    var requestBanner by remember { mutableStateOf<String?>(null) }
+    var composerPrefill by remember { mutableStateOf<TuitionUpdateComposerPrefill?>(null) }
+    var selectedRequestId by remember { mutableStateOf<Long?>(null) }
+
+    fun refreshRequestsFromServer() {
+        if (!isLive) return
+        requestsLoading = true
+        scope.launch {
+            when (val res = fetchStudentTuitionUpdateRequests(institution.serverUrl, authToken.orEmpty())) {
+                is KoApiResult.Success -> requestsBoard = res.value
+                is KoApiResult.Failure -> if (!res.unsupported) requestBanner = res.message
+            }
+            requestsLoading = false
+        }
+    }
+
+    LaunchedEffect(isLive, institution.serverUrl, authToken) {
+        if (isLive) {
+            refreshRequestsFromServer()
+        }
+    }
+
+    val selectedRequest = selectedRequestId?.let { id ->
+        requestsBoard.requests.firstOrNull { it.id == id }
+    }
     val selectedPayment = activeTerm.payments.firstOrNull { it.reference == selectedPaymentRef }
         ?: data.payments.firstOrNull { it.reference == selectedPaymentRef }
     val activeSoaTerm = activeSoaTermId?.let { id ->
@@ -160,37 +210,80 @@ fun StudentFinanceScreen(
     }
 
     PortalPage(innerPadding) {
-        ScreenHeader(
-            eyebrow = "Student account",
-            title = "Tuition & finance",
-            subtitle = activeTerm.termFull,
-        )
-
-        // 1. Shape-morphing Semester Switcher (Current + Previous Billings)
-        if (billingTerms.size > 1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                billingTerms.forEach { term ->
-                    KoMorphChip(
-                        label = term.termLabel,
-                        selected = term.id == activeTerm.id,
-                        onClick = {
-                            selectedTermId = term.id
-                            if (tabMode == FinanceTabMode.History) {
-                                tabMode = FinanceTabMode.Breakdown
-                            }
-                        },
-                        icon = if (term.isSettled) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
+        // 1. Minimal Editorial Header + Single Tappable Term Selector Pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Finance",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onBackground,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            platformActions.copyToClipboard("Student payment reference", account.id)
+                            copiedAccountId = true
+                        }
+                        .padding(vertical = 2.dp),
+                ) {
+                    Text(
+                        text = if (copiedAccountId) "Copied Ref · ${account.id}" else "Ref · ${account.id}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = if (copiedAccountId) colors.primary else colors.onSurfaceVariant,
                     )
+                    Icon(
+                        imageVector = if (copiedAccountId) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy student reference",
+                        tint = if (copiedAccountId) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+
+            // Single sleek term picker pill (opens all current & previous semesters)
+            Surface(
+                shape = CircleShape,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showTermArchiveSheet = true
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 13.dp, end = 9.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = activeTerm.termLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (billingTerms.size > 1) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Switch semester",
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
 
-        // 2. Sculpted Material 3 Expressive Tonal Balance Atelier Card (animates smoothly across terms)
+        // 2. Breathable Minimalist Material 3 Expressive Balance Hero (zero nested boxes)
         AnimatedContent(
             targetState = activeTerm,
             transitionSpec = {
@@ -204,29 +297,52 @@ fun StudentFinanceScreen(
                         ) { it / 16 }
                     ) togetherWith fadeOut(tween(120))
             },
-            label = "financeHeroTerm",
+            label = "minimalBalanceHero",
         ) { term ->
-            FinanceTonalAccountCard(
-                term = term,
-                accountId = account.id,
-                copiedAccountId = copiedAccountId,
-                onViewSoaPdf = {
+            MinimalExpressiveBalanceHero(term = term)
+        }
+
+        // 3. Clean 2-Action Bar: View SOA PDF & Request Update
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            KoButton(
+                text = "SOA PDF",
+                onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    activeSoaTermId = term.id
+                    activeSoaTermId = activeTerm.id
                 },
-                onCopyId = {
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.Outlined.PictureAsPdf,
+                modifier = Modifier.weight(1f),
+            )
+            KoButton(
+                text = "Request update",
+                onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    platformActions.copyToClipboard("Student payment reference", account.id)
-                    copiedAccountId = true
+                    requestSubmitError = null
+                    composerPrefill = TuitionUpdateComposerPrefill(
+                        schoolYear = activeTerm.schoolYear,
+                        semester = activeTerm.semester,
+                    )
                 },
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.Outlined.EditNote,
+                modifier = Modifier.weight(1.15f),
             )
         }
 
-        // 3. Connected M3 Expressive Section Switcher
+        // 4. Clean 3-Tab Morphing Segmented Track (Overview · Payments · Requests)
         KoSegmentedTrack(
             items = FinanceTabMode.entries,
             selected = tabMode,
-            onSelect = { tabMode = it },
+            onSelect = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                tabMode = it
+            },
             label = { mode ->
                 when (mode) {
                     FinanceTabMode.Payments -> if (activeTerm.payments.isNotEmpty()) {
@@ -234,8 +350,8 @@ fun StudentFinanceScreen(
                     } else {
                         mode.label
                     }
-                    FinanceTabMode.History -> if (billingTerms.size > 1) {
-                        "Past (${billingTerms.size})"
+                    FinanceTabMode.Requests -> if (requestsBoard.summary.open > 0) {
+                        "Requests (${requestsBoard.summary.open})"
                     } else {
                         mode.label
                     }
@@ -244,41 +360,94 @@ fun StudentFinanceScreen(
             },
         )
 
-        // 4. Animated Mode Content
+        // 5. Focused Tab Body
         AnimatedContent(
             targetState = tabMode to activeTerm.id,
             transitionSpec = {
                 (
-                    fadeIn(tween(220)) +
+                    fadeIn(tween(200)) +
                         slideInVertically(
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = 360f,
                             ),
-                        ) { (it / 20).coerceAtMost(44) }
-                    ) togetherWith fadeOut(tween(120))
+                        ) { (it / 20).coerceAtMost(36) }
+                    ) togetherWith fadeOut(tween(110))
             },
-            label = "financeTabContent",
+            label = "minimalFinanceContent",
         ) { (currentTab, _) ->
             when (currentTab) {
-                FinanceTabMode.Breakdown -> {
+                FinanceTabMode.Overview -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (activeTerm.installments.isNotEmpty()) {
-                            InstallmentMilestonesCard(installments = activeTerm.installments)
-                        }
+                        MinimalAssessmentCard(term = activeTerm)
 
-                        FeeAssessmentLedgerCard(term = activeTerm)
-
-                        if (!activeTerm.isSettled && activeTerm.tuitionBalanceAmount > 0.0) {
-                            SplitPlannerCard(
-                                remainingAmount = activeTerm.tuitionBalanceAmount,
-                                dueLabel = activeTerm.tuitionDue,
+                        // Progressive-disclosure drawer for Installments & Split Estimator
+                        if (activeTerm.installments.isNotEmpty() || (!activeTerm.isSettled && activeTerm.tuitionBalanceAmount > 0.0)) {
+                            MinimalInstallmentAndSplitDrawer(
+                                term = activeTerm,
+                                expanded = showInstallmentsDrawer,
                                 splitCount = splitCount,
+                                onToggleExpand = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showInstallmentsDrawer = !showInstallmentsDrawer
+                                },
                                 onSelectSplit = { count ->
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     splitCount = count
                                 },
                             )
+                        }
+
+                        // Quiet 1-row Past Semesters Archive shortcut
+                        if (billingTerms.size > 1) {
+                            val settledCount = billingTerms.count { it.isSettled }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showTermArchiveSheet = true
+                                    },
+                                shape = RoundedCornerShape(22.dp),
+                                color = colors.surfaceContainerLow,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Surface(
+                                        shape = SquircleShape,
+                                        color = colors.surfaceContainerHigh,
+                                        contentColor = colors.primary,
+                                        modifier = Modifier.size(38.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Past semester billings",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "${billingTerms.size} terms · $settledCount settled · View any SOA PDF",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronRight,
+                                        contentDescription = "Open billing archive",
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -293,26 +462,43 @@ fun StudentFinanceScreen(
                     )
                 }
 
-                FinanceTabMode.History -> {
-                    BillingHistoryArchiveSection(
-                        terms = billingTerms,
-                        activeTermId = activeTerm.id,
-                        onInspectTerm = { term ->
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedTermId = term.id
-                            tabMode = FinanceTabMode.Breakdown
+                FinanceTabMode.Requests -> {
+                    TuitionUpdateRequestsSection(
+                        board = requestsBoard,
+                        loading = requestsLoading,
+                        bannerMessage = requestBanner,
+                        onDismissBanner = { requestBanner = null },
+                        onNewRequest = {
+                            requestSubmitError = null
+                            composerPrefill = TuitionUpdateComposerPrefill(
+                                schoolYear = activeTerm.schoolYear,
+                                semester = activeTerm.semester,
+                            )
                         },
-                        onViewTermSoa = { term ->
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            activeSoaTermId = term.id
-                        },
+                        onSelectRequest = { item -> selectedRequestId = item.id },
+                        onRefresh = if (isLive) ::refreshRequestsFromServer else null,
                     )
                 }
             }
         }
+    }
 
-        InfoNote(
-            "Online payments post within one banking day. Tap View SOA PDF to preview, open, or save your Statement of Account for any semester.",
+    // Past Semesters & Term Switcher Bottom Sheet
+    if (showTermArchiveSheet) {
+        BillingTermsArchiveSheet(
+            terms = billingTerms,
+            activeTermId = activeTerm.id,
+            onSelectTerm = { term ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                selectedTermId = term.id
+                showTermArchiveSheet = false
+            },
+            onViewTermSoa = { term ->
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showTermArchiveSheet = false
+                activeSoaTermId = term.id
+            },
+            onDismiss = { showTermArchiveSheet = false },
         )
     }
 
@@ -336,12 +522,136 @@ fun StudentFinanceScreen(
         )
     }
 
+    // Material 3 Expressive Tuition Update Request Composer Sheet
+    composerPrefill?.let { prefill ->
+        TuitionUpdateComposerSheet(
+            board = requestsBoard,
+            prefill = prefill,
+            submitting = requestSubmitting,
+            serverError = requestSubmitError,
+            onInspectExisting = { dup ->
+                tabMode = FinanceTabMode.Requests
+                selectedRequestId = dup.id
+            },
+            onSubmit = { payload ->
+                requestSubmitError = null
+                if (isLive) {
+                    requestSubmitting = true
+                    scope.launch {
+                        when (val res = submitStudentTuitionUpdateRequest(institution.serverUrl, authToken.orEmpty(), payload)) {
+                            is KoApiResult.Success -> {
+                                requestsBoard = res.value.board
+                                requestBanner = res.value.message
+                                composerPrefill = null
+                                tabMode = FinanceTabMode.Requests
+                            }
+                            is KoApiResult.Failure -> {
+                                requestSubmitError = res.message
+                            }
+                        }
+                        requestSubmitting = false
+                    }
+                } else {
+                    val nextId = (requestsBoard.requests.maxOfOrNull { it.id } ?: 200L) + 1L
+                    val mappedReceipts = payload.receipts
+                        .filter { it.receiptNumber.isNotBlank() || it.amountText.isNotBlank() || it.attachment != null }
+                        .mapIndexed { idx, slot ->
+                            TuitionUpdateReceiptRecord(
+                                id = nextId * 10L + idx + 1L,
+                                receiptNumber = slot.receiptNumber.trim().ifEmpty { "OR-${idx + 1}" },
+                                amount = slot.amountText.trim().toDoubleOrNull(),
+                                fileName = slot.attachment?.fileName,
+                                mimeType = slot.attachment?.mimeType,
+                                fileSize = slot.attachment?.sizeBytes,
+                                hasImage = slot.attachment != null,
+                                localPreviewBytes = slot.attachment?.bytes,
+                            )
+                        }
+                    val created = StudentTuitionUpdateRequestItem(
+                        id = nextId,
+                        schoolYear = payload.schoolYear,
+                        semester = payload.semester,
+                        periodLabel = formatTuitionPeriodLabel(payload.schoolYear, payload.semester),
+                        concernType = payload.concernType,
+                        amount = payload.amount,
+                        receiptNumber = payload.receiptNumber,
+                        details = payload.details,
+                        status = TuitionUpdateRequestStatus.Pending,
+                        canWithdraw = true,
+                        submittedAtLabel = "Just now",
+                        receipts = mappedReceipts,
+                        events = listOf(
+                            TuitionUpdateEventRecord(
+                                id = 1L,
+                                event = "submitted",
+                                toStatus = "pending",
+                                createdAtLabel = "Just now",
+                            ),
+                        ),
+                    )
+                    requestsBoard = requestsBoard.withLocalCreated(created)
+                    requestBanner = "Request #$nextId submitted to Finance."
+                    composerPrefill = null
+                    tabMode = FinanceTabMode.Requests
+                }
+            },
+            onDismiss = {
+                composerPrefill = null
+                requestSubmitError = null
+            },
+        )
+    }
+
+    // Material 3 Expressive Request Detail & Timeline Sheet
+    selectedRequest?.let { req ->
+        TuitionRequestDetailSheet(
+            item = req,
+            currency = requestsBoard.currency,
+            serverUrl = institution.serverUrl,
+            authToken = authToken,
+            withdrawing = requestWithdrawing,
+            onWithdraw = {
+                if (isLive) {
+                    requestWithdrawing = true
+                    scope.launch {
+                        when (val res = withdrawStudentTuitionUpdateRequest(institution.serverUrl, authToken.orEmpty(), req.id)) {
+                            is KoApiResult.Success -> {
+                                requestsBoard = res.value.board
+                                requestBanner = res.value.message
+                                selectedRequestId = null
+                            }
+                            is KoApiResult.Failure -> {
+                                requestBanner = res.message
+                                selectedRequestId = null
+                            }
+                        }
+                        requestWithdrawing = false
+                    }
+                } else {
+                    requestsBoard = requestsBoard.withLocalWithdrawn(req.id)
+                    requestBanner = "Request #${req.id} withdrawn."
+                    selectedRequestId = null
+                }
+            },
+            onReviseAndResubmit = {
+                selectedRequestId = null
+                requestSubmitError = null
+                composerPrefill = TuitionUpdateComposerPrefill(
+                    schoolYear = req.schoolYear,
+                    semester = req.semester,
+                    concernType = req.concernType,
+                    amountText = req.amount?.toString().orEmpty(),
+                    details = req.details,
+                )
+            },
+            onDismiss = { selectedRequestId = null },
+        )
+    }
+
     // Perforated Official Payment Receipt Sheet
     selectedPayment?.let { payment ->
         var copiedRef by remember(payment.reference) { mutableStateOf(false) }
-        KoBottomSheet(
-            onDismissRequest = { selectedPaymentRef = null },
-        ) {
+        KoBottomSheet(onDismissRequest = { selectedPaymentRef = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -371,9 +681,7 @@ fun StudentFinanceScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = payment.amount,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontFeatureSettings = "tnum",
-                                    ),
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                 )
                             }
                             StatusPill(text = "Posted", tone = StatusTone.Success)
@@ -440,90 +748,107 @@ fun StudentFinanceScreen(
     }
 }
 
+/**
+ * Serene, ultra-clean Material 3 Expressive Balance Hero:
+ * smooth tonal color morph between Cobalt (`primaryContainer`) and Mint (`tertiaryContainer`),
+ * sculpted `NotchShape`, 10-lobe `SoftStarburstShape` percentage seal, and wavy `KoProgressTrack`.
+ */
 @Composable
-private fun FinanceTonalAccountCard(
-    term: BillingTerm,
-    accountId: String,
-    copiedAccountId: Boolean,
-    onViewSoaPdf: () -> Unit,
-    onCopyId: () -> Unit,
-) {
+private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
     val colors = MaterialTheme.colorScheme
     val settled = term.isSettled
     val paidPercent = (term.paidFraction * 100f).roundToInt()
-    val containerFg = if (settled) colors.onTertiaryContainer else colors.onPrimaryContainer
-    val accentTone = if (settled) colors.tertiary else colors.primary
 
-    KoBentoTile(
-        tone = if (settled) BentoTone.Mint else BentoTone.Cobalt,
-        shape = NotchShape,
+    val containerBg by animateColorAsState(
+        targetValue = if (settled) colors.tertiaryContainer else colors.primaryContainer,
+        animationSpec = KoMotion.color,
+        label = "heroBg",
+    )
+    val containerFg by animateColorAsState(
+        targetValue = if (settled) colors.onTertiaryContainer else colors.onPrimaryContainer,
+        animationSpec = KoMotion.color,
+        label = "heroFg",
+    )
+    val accent by animateColorAsState(
+        targetValue = if (settled) colors.tertiary else colors.primary,
+        animationSpec = KoMotion.color,
+        label = "heroAccent",
+    )
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
+        shape = NotchShape,
+        color = containerBg,
+        contentColor = containerFg,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accentTone.copy(alpha = 0.14f),
-                        contentColor = containerFg,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
                         Text(
-                            text = when {
-                                settled -> "SETTLED · ${term.termLabel.uppercase()}"
-                                term.isCurrent -> "CURRENT TERM · ${term.status.uppercase()}"
-                                else -> "PREVIOUS · ${term.status.uppercase()}"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                letterSpacing = 0.7.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            text = if (settled) "Balance settled" else "Remaining balance",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = containerFg.copy(alpha = 0.8f),
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = if (settled) "Balance settled" else "Remaining balance",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = containerFg.copy(alpha = 0.78f),
-                    )
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = term.tuitionBalance,
                         style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 38.sp,
+                            fontSize = 36.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = containerFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = term.tuitionDue,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (settled) {
+                            "${formatMoney(term.tuitionPaid)} paid in full"
+                        } else {
+                            "Paid ${formatMoney(term.tuitionPaid)} of ${formatMoney(term.tuitionTotal)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = containerFg.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!settled && term.tuitionDue.isNotBlank()) {
+                        Text(
+                            text = term.tuitionDue,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = containerFg.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.width(12.dp))
 
-                // Expressive 10-lobe Starburst Paid Seal
                 Surface(
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(62.dp),
                     shape = SoftStarburstShape(lobes = 10, depthFraction = 0.085f),
-                    color = accentTone,
+                    color = accent,
                     contentColor = if (settled) colors.onTertiary else colors.onPrimary,
                 ) {
                     Column(
@@ -532,7 +857,7 @@ private fun FinanceTonalAccountCard(
                     ) {
                         Text(
                             text = "$paidPercent%",
-                            style = MaterialTheme.typography.titleMedium.copy(
+                            style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFeatureSettings = "tnum",
                             ),
@@ -545,203 +870,23 @@ private fun FinanceTonalAccountCard(
                 }
             }
 
-            // M3 Expressive Wavy Progress Track
             KoProgressTrack(
                 progress = term.paidFraction,
-                color = accentTone,
-                trackColor = containerFg.copy(alpha = 0.16f),
+                color = accent,
+                trackColor = containerFg.copy(alpha = 0.14f),
             )
-
-            // Crisp 3-column inline ledger figures
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surface.copy(alpha = 0.52f),
-                contentColor = colors.onSurface,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FinanceMicroFigure(
-                        label = "Assessed",
-                        value = formatMoney(term.tuitionTotal),
-                        modifier = Modifier.weight(1f),
-                    )
-                    VerticalDivider(
-                        color = colors.outlineVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(vertical = 2.dp, horizontal = 8.dp),
-                    )
-                    FinanceMicroFigure(
-                        label = "Paid",
-                        value = formatMoney(term.tuitionPaid),
-                        accent = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VerticalDivider(
-                        color = colors.outlineVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(vertical = 2.dp, horizontal = 8.dp),
-                    )
-                    FinanceMicroFigure(
-                        label = "Student Ref",
-                        value = accountId,
-                        modifier = Modifier.weight(0.95f),
-                    )
-                }
-            }
-
-            // Expressive Morphing Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                KoButton(
-                    text = "View SOA PDF",
-                    onClick = onViewSoaPdf,
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    leadingIcon = Icons.Outlined.PictureAsPdf,
-                    modifier = Modifier.weight(1.35f),
-                )
-                KoButton(
-                    text = if (copiedAccountId) "Copied" else "Copy ID",
-                    onClick = onCopyId,
-                    variant = KoButtonVariant.Tonal,
-                    size = KoButtonSize.Medium,
-                    leadingIcon = if (copiedAccountId) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun FinanceMicroFigure(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    accent: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = if (accent) colors.primary else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun InstallmentMilestonesCard(
-    installments: List<InstallmentItem>,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Installment schedule",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                val paidCount = installments.count { it.paid }
-                StatusPill(
-                    text = "$paidCount/${installments.size} cleared",
-                    tone = if (paidCount == installments.size) StatusTone.Success else StatusTone.Primary,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                installments.forEach { inst ->
-                    val bg = if (inst.paid) colors.tertiaryContainer else colors.surfaceContainerHigh
-                    val fg = if (inst.paid) colors.onTertiaryContainer else colors.onSurface
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp),
-                        color = bg,
-                        contentColor = fg,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (inst.paid) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = inst.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                text = inst.amount,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (inst.paid) "Paid" else "Due",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fg.copy(alpha = 0.78f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeeAssessmentLedgerCard(term: BillingTerm) {
+private fun MinimalAssessmentCard(term: BillingTerm) {
     val colors = MaterialTheme.colorScheme
     val feeColors = listOf(
         colors.primary,
         colors.secondary,
         colors.tertiary,
-        colors.primary.copy(alpha = 0.50f),
+        colors.primary.copy(alpha = 0.45f),
     )
     val parsedFees = remember(term.fees) {
         term.fees.map { it to parsePesoAmount(it.amount) }
@@ -750,29 +895,37 @@ private fun FeeAssessmentLedgerCard(term: BillingTerm) {
         parsedFees.sumOf { it.second }.coerceAtLeast(1.0)
     }
 
-    GroupedCard {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerLow,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Assessment breakdown",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f),
+                    text = "Assessment",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "${term.fees.size} items",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
+                    text = formatMoney(term.tuitionTotal),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.onSurface,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+
             if (parsedFees.isEmpty()) {
                 Text(
                     text = "No itemized fees recorded for this term.",
@@ -784,148 +937,338 @@ private fun FeeAssessmentLedgerCard(term: BillingTerm) {
                     weights = parsedFees.map { (it.second / feeSum).toFloat() },
                     colors = parsedFees.indices.map { idx -> feeColors[idx % feeColors.size] },
                 )
-                Spacer(Modifier.height(12.dp))
-                parsedFees.forEachIndexed { index, (fee, amount) ->
-                    val dotColor = feeColors[index % feeColors.size]
-                    val pct = ((amount / feeSum) * 100.0).roundToInt()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = fee.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "$pct%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                        Text(
-                            text = fee.amount,
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(
-                color = colors.outlineVariant.copy(alpha = 0.50f),
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            DetailRow(
-                label = "Total assessment",
-                value = formatMoney(term.tuitionTotal),
-                emphasize = true,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SplitPlannerCard(
-    remainingAmount: Double,
-    dueLabel: String,
-    splitCount: Int,
-    onSelectSplit: (Int) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Balance split planner",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "Estimate equal installments",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = formatMoney(remainingAmount / splitCount),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.primary,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "Full", 2 to "2×", 3 to "3×", 4 to "4×").forEach { (count, label) ->
-                    val selected = splitCount == count
-                    val corner by animateDpAsState(
-                        targetValue = if (selected) 20.dp else 12.dp,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
-                        label = "splitChipCorner",
-                    )
-                    val bg by animateColorAsState(
-                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
-                        animationSpec = KoMotion.color,
-                        label = "splitChipBg",
-                    )
-                    val fg by animateColorAsState(
-                        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                        animationSpec = KoMotion.color,
-                        label = "splitChipFg",
-                    )
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(corner),
-                        color = bg,
-                        contentColor = fg,
-                        onClick = { onSelectSplit(count) },
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    parsedFees.forEachIndexed { index, (fee, _) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(feeColors[index % feeColors.size]),
+                            )
+                            Spacer(Modifier.width(10.dp))
                             Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
+                                text = fee.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = fee.amount,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
                             )
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (splitCount == 1) {
-                    "Single payment clears your balance ($dueLabel)."
-                } else {
-                    "$splitCount equal payments of ${formatMoney(remainingAmount / splitCount)} each."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+        }
+    }
+}
+
+/**
+ * Progressive-disclosure drawer that keeps Installments & Split Planner cleanly tucked away
+ * behind a single serene expandable row with spring-animated morphing corners.
+ */
+@Composable
+private fun MinimalInstallmentAndSplitDrawer(
+    term: BillingTerm,
+    expanded: Boolean,
+    splitCount: Int,
+    onToggleExpand: () -> Unit,
+    onSelectSplit: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val corner by animateDpAsState(
+        targetValue = if (expanded) 26.dp else 22.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+        label = "drawerCorner",
+    )
+    val paidCount = term.installments.count { it.paid }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f)),
+        shape = RoundedCornerShape(corner),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = SquircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.primary,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (term.isSettled) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Installments & split plan",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (term.installments.isNotEmpty()) {
+                            "$paidCount of ${term.installments.size} milestones cleared"
+                        } else {
+                            "Estimate ${splitCount}× payments of ${formatMoney(term.tuitionBalanceAmount / splitCount)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.8f, stiffness = 360f)),
+                exit = fadeOut(tween(120)) + shrinkVertically(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (term.installments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            term.installments.forEach { inst ->
+                                val bg = if (inst.paid) colors.tertiaryContainer else colors.surfaceContainerHigh
+                                val fg = if (inst.paid) colors.onTertiaryContainer else colors.onSurface
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = bg,
+                                    contentColor = fg,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = inst.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = fg.copy(alpha = 0.8f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = inst.amount,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!term.isSettled && term.tuitionBalanceAmount > 0.0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Split remaining balance",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "${formatMoney(term.tuitionBalanceAmount / splitCount)} / pay",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = colors.primary,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(1 to "Full", 2 to "2×", 3 to "3×", 4 to "4×").forEach { (count, label) ->
+                                    val selected = splitCount == count
+                                    val chipCorner by animateDpAsState(
+                                        targetValue = if (selected) 20.dp else 12.dp,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+                                        label = "splitCorner$count",
+                                    )
+                                    val bg by animateColorAsState(
+                                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                        animationSpec = KoMotion.color,
+                                        label = "splitBg$count",
+                                    )
+                                    val fg by animateColorAsState(
+                                        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        animationSpec = KoMotion.color,
+                                        label = "splitFg$count",
+                                    )
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(chipCorner),
+                                        color = bg,
+                                        contentColor = fg,
+                                        onClick = { onSelectSplit(count) },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(text = label, style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BillingTermsArchiveSheet(
+    terms: List<BillingTerm>,
+    activeTermId: String,
+    onSelectTerm: (BillingTerm) -> Unit,
+    onViewTermSoa: (BillingTerm) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    KoBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "BILLING TERMS",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "Current & past semesters",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            terms.forEach { term ->
+                val isSelected = term.id == activeTermId
+                val interaction = remember { MutableInteractionSource() }
+                val scale = pressScale(interaction, 0.985f)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    shape = if (isSelected) NotchShape else RoundedCornerShape(22.dp),
+                    color = if (isSelected) colors.primaryContainer.copy(alpha = 0.45f) else colors.surfaceContainerLow,
+                    border = if (isSelected) BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.45f)) else null,
+                    onClick = { onSelectTerm(term) },
+                    interactionSource = interaction,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = term.termFull,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Paid ${formatMoney(term.tuitionPaid)} of ${formatMoney(term.tuitionTotal)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            StatusPill(
+                                text = if (term.isSettled) "Settled" else term.tuitionBalance,
+                                tone = if (term.isSettled) StatusTone.Success else StatusTone.Primary,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "${term.payments.size} payments",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Surface(
+                                onClick = { onViewTermSoa(term) },
+                                shape = CircleShape,
+                                color = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Text("SOA PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -937,7 +1280,40 @@ private fun TermPaymentsSection(
 ) {
     val colors = MaterialTheme.colorScheme
     if (term.payments.isEmpty()) {
-        InfoNote("No posted payments recorded yet for ${term.termFull}.")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = SquircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Text(
+                    text = "No posted payments yet",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Payments for ${term.termLabel} will appear here once posted by Cashier.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
         return
     }
 
@@ -953,11 +1329,11 @@ private fun TermPaymentsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectPayment(payment.reference) }
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(40.dp),
                     shape = SquircleShape,
                     color = colors.tertiaryContainer,
                     contentColor = colors.onTertiaryContainer,
@@ -966,7 +1342,7 @@ private fun TermPaymentsSection(
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -975,6 +1351,7 @@ private fun TermPaymentsSection(
                     Text(
                         text = payment.method,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1002,152 +1379,6 @@ private fun TermPaymentsSection(
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BillingHistoryArchiveSection(
-    terms: List<BillingTerm>,
-    activeTermId: String,
-    onInspectTerm: (BillingTerm) -> Unit,
-    onViewTermSoa: (BillingTerm) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val totalAssessedAll = remember(terms) { terms.sumOf { it.tuitionTotal } }
-    val totalPaidAll = remember(terms) { terms.sumOf { it.tuitionPaid } }
-    val settledCount = remember(terms) { terms.count { it.isSettled } }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Multi-semester lifetime ledger banner
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.65f),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.History,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${terms.size} billed semesters · $settledCount settled",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "Total paid ${formatMoney(totalPaidAll)} of ${formatMoney(totalAssessedAll)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        terms.forEach { term ->
-            val isSelected = term.id == activeTermId
-            val interactionSource = remember { MutableInteractionSource() }
-            val scale = pressScale(interactionSource, pressedScale = 0.985f)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                shape = RoundedCornerShape(20.dp),
-                color = if (isSelected) colors.surfaceContainerHigh else colors.surfaceContainerLow,
-                border = BorderStroke(
-                    width = if (isSelected) 1.5.dp else 1.dp,
-                    color = if (isSelected) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.45f),
-                ),
-                onClick = { onInspectTerm(term) },
-                interactionSource = interactionSource,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 15.dp, vertical = 13.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = term.termFull,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "Assessed ${formatMoney(term.tuitionTotal)} · Paid ${formatMoney(term.tuitionPaid)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(
-                            text = if (term.isSettled) "Settled" else term.tuitionBalance,
-                            tone = if (term.isSettled) StatusTone.Success else StatusTone.Primary,
-                        )
-                    }
-
-                    KoProgressTrack(
-                        progress = term.paidFraction,
-                        color = if (term.isSettled) colors.tertiary else colors.primary,
-                        trackColor = colors.surfaceContainerHighest,
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "${term.payments.size} payments · ${term.fees.size} fee items",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Surface(
-                            onClick = { onViewTermSoa(term) },
-                            shape = CircleShape,
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PictureAsPdf,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = "SOA PDF",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -1204,8 +1435,9 @@ private fun SoaPdfViewerSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Statement of Account (PDF)",
+                        text = "Statement of Account",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                     )
                     Text(
@@ -1222,7 +1454,6 @@ private fun SoaPdfViewerSheet(
                 )
             }
 
-            // Native rendered A4 PDF Preview
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1237,17 +1468,11 @@ private fun SoaPdfViewerSheet(
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(
-                                    text = "Rendering A4 Statement of Account…",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.onSurfaceVariant,
-                                )
-                                KoProgressTrack(progress = null, modifier = Modifier.width(180.dp))
-                            }
+                            Text(
+                                text = "Rendering Statement of Account…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
                     }
 
@@ -1256,23 +1481,23 @@ private fun SoaPdfViewerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            pages.forEachIndexed { pageIndex, pageBitmap ->
+                            pages.forEachIndexed { idx, bitmap ->
                                 Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(595f / 842f),
+                                    modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                     color = Color.White,
                                     shadowElevation = 2.dp,
                                 ) {
                                     Image(
-                                        bitmap = pageBitmap,
-                                        contentDescription = "SOA PDF page ${pageIndex + 1}",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        bitmap = bitmap,
+                                        contentDescription = "Statement of Account page ${idx + 1}",
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat()),
                                     )
                                 }
                             }
@@ -1280,29 +1505,15 @@ private fun SoaPdfViewerSheet(
                     }
 
                     else -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = spec.eyebrow,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.primary,
-                            )
-                            Text(text = spec.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = spec.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Tap Open PDF below to view your generated A4 Statement of Account.",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
-                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                            DetailRow(label = spec.highlightLabel, value = spec.highlightValue, emphasize = true)
-                            spec.rows.forEach { row ->
-                                DetailRow(label = row.label, value = row.value)
-                            }
                         }
                     }
                 }
@@ -1313,12 +1524,12 @@ private fun SoaPdfViewerSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KoButton(
-                    text = "Open PDF App",
+                    text = "Open PDF",
                     onClick = onOpenExternal,
                     variant = KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,
                     leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.weight(1.2f),
                 )
                 KoButton(
                     text = "Share / Save",
@@ -1339,34 +1550,29 @@ private fun ExpressiveFeeBreakdownBar(
     colors: List<Color>,
     modifier: Modifier = Modifier,
 ) {
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val animatedScale by animateFloatAsState(
+    val progress by animateFloatAsState(
         targetValue = 1f,
         animationSpec = KoMotion.gentle,
-        label = "feeBarReveal",
+        label = "feeBar",
     )
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(10.dp),
+            .height(9.dp)
+            .clip(CircleShape),
     ) {
-        val totalW = size.width
-        val h = size.height
-        val radius = CornerRadius(h / 2f, h / 2f)
-        drawRoundRect(color = trackColor, size = size, cornerRadius = radius)
-        val gap = 4.dp.toPx()
-        val usable = (totalW - gap * (weights.size - 1).coerceAtLeast(0)).coerceAtLeast(1f)
+        val gap = 3.dp.toPx()
+        val totalGap = gap * (weights.size - 1).coerceAtLeast(0)
+        val usable = (size.width - totalGap).coerceAtLeast(0f) * progress
         var x = 0f
         weights.forEachIndexed { idx, w ->
-            val segW = (usable * w.coerceAtLeast(0.02f) * animatedScale).coerceAtMost(totalW - x)
-            if (segW > 0f) {
-                drawRoundRect(
-                    color = colors[idx],
-                    topLeft = Offset(x, 0f),
-                    size = Size(segW, h),
-                    cornerRadius = radius,
-                )
-            }
+            val segW = (usable * w.coerceAtLeast(0f)).coerceAtLeast(4.dp.toPx())
+            drawRoundRect(
+                color = colors.getOrElse(idx) { Color.Gray },
+                topLeft = Offset(x, 0f),
+                size = Size(segW, size.height),
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+            )
             x += segW + gap
         }
     }

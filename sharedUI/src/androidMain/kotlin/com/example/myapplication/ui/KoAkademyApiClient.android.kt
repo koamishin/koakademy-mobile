@@ -4,6 +4,8 @@ import com.example.myapplication.portal.AdminAiReply
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminTuitionReceiptAttachment
+import com.example.myapplication.portal.AdminTuitionRequestMeta
 import com.example.myapplication.portal.AdminAuditLogItem
 import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminCampusRoom
@@ -1087,6 +1089,33 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             statusStr.contains("return") || statusStr.contains("reject") -> AdminApprovalStatus.Returned
             else -> AdminApprovalStatus.Pending
         }
+        val trObj = item.obj("tuition_request")
+        val tuitionRequestMeta = trObj?.let { tr ->
+            val receipts = tr.arr("receipts").filterIsInstance<KoJson.Obj>().mapIndexed { rIdx, r ->
+                AdminTuitionReceiptAttachment(
+                    id = r.str("id")?.toLongOrNull() ?: (rIdx + 1L),
+                    receiptNumber = r.str("receipt_number")?.trim().orEmpty(),
+                    amount = r.str("amount")?.toDoubleOrNull(),
+                    fileName = r.str("file_name")?.trim()?.takeIf { it.isNotEmpty() },
+                    mimeType = r.str("mime_type")?.trim()?.takeIf { it.isNotEmpty() },
+                    imageUrl = r.str("image_url")?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            }
+            AdminTuitionRequestMeta(
+                requestId = tr.str("id")?.toLongOrNull() ?: 0L,
+                concernType = tr.str("concern_type")?.trim()?.ifEmpty { "missing_payment" } ?: "missing_payment",
+                amount = tr.str("amount")?.toDoubleOrNull(),
+                receiptNumber = tr.str("receipt_number")?.trim()?.takeIf { it.isNotEmpty() },
+                schoolYear = tr.str("school_year")?.trim().orEmpty(),
+                semester = tr.int("semester", default = 1),
+                requestStatus = tr.str("request_status")?.trim()?.ifEmpty { "pending" } ?: "pending",
+                reviewerName = tr.str("reviewer_name")?.trim()?.takeIf { it.isNotEmpty() },
+                overallTuition = tr.str("overall_tuition")?.toDoubleOrNull(),
+                paidBefore = tr.str("paid_before")?.toDoubleOrNull(),
+                balanceBefore = tr.str("balance_before")?.toDoubleOrNull(),
+                receipts = receipts,
+            )
+        }
         AdminApprovalItem(
             id = item.str("id")?.trim()?.ifEmpty { "APR-${idx + 1}" } ?: "APR-${idx + 1}",
             studentName = item.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
@@ -1098,6 +1127,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             submittedAt = item.str("submitted_at")?.trim()?.ifEmpty { "Today" } ?: "Today",
             urgent = item.bool("urgent", default = false),
             status = status,
+            tuitionRequest = tuitionRequestMeta,
         )
     }
     val broadcasts = data.arr("broadcasts").filterIsInstance<KoJson.Obj>().mapIndexed { idx, b ->
@@ -1428,11 +1458,23 @@ actual suspend fun decideAdminApproval(
     approvalId: String,
     decision: String,
     note: String?,
+    approvedAmount: Double?,
+    paymentMethod: String?,
+    referenceNumber: String?,
 ): Result<String> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val fields = linkedMapOf<String, KoJson>("decision" to KoJson.Str(decision))
     if (!note.isNullOrBlank()) {
         fields["note"] = KoJson.Str(note.trim())
+    }
+    if (approvedAmount != null && approvedAmount > 0.0) {
+        fields["approved_amount"] = KoJson.Num(approvedAmount.toString())
+    }
+    if (!paymentMethod.isNullOrBlank()) {
+        fields["payment_method"] = KoJson.Str(paymentMethod.trim())
+    }
+    if (!referenceNumber.isNullOrBlank()) {
+        fields["reference_number"] = KoJson.Str(referenceNumber.trim())
     }
     val res = executeApiRequest(
         endpoint = "$cleanBase/api/v1/admin/approvals/${URLEncoder.encode(approvalId, "UTF-8")}/decide",
@@ -2477,22 +2519,28 @@ internal fun executeMultipartApiRequest(
     filePart: MultipartFilePart,
     connectTimeoutMs: Int = 15_000,
     readTimeoutMs: Int = 45_000,
+): ApiHttpResponse = executeMultiFileMultipartApiRequest(
+    endpoint = endpoint,
+    bearerToken = bearerToken,
+    fields = fields.entries.map { it.key to it.value },
+    fileParts = listOf(filePart),
+    connectTimeoutMs = connectTimeoutMs,
+    readTimeoutMs = readTimeoutMs,
+)
+
+internal fun executeMultiFileMultipartApiRequest(
+    endpoint: String,
+    bearerToken: String,
+    fields: List<Pair<String, String>> = emptyList(),
+    fileParts: List<MultipartFilePart> = emptyList(),
+    connectTimeoutMs: Int = 15_000,
+    readTimeoutMs: Int = 45_000,
 ): ApiHttpResponse {
     val startedAt = System.currentTimeMillis()
     val timestamp = currentTimestampLabel()
     val boundary = "----KoAkademyUpload${System.currentTimeMillis()}${System.nanoTime()}"
     var conn: HttpURLConnection? = null
     return try {
-        val safeFileName = filePart.fileName
-            .replace("\r", "")
-            .replace("\n", "")
-            .replace("\"", "_")
-            .ifBlank { "upload.bin" }
-        val safeContentType = filePart.contentType
-            .replace("\r", "")
-            .replace("\n", "")
-            .ifBlank { "application/octet-stream" }
-
         conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
@@ -2517,16 +2565,29 @@ internal fun executeMultipartApiRequest(
                     out.write(partHeader.toByteArray(Charsets.UTF_8))
                 }
 
-                val safeField = filePart.fieldName.replace("\r", "").replace("\n", "").replace("\"", "")
-                val fileHeader = buildString {
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Disposition: form-data; name=\"").append(safeField)
-                    append("\"; filename=\"").append(safeFileName).append("\"\r\n")
-                    append("Content-Type: ").append(safeContentType).append("\r\n\r\n")
+                fileParts.forEach { filePart ->
+                    val safeFileName = filePart.fileName
+                        .replace("\r", "")
+                        .replace("\n", "")
+                        .replace("\"", "_")
+                        .ifBlank { "upload.bin" }
+                    val safeContentType = filePart.contentType
+                        .replace("\r", "")
+                        .replace("\n", "")
+                        .ifBlank { "application/octet-stream" }
+                    val safeField = filePart.fieldName.replace("\r", "").replace("\n", "").replace("\"", "")
+                    val fileHeader = buildString {
+                        append("--").append(boundary).append("\r\n")
+                        append("Content-Disposition: form-data; name=\"").append(safeField)
+                        append("\"; filename=\"").append(safeFileName).append("\"\r\n")
+                        append("Content-Type: ").append(safeContentType).append("\r\n\r\n")
+                    }
+                    out.write(fileHeader.toByteArray(Charsets.UTF_8))
+                    out.write(filePart.bytes)
+                    out.write("\r\n".toByteArray(Charsets.UTF_8))
                 }
-                out.write(fileHeader.toByteArray(Charsets.UTF_8))
-                out.write(filePart.bytes)
-                out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+
+                out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
                 out.flush()
             }
         }

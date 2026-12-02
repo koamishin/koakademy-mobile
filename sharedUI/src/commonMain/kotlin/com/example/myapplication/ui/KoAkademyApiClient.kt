@@ -176,6 +176,9 @@ expect suspend fun decideAdminApproval(
     approvalId: String,
     decision: String,
     note: String? = null,
+    approvedAmount: Double? = null,
+    paymentMethod: String? = null,
+    referenceNumber: String? = null,
 ): Result<String>
 
 /** Publishes a campus-wide announcement via `POST /api/v1/admin/broadcasts`. */

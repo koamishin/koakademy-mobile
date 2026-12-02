@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminCampusRoom
 import com.example.myapplication.portal.AdminDeskSummary
 import com.example.myapplication.portal.AdminFinanceSummary
@@ -69,6 +70,7 @@ import com.example.myapplication.portal.AdminTermContext
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.CalendarBadgeShape
 import com.example.myapplication.ui.theme.CloverShape
@@ -248,6 +250,8 @@ fun AdminRoleDeskCard(
 @Composable
 fun AdminFinanceExpressiveSection(
     finance: AdminFinanceSummary,
+    pendingTuitionRequests: List<AdminApprovalItem> = emptyList(),
+    onReviewTuitionRequest: ((AdminApprovalItem) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     var mode by remember { mutableStateOf("Collection") }
@@ -367,11 +371,74 @@ fun AdminFinanceExpressiveSection(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Text(
-                            text = "Open Tuition Requests and Active Holds appear directly inside your Inbox tab for one-tap biometric resolution.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                        if (pendingTuitionRequests.isNotEmpty() && onReviewTuitionRequest != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pendingTuitionRequests.forEach { req ->
+                                    val meta = req.tuitionRequest
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable { onReviewTuitionRequest(req) },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = colors.surfaceContainerHigh,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "${req.studentName} · ${req.id}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = meta?.receiptNumber?.let { "Receipt #$it · Tap to verify & deduct" }
+                                                        ?: req.title.removePrefix("Tuition Request · "),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                meta?.amount?.let { amt ->
+                                                    Text(
+                                                        text = "−${formatTuitionAmount(amt)}",
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontFeatureSettings = "tnum",
+                                                        ),
+                                                        color = colors.primary,
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Outlined.ChevronRight,
+                                                    contentDescription = "Review request",
+                                                    tint = colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Open Tuition Requests and Active Holds appear directly inside your Inbox tab for one-tap biometric resolution.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

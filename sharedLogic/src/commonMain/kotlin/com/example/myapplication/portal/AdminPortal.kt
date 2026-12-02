@@ -55,6 +55,35 @@ data class ParsedStudentScan(
         get() = !studentId.isNullOrBlank() || !email.isNullOrBlank()
 }
 
+/** Receipt proof submitted by a student alongside a tuition update request. */
+data class AdminTuitionReceiptAttachment(
+    val id: Long,
+    val receiptNumber: String,
+    val amount: Double? = null,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val imageUrl: String? = null,
+)
+
+/** Financial ledger context attached to a student tuition update request approval. */
+data class AdminTuitionRequestMeta(
+    val requestId: Long,
+    val concernType: String = "missing_payment",
+    val amount: Double? = null,
+    val receiptNumber: String? = null,
+    val schoolYear: String = "",
+    val semester: Int = 1,
+    val requestStatus: String = "pending",
+    val reviewerName: String? = null,
+    val overallTuition: Double? = null,
+    val paidBefore: Double? = null,
+    val balanceBefore: Double? = null,
+    val receipts: List<AdminTuitionReceiptAttachment> = emptyList(),
+) {
+    val isMissingPayment: Boolean
+        get() = concernType == "missing_payment"
+}
+
 /** An actionable approval item (enrollment, clearance, financial override, registrar document). */
 data class AdminApprovalItem(
     val id: String,
@@ -69,6 +98,7 @@ data class AdminApprovalItem(
     val status: AdminApprovalStatus = AdminApprovalStatus.Pending,
     val signedByBiometric: Boolean = false,
     val decisionNote: String? = null,
+    val tuitionRequest: AdminTuitionRequestMeta? = null,
 )
 
 /** A recorded campus gate, library, or event QR verification scan. */
@@ -586,6 +616,38 @@ val SampleAdminPortal = AdminPortalData(
     serverHealthLabel = "All campus services healthy",
     approvals = listOf(
         AdminApprovalItem(
+            id = "TUR-204",
+            studentName = "Ada Santos",
+            studentId = "2024-00123",
+            program = "2026–2027 · 1st Sem",
+            category = AdminApprovalCategory.Finance,
+            title = "Tuition Request · Payment Not Reflected",
+            detail = "OR #GCASH-2026-88341 · Paid ₱4,500.00 via GCash Bills Payment on Oct 19 for Prelim installment; still unposted on ledger.",
+            submittedAt = "12m ago",
+            urgent = true,
+            tuitionRequest = AdminTuitionRequestMeta(
+                requestId = 204L,
+                concernType = "missing_payment",
+                amount = 4_500.0,
+                receiptNumber = "GCASH-2026-88341",
+                schoolYear = "2026-2027",
+                semester = 1,
+                requestStatus = "pending",
+                overallTuition = 42_600.0,
+                paidBefore = 30_150.0,
+                balanceBefore = 12_450.0,
+                receipts = listOf(
+                    AdminTuitionReceiptAttachment(
+                        id = 101L,
+                        receiptNumber = "GCASH-2026-88341",
+                        amount = 4_500.0,
+                        fileName = "gcash_receipt_oct19.jpg",
+                        mimeType = "image/jpeg",
+                    ),
+                ),
+            ),
+        ),
+        AdminApprovalItem(
             id = "APR-1042",
             studentName = "Ada Santos",
             studentId = "2024-00123",
@@ -593,7 +655,7 @@ val SampleAdminPortal = AdminPortalData(
             category = AdminApprovalCategory.Enrollment,
             title = "Late subject add · CS 204 Lab",
             detail = "Department chair endorsed; 21/24 units within load cap.",
-            submittedAt = "12m ago",
+            submittedAt = "25m ago",
             urgent = true,
         ),
         AdminApprovalItem(
@@ -608,15 +670,26 @@ val SampleAdminPortal = AdminPortalData(
             urgent = true,
         ),
         AdminApprovalItem(
-            id = "APR-1039",
+            id = "TUR-201",
             studentName = "Clarisse Mendoza",
             studentId = "2022-00412",
-            program = "BSA 4A",
+            program = "2026–2027 · 1st Sem",
             category = AdminApprovalCategory.Finance,
-            title = "Academic scholarship tuition waiver",
-            detail = "Dean's Lister 50% tuition grant · GWA 1.28 verified.",
+            title = "Tuition Request · Discount Concern",
+            detail = "Dean's Lister 50% academic grant (₱5,000.00) not yet deducted from overall assessment.",
             submittedAt = "1h ago",
             urgent = false,
+            tuitionRequest = AdminTuitionRequestMeta(
+                requestId = 201L,
+                concernType = "discount",
+                amount = 5_000.0,
+                schoolYear = "2026-2027",
+                semester = 1,
+                requestStatus = "pending",
+                overallTuition = 39_800.0,
+                paidBefore = 24_800.0,
+                balanceBefore = 15_000.0,
+            ),
         ),
         AdminApprovalItem(
             id = "APR-1036",

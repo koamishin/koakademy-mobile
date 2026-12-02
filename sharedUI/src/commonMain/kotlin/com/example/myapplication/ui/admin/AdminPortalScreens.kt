@@ -124,6 +124,7 @@ import com.example.myapplication.ui.HapticPattern
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
 import com.example.myapplication.ui.decideAdminApproval
+import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.PortalTab
@@ -783,6 +784,15 @@ fun AdminOverviewScreen(
 
     // Progressive Disclosure Sheet 4: Expressive Finance Pulse
     if (showFinanceSheet) {
+        val pendingTuitionApprovals = approvals.filter {
+            it.status == AdminApprovalStatus.Pending && it.tuitionRequest != null
+        }
+        val deducted = portalState.adminDeductedTotal
+        val adjustedFinance = data.financeSummary.copy(
+            totalCollected = data.financeSummary.totalCollected + deducted,
+            totalOutstanding = (data.financeSummary.totalOutstanding - deducted).coerceAtLeast(0.0),
+            openTuitionRequests = pendingTuitionApprovals.size.takeIf { it > 0 } ?: data.financeSummary.openTuitionRequests,
+        )
         KoBottomSheet(
             onDismissRequest = { showFinanceSheet = false },
         ) {
@@ -799,7 +809,14 @@ fun AdminOverviewScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
-                AdminFinanceExpressiveSection(finance = data.financeSummary)
+                AdminFinanceExpressiveSection(
+                    finance = adjustedFinance,
+                    pendingTuitionRequests = pendingTuitionApprovals,
+                    onReviewTuitionRequest = {
+                        showFinanceSheet = false
+                        onOpenTab(PortalTab.AdminApprovals)
+                    },
+                )
             }
         }
     }
@@ -1141,12 +1158,24 @@ fun AdminApprovalsScreen(
 
     var returnTarget by remember { mutableStateOf<AdminApprovalItem?>(null) }
     var returnNote by remember { mutableStateOf("") }
+    var tuitionReviewTarget by remember { mutableStateOf<AdminApprovalItem?>(null) }
     var replyTargetId by remember { mutableStateOf<String?>(null) }
     var replyDraft by remember { mutableStateOf("") }
     var showAllTicketsSheet by remember { mutableStateOf(false) }
 
-    fun submitApprovalDecision(item: AdminApprovalItem, status: AdminApprovalStatus, biometric: Boolean, note: String?) {
+    fun submitApprovalDecision(
+        item: AdminApprovalItem,
+        status: AdminApprovalStatus,
+        biometric: Boolean,
+        note: String?,
+        approvedAmount: Double? = null,
+        paymentMethod: String? = null,
+        referenceNumber: String? = null,
+    ) {
         portalState.updateAdminApproval(item.id, status, biometric, note)
+        if (status == AdminApprovalStatus.Approved && approvedAmount != null && approvedAmount > 0.0) {
+            portalState.adminDeductedTotal += approvedAmount
+        }
         platformActions.performHapticFeedback(
             if (status == AdminApprovalStatus.Approved) HapticPattern.Success else HapticPattern.Tick,
         )
@@ -1154,12 +1183,29 @@ fun AdminApprovalsScreen(
         val apiDecision = if (status == AdminApprovalStatus.Approved) "approved" else "returned"
         if (isLive) {
             scope.launch {
-                decideAdminApproval(institution.serverUrl, authToken.orEmpty(), item.id, apiDecision, note)
+                decideAdminApproval(
+                    serverUrl = institution.serverUrl,
+                    token = authToken.orEmpty(),
+                    approvalId = item.id,
+                    decision = apiDecision,
+                    note = note,
+                    approvedAmount = approvedAmount,
+                    paymentMethod = paymentMethod,
+                    referenceNumber = referenceNumber,
+                )
                     .onSuccess { msg -> feedback = msg }
                     .onFailure { err -> feedback = "Saved locally (server: ${err.message})" }
             }
         } else {
-            feedback = if (status == AdminApprovalStatus.Approved) {
+            feedback = if (status == AdminApprovalStatus.Approved && approvedAmount != null && approvedAmount > 0.0) {
+                val meta = item.tuitionRequest
+                val newBal = meta?.balanceBefore?.let { (it - approvedAmount).coerceAtLeast(0.0) }
+                if (newBal != null) {
+                    "Approved & deducted ${formatTuitionAmount(approvedAmount)} from ${item.studentName}'s tuition. New balance: ${formatTuitionAmount(newBal)}."
+                } else {
+                    "Approved & deducted ${formatTuitionAmount(approvedAmount)} for ${item.studentName}."
+                }
+            } else if (status == AdminApprovalStatus.Approved) {
                 "Approved ${item.studentName}'s request."
             } else {
                 "Returned ${item.id}."
@@ -1433,11 +1479,18 @@ fun AdminApprovalsScreen(
 
                     when (activeItem) {
                         is UnifiedInboxItem.Approval -> {
+                            val tuitionMeta = activeItem.item.tuitionRequest
+                            if (tuitionMeta != null) {
+                                AdminTuitionDeductionPreviewStrip(meta = tuitionMeta)
+                                Spacer(Modifier.height(2.dp))
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = {
                                         val item = activeItem.item
-                                        if (requireBiometric) {
+                                        if (item.tuitionRequest != null) {
+                                            tuitionReviewTarget = item
+                                        } else if (requireBiometric) {
                                             platformActions.authenticateWithPasskeyOrDeviceLock(
                                                 title = "Approve ${item.id}",
                                                 subtitle = "${item.title} · ${item.studentName}",
@@ -1450,15 +1503,19 @@ fun AdminApprovalsScreen(
                                             submitApprovalDecision(item, AdminApprovalStatus.Approved, false, null)
                                         }
                                     },
-                                    modifier = Modifier.weight(1.3f).height(48.dp),
+                                    modifier = Modifier.weight(1.35f).height(48.dp),
                                 ) {
                                     Icon(
-                                        imageVector = if (requireBiometric) Icons.Outlined.Fingerprint else Icons.Outlined.CheckCircle,
+                                        imageVector = when {
+                                            tuitionMeta != null -> Icons.Outlined.Payments
+                                            requireBiometric -> Icons.Outlined.Fingerprint
+                                            else -> Icons.Outlined.CheckCircle
+                                        },
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Approve")
+                                    Text(if (tuitionMeta != null) "Review & Deduct" else "Approve")
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -1466,7 +1523,7 @@ fun AdminApprovalsScreen(
                                         returnNote = ""
                                     },
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier.weight(0.95f).height(48.dp),
                                 ) {
                                     Text("Return")
                                 }
@@ -1556,11 +1613,24 @@ fun AdminApprovalsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = entry.time,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                            val tuitionAmt = (entry as? UnifiedInboxItem.Approval)?.item?.tuitionRequest?.amount
+                            Column(horizontalAlignment = Alignment.End) {
+                                if (tuitionAmt != null) {
+                                    Text(
+                                        text = "−${formatTuitionAmount(tuitionAmt)}",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = colors.primary,
+                                    )
+                                }
+                                Text(
+                                    text = entry.time,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
                         }
                         if (idx < remainingItems.lastIndex) {
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -1596,6 +1666,59 @@ fun AdminApprovalsScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("Audit CSV")
             }
+        }
+    }
+
+    tuitionReviewTarget?.let { target ->
+        val meta = target.tuitionRequest
+        if (meta != null) {
+            AdminTuitionDeductionSheet(
+                item = target,
+                meta = meta,
+                requireBiometric = requireBiometric,
+                onApproveAndDeduct = { approvedAmount, paymentMethod, referenceNumber, note ->
+                    if (requireBiometric) {
+                        platformActions.authenticateWithPasskeyOrDeviceLock(
+                            title = "Approve & Deduct ${formatTuitionAmount(approvedAmount)}",
+                            subtitle = "${target.studentName} · ${target.id}",
+                            onSuccess = {
+                                tuitionReviewTarget = null
+                                submitApprovalDecision(
+                                    item = target,
+                                    status = AdminApprovalStatus.Approved,
+                                    biometric = true,
+                                    note = note,
+                                    approvedAmount = approvedAmount,
+                                    paymentMethod = paymentMethod,
+                                    referenceNumber = referenceNumber,
+                                )
+                            },
+                            onError = { err -> feedback = err },
+                        )
+                    } else {
+                        tuitionReviewTarget = null
+                        submitApprovalDecision(
+                            item = target,
+                            status = AdminApprovalStatus.Approved,
+                            biometric = false,
+                            note = note,
+                            approvedAmount = approvedAmount,
+                            paymentMethod = paymentMethod,
+                            referenceNumber = referenceNumber,
+                        )
+                    }
+                },
+                onReturn = { reason ->
+                    tuitionReviewTarget = null
+                    submitApprovalDecision(
+                        item = target,
+                        status = AdminApprovalStatus.Returned,
+                        biometric = false,
+                        note = reason,
+                    )
+                },
+                onDismiss = { tuitionReviewTarget = null },
+            )
         }
     }
 
