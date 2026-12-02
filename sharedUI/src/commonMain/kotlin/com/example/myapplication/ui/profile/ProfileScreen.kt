@@ -76,6 +76,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
@@ -312,6 +313,7 @@ fun ProfileScreen(
     var studentPersonalEditSection by rememberSaveable { mutableStateOf<StudentPersonalEditSection?>(null) }
     var showEditFacultySheet by rememberSaveable { mutableStateOf(false) }
     var showActiveDevicesSheet by rememberSaveable { mutableStateOf(false) }
+    var showHelpDeskSheet by rememberSaveable { mutableStateOf(false) }
     var showPushSheet by rememberSaveable { mutableStateOf(false) }
     var showPasskeySheet by rememberSaveable { mutableStateOf(false) }
     var showAuthenticatorSheet by rememberSaveable { mutableStateOf(false) }
@@ -747,6 +749,7 @@ fun ProfileScreen(
                             updateRepo = updateRepo,
                             onCheckForUpdates = onCheckForUpdates,
                             recentErrorCount = recordedErrorEntries.size,
+                            onOpenHelpDesk = { showHelpDeskSheet = true },
                             onOpenErrorLog = { showErrorLogSheet = true },
                             onOpenPush = { showPushSheet = true },
                             onOpenDialog = { dialog = it },
@@ -1013,6 +1016,23 @@ fun ProfileScreen(
             onDismiss = { inspectedError = null },
             onRetry = { refreshNonce++ },
             onSignInAgain = onSignOut,
+        )
+    }
+
+    if (showHelpDeskSheet) {
+        StudentHelpDeskSheet(
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            institutionName = institution.name,
+            supportEmail = institution.supportEmail.takeIf { it.isNotBlank() },
+            onEmailSupport = {
+                platformActions.openEmail(
+                    email = institution.supportEmail,
+                    subject = "Campus Support Inquiry (${account.id})",
+                    body = "Institution: ${institution.name}\nAccount ID: ${account.id}\n\n",
+                )
+            },
+            onDismiss = { showHelpDeskSheet = false },
         )
     }
 
@@ -2521,6 +2541,7 @@ private fun PreferencesTabContent(
     updateRepo: String,
     onCheckForUpdates: (() -> Unit)?,
     recentErrorCount: Int,
+    onOpenHelpDesk: () -> Unit,
     onOpenErrorLog: () -> Unit,
     onOpenPush: () -> Unit,
     onOpenDialog: (ProfileDialog) -> Unit,
@@ -2719,9 +2740,18 @@ private fun PreferencesTabContent(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ExpressiveSectionHeader(title = "Support & about")
         val hasUpdates = onCheckForUpdates != null && updateRepo.isNotBlank()
-        val supportCount = if (hasUpdates) 5 else 4
+        val supportCount = if (hasUpdates) 6 else 5
         var idx = 0
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.Outlined.SupportAgent,
+                iconContainer = colors.primaryContainer,
+                iconTint = colors.onPrimaryContainer,
+                title = "Help Desk & support tickets",
+                subtitle = "Submit tickets & reply to Registrar, Finance, IT, or Academic",
+                onClick = onOpenHelpDesk,
+            )
             ExpressiveActionTile(
                 shape = expressiveSegmentedShape(idx++, supportCount),
                 icon = Icons.Outlined.BugReport,
