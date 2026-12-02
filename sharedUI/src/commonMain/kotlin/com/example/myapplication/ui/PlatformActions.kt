@@ -171,6 +171,12 @@ interface PlatformActions {
     /** Opens an OAuth sign-in URL in the platform's native browser / themed Custom Tab. */
     fun openExternalAuthUrl(url: String, toolbarColorArgb: Int? = null) {}
 
+    /** Launches an external URI such as an `otpauth://` authenticator setup link. Returns true if handled. */
+    fun openExternalUri(uri: String): Boolean = false
+
+    /** Decodes a `data:image/...;base64,...` URI into a Compose [ImageBitmap], or null if invalid. */
+    fun decodeBase64Image(dataUri: String): ImageBitmap? = null
+
     /** Plain HTTPS GET used by the self-update checker. Returns null on any failure. */
     suspend fun httpGetText(url: String): String? = null
 

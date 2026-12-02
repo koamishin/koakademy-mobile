@@ -20,6 +20,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -39,6 +40,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
+import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import android.os.VibrationEffect
@@ -934,6 +936,32 @@ private class AndroidPlatformActions(
         }
         startSafely(intent)
     }
+
+    override fun openExternalUri(uri: String): Boolean {
+        val parsed = runCatching { Uri.parse(uri.trim()) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if (scheme != "otpauth" && scheme != "https" && scheme != "http") return false
+        val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+            if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            val act = activity
+            if (act != null) {
+                act.startActivity(intent)
+            } else {
+                context.startActivity(intent)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun decodeBase64Image(dataUri: String): ImageBitmap? = runCatching {
+        val cleaned = dataUri.trim()
+        val payload = if (cleaned.contains(",")) cleaned.substringAfter(",") else cleaned
+        if (payload.isBlank()) return null
+        val bytes = Base64.decode(payload, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
 
     override suspend fun getGoogleIdToken(serverClientId: String): NativeCredentialResult {
         val act = activity ?: return NativeCredentialResult.Failure("No active window available for Google sign-in.")

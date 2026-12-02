@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Refresh
@@ -74,9 +75,11 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -103,6 +106,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -136,6 +140,7 @@ import com.example.myapplication.ui.DeviceAuthCapability
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoErrorDiagnosticsStore
+import com.example.myapplication.ui.KoMfaStatus
 import com.example.myapplication.ui.KoPickedImagePreview
 import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.NotificationSyncConfig
@@ -145,7 +150,9 @@ import com.example.myapplication.ui.ServerProbeResult
 import com.example.myapplication.ui.StudentDocumentVault
 import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
+import com.example.myapplication.ui.auth.AuthenticatorAppSheet
 import com.example.myapplication.ui.auth.ChangePasswordSheet
+import com.example.myapplication.ui.auth.MfaPasswordConfirmModal
 import com.example.myapplication.ui.auth.PasskeyManagementSheet
 import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
@@ -153,6 +160,7 @@ import com.example.myapplication.ui.components.KoErrorLogSheet
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.fetchActiveDeviceTokens
+import com.example.myapplication.ui.fetchMfaStatus
 import com.example.myapplication.ui.fetchStudentDocuments
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.fetchUserTermPreferences
@@ -169,6 +177,9 @@ import com.example.myapplication.ui.sampleUserProfileFor
 import com.example.myapplication.ui.theme.AppTheme
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.theme.themePalette
+import com.example.myapplication.ui.updateMfaEmailAuth
+import com.example.myapplication.ui.updateMfaProtection
+import kotlinx.coroutines.launch
 import com.example.myapplication.auth.AppTheme as AppColorTheme
 
 enum class ProfileTab(val label: String, val icon: ImageVector) {
@@ -176,6 +187,11 @@ enum class ProfileTab(val label: String, val icon: ImageVector) {
     Documents("Documents", Icons.Outlined.FolderShared),
     Security("Security", Icons.Outlined.Security),
     Settings("Settings", Icons.Outlined.Settings),
+}
+
+private enum class PendingMfaConfirmAction {
+    PauseProtection,
+    DisableEmail,
 }
 
 /**
@@ -298,7 +314,38 @@ fun ProfileScreen(
     var showActiveDevicesSheet by rememberSaveable { mutableStateOf(false) }
     var showPushSheet by rememberSaveable { mutableStateOf(false) }
     var showPasskeySheet by rememberSaveable { mutableStateOf(false) }
+    var showAuthenticatorSheet by rememberSaveable { mutableStateOf(false) }
     var showChangePasswordSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingMfaConfirm by remember { mutableStateOf<PendingMfaConfirmAction?>(null) }
+    val mfaScope = rememberCoroutineScope()
+    var mfaStatus by remember(account.id, isLive) {
+        mutableStateOf(
+            if (isLive) {
+                KoMfaStatus(
+                    emailAddress = profile.email.takeIf { it.isNotBlank() },
+                    passkeysSupported = institution.supports(KoCapabilities.AUTH_PASSKEYS),
+                )
+            } else {
+                KoMfaStatus(
+                    securityTwoFactorEnabled = true,
+                    requiresTwoFactorChallenge = true,
+                    hasPassword = true,
+                    authenticatorAppEnabled = false,
+                    recoveryCodesCount = 0,
+                    emailAuthEnabled = true,
+                    emailAddress = profile.email.takeIf { it.isNotBlank() } ?: "admin@koakademy.edu.ph",
+                    passkeysSupported = true,
+                    passkeysCount = 1,
+                    configuredMethodsCount = 2,
+                )
+            },
+        )
+    }
+    var mfaLoading by remember(isLive) { mutableStateOf(isLive) }
+    var mfaUnsupported by remember(isLive) { mutableStateOf(false) }
+    var mfaBusy by remember { mutableStateOf(false) }
+    var mfaFeedback by remember { mutableStateOf<String?>(null) }
+    var mfaFeedbackIsError by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf<ProfileDialog?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     var resolvedServerVersion by remember(institution.serverUrl, institution.serverVersion) {
@@ -369,6 +416,19 @@ fun ProfileScreen(
             is KoApiResult.Failure -> Unit
         }
         tokensLoading = false
+        mfaLoading = true
+        when (val mfaRes = fetchMfaStatus(institution.serverUrl, liveToken)) {
+            is KoApiResult.Success -> {
+                mfaStatus = mfaRes.value
+                mfaUnsupported = false
+            }
+            is KoApiResult.Failure -> {
+                if (mfaRes.unsupported) {
+                    mfaUnsupported = true
+                }
+            }
+        }
+        mfaLoading = false
         profileLoading = false
     }
 
@@ -551,8 +611,80 @@ fun ProfileScreen(
 
                         ProfileTab.Security -> SecurityTabContent(
                             account = account,
+                            profileEmail = profile.email.takeIf { it.isNotBlank() } ?: mfaStatus.emailAddress,
                             institution = institution,
                             isLive = isLive,
+                            mfaStatus = mfaStatus,
+                            mfaLoading = mfaLoading,
+                            mfaUnsupported = mfaUnsupported,
+                            mfaBusy = mfaBusy,
+                            mfaFeedback = mfaFeedback,
+                            mfaFeedbackIsError = mfaFeedbackIsError,
+                            onDismissMfaFeedback = { mfaFeedback = null },
+                            onToggleMfaProtection = { desiredEnabled ->
+                                if (mfaBusy) return@SecurityTabContent
+                                mfaFeedback = null
+                                if (!desiredEnabled) {
+                                    pendingMfaConfirm = PendingMfaConfirmAction.PauseProtection
+                                } else if (liveToken == null) {
+                                    mfaStatus = mfaStatus.copy(
+                                        securityTwoFactorEnabled = true,
+                                        requiresTwoFactorChallenge = mfaStatus.hasAnyMethodConfigured,
+                                    )
+                                    mfaFeedback = "Preview: Two-factor login protection is now on."
+                                    mfaFeedbackIsError = false
+                                } else {
+                                    mfaBusy = true
+                                    mfaScope.launch {
+                                        when (val res = updateMfaProtection(institution.serverUrl, liveToken, enabled = true)) {
+                                            is KoApiResult.Success -> {
+                                                mfaStatus = res.value.status
+                                                mfaFeedback = res.value.message
+                                                mfaFeedbackIsError = false
+                                            }
+                                            is KoApiResult.Failure -> {
+                                                mfaFeedback = res.message
+                                                mfaFeedbackIsError = true
+                                            }
+                                        }
+                                        mfaBusy = false
+                                    }
+                                }
+                            },
+                            onToggleMfaEmail = { desiredEnabled ->
+                                if (mfaBusy) return@SecurityTabContent
+                                mfaFeedback = null
+                                if (!desiredEnabled) {
+                                    pendingMfaConfirm = PendingMfaConfirmAction.DisableEmail
+                                } else if (liveToken == null) {
+                                    val count = (if (mfaStatus.authenticatorAppEnabled) 1 else 0) +
+                                        (if (mfaStatus.passkeysCount > 0) 1 else 0) + 1
+                                    mfaStatus = mfaStatus.copy(
+                                        emailAuthEnabled = true,
+                                        configuredMethodsCount = count,
+                                        requiresTwoFactorChallenge = mfaStatus.securityTwoFactorEnabled,
+                                    )
+                                    mfaFeedback = "Preview: Email verification codes enabled."
+                                    mfaFeedbackIsError = false
+                                } else {
+                                    mfaBusy = true
+                                    mfaScope.launch {
+                                        when (val res = updateMfaEmailAuth(institution.serverUrl, liveToken, enabled = true)) {
+                                            is KoApiResult.Success -> {
+                                                mfaStatus = res.value.status
+                                                mfaFeedback = res.value.message
+                                                mfaFeedbackIsError = false
+                                            }
+                                            is KoApiResult.Failure -> {
+                                                mfaFeedback = res.message
+                                                mfaFeedbackIsError = true
+                                            }
+                                        }
+                                        mfaBusy = false
+                                    }
+                                }
+                            },
+                            onOpenAuthenticatorApp = { showAuthenticatorSheet = true },
                             activeDeviceCount = deviceTokens.size,
                             biometricLockEnabled = biometricLockEnabled,
                             onBiometricLockChange = onBiometricLockChange,
@@ -565,7 +697,14 @@ fun ProfileScreen(
                             onOpenChangePassword = {
                                 if (isLive) showChangePasswordSheet = true else dialog = ProfileDialog.Password
                             },
-                            onOpenPasskeys = { showPasskeySheet = true },
+                            onOpenPasskeys = {
+                                if (liveToken != null) {
+                                    showPasskeySheet = true
+                                } else {
+                                    mfaFeedback = "Connect to your live campus portal to register hardware or biometric passkeys."
+                                    mfaFeedbackIsError = false
+                                }
+                            },
                             onOpenServerConnect = onOpenServerConnect,
                             onSyncNow = onSyncNow,
                         )
@@ -774,7 +913,89 @@ fun ProfileScreen(
             serverUrl = institution.serverUrl,
             bearerToken = liveToken,
             institutionName = institution.name,
-            onDismiss = { showPasskeySheet = false },
+            onDismiss = {
+                showPasskeySheet = false
+                mfaScope.launch {
+                    when (val res = fetchMfaStatus(institution.serverUrl, liveToken)) {
+                        is KoApiResult.Success -> mfaStatus = res.value
+                        is KoApiResult.Failure -> Unit
+                    }
+                }
+            },
+        )
+    }
+
+    if (showAuthenticatorSheet) {
+        AuthenticatorAppSheet(
+            serverUrl = institution.serverUrl,
+            bearerToken = liveToken,
+            institutionName = institution.name,
+            accountEmail = profile.email.takeIf { it.isNotBlank() } ?: mfaStatus.emailAddress ?: account.id,
+            status = mfaStatus,
+            onStatusUpdated = { updated, message ->
+                mfaStatus = updated
+                mfaFeedback = message
+                mfaFeedbackIsError = false
+            },
+            onDismiss = { showAuthenticatorSheet = false },
+        )
+    }
+
+    pendingMfaConfirm?.let { action ->
+        val isPause = action == PendingMfaConfirmAction.PauseProtection
+        MfaPasswordConfirmModal(
+            eyebrow = if (isPause) "Login protection" else "Email verification codes",
+            title = if (isPause) "Pause two-factor login protection?" else "Disable email codes?",
+            body = if (isPause) {
+                "You will sign in with your password only. Your saved passkeys, email option, and authenticator app remain stored."
+            } else {
+                "You will stop receiving 6-digit login verification codes by email."
+            },
+            confirmText = if (isPause) "Pause protection" else "Disable",
+            isDanger = !isPause,
+            requirePassword = mfaStatus.hasPassword,
+            icon = if (isPause) Icons.Outlined.Shield else Icons.Outlined.MailOutline,
+            onDismiss = { pendingMfaConfirm = null },
+            onConfirm = { password ->
+                if (liveToken == null) {
+                    if (isPause) {
+                        mfaStatus = mfaStatus.copy(
+                            securityTwoFactorEnabled = false,
+                            requiresTwoFactorChallenge = false,
+                        )
+                        mfaFeedback = "Preview: Two-factor login protection paused."
+                    } else {
+                        val count = (if (mfaStatus.authenticatorAppEnabled) 1 else 0) +
+                            (if (mfaStatus.passkeysCount > 0) 1 else 0)
+                        mfaStatus = mfaStatus.copy(
+                            emailAuthEnabled = false,
+                            configuredMethodsCount = count,
+                            requiresTwoFactorChallenge = mfaStatus.securityTwoFactorEnabled && count > 0,
+                        )
+                        mfaFeedback = "Preview: Email verification codes disabled."
+                    }
+                    mfaFeedbackIsError = false
+                    pendingMfaConfirm = null
+                    null
+                } else {
+                    val res = if (isPause) {
+                        updateMfaProtection(institution.serverUrl, liveToken, enabled = false, currentPassword = password)
+                    } else {
+                        updateMfaEmailAuth(institution.serverUrl, liveToken, enabled = false, currentPassword = password)
+                    }
+                    when (res) {
+                        is KoApiResult.Success -> {
+                            mfaStatus = res.value.status
+                            mfaFeedback = res.value.message
+                            mfaFeedbackIsError = false
+                            pendingMfaConfirm = null
+                            null
+                        }
+
+                        is KoApiResult.Failure -> res.message
+                    }
+                }
+            },
         )
     }
 
@@ -1849,8 +2070,19 @@ private fun PersonalTabContent(
 @Composable
 private fun SecurityTabContent(
     account: PortalAccount,
+    profileEmail: String?,
     institution: InstitutionBrandConfig,
     isLive: Boolean,
+    mfaStatus: KoMfaStatus,
+    mfaLoading: Boolean,
+    mfaUnsupported: Boolean,
+    mfaBusy: Boolean,
+    mfaFeedback: String?,
+    mfaFeedbackIsError: Boolean,
+    onDismissMfaFeedback: () -> Unit,
+    onToggleMfaProtection: (Boolean) -> Unit,
+    onToggleMfaEmail: (Boolean) -> Unit,
+    onOpenAuthenticatorApp: () -> Unit,
     activeDeviceCount: Int,
     biometricLockEnabled: Boolean,
     onBiometricLockChange: (Boolean) -> Unit,
@@ -1868,14 +2100,244 @@ private fun SecurityTabContent(
     val colors = MaterialTheme.colorScheme
     val authCap = rememberDeviceAuthCapability(platformActions)
     var lockTestMessage by remember { mutableStateOf<String?>(null) }
-    val hasPasskeys = isLive && institution.supports(KoCapabilities.AUTH_PASSKEYS)
+    val showPasskeys = !isLive ||
+        institution.supports(KoCapabilities.AUTH_PASSKEYS) ||
+        mfaStatus.passkeysSupported ||
+        mfaStatus.passkeysCount > 0
 
+    // 1. Unified Multi-Factor Authentication Hub (mirrors KoAkademy Web & Filament MFA)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ExpressiveSectionHeader(title = "Multi-factor authentication")
+
+        // Dynamic M3 Expressive Protection Status Strip
+        val protectionActive = mfaStatus.securityTwoFactorEnabled && mfaStatus.hasAnyMethodConfigured
+        val protectionPaused = !mfaStatus.securityTwoFactorEnabled
+        val bannerBg = when {
+            protectionPaused -> colors.secondaryContainer.copy(alpha = 0.65f)
+            protectionActive -> colors.primaryContainer.copy(alpha = 0.58f)
+            else -> colors.surfaceContainerLow
+        }
+        val bannerFg = when {
+            protectionPaused -> colors.onSecondaryContainer
+            protectionActive -> colors.onPrimaryContainer
+            else -> colors.onSurface
+        }
+        val badgeShape = when {
+            protectionPaused -> MaterialShapes.Burst.toShape()
+            protectionActive -> MaterialShapes.SoftBurst.toShape()
+            else -> MaterialShapes.Arch.toShape()
+        }
+
+        val mfaRowCount = if (mfaUnsupported) 1 else if (showPasskeys) 5 else 4
+        var mfaIdx = 0
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(mfaIdx++, mfaRowCount),
+                color = bannerBg,
+                contentColor = bannerFg,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = badgeShape,
+                        color = when {
+                            protectionPaused -> colors.secondary.copy(alpha = 0.22f)
+                            protectionActive -> colors.primary
+                            else -> colors.surfaceContainerHigh
+                        },
+                        contentColor = when {
+                            protectionPaused -> colors.onSecondaryContainer
+                            protectionActive -> colors.onPrimary
+                            else -> colors.onSurfaceVariant
+                        },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (protectionActive) Icons.Outlined.VerifiedUser else Icons.Outlined.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                mfaUnsupported -> "Managed on web portal"
+                                mfaLoading -> "Checking MFA status…"
+                                protectionPaused -> "Login protection is paused"
+                                protectionActive -> "Login protection is on"
+                                else -> "Add a verification method"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = bannerFg,
+                        )
+                        Text(
+                            text = when {
+                                mfaUnsupported -> "Update your campus server to manage MFA directly from mobile."
+                                protectionPaused -> "You'll sign in with password only. Saved methods remain stored."
+                                protectionActive -> "${mfaStatus.configuredMethodsCount} saved ${if (mfaStatus.configuredMethodsCount == 1) "method" else "methods"} active after password sign-in."
+                                else -> "Set up an authenticator app, email codes, or a passkey below."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = bannerFg.copy(alpha = 0.82f),
+                        )
+                    }
+                    if (!mfaUnsupported && !mfaLoading) {
+                        StatusPill(
+                            text = when {
+                                protectionPaused -> "Paused"
+                                protectionActive -> "On"
+                                else -> "Off"
+                            },
+                            tone = when {
+                                protectionPaused -> StatusTone.Warning
+                                protectionActive -> StatusTone.Success
+                                else -> StatusTone.Neutral
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (!mfaUnsupported) {
+                // Master toggle: Require security check after password
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSegmentedShape(mfaIdx++, mfaRowCount),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    KoSwitchRow(
+                        icon = Icons.Outlined.Shield,
+                        title = "Require security check after password",
+                        subtitle = "Controls whether sign-in asks for your saved MFA methods",
+                        checked = mfaStatus.securityTwoFactorEnabled,
+                        onCheckedChange = { if (!mfaBusy) onToggleMfaProtection(it) },
+                    )
+                }
+
+                // Method 1: Authenticator App (TOTP) + Recovery Codes
+                ExpressiveActionTile(
+                    shape = expressiveSegmentedShape(mfaIdx++, mfaRowCount),
+                    icon = Icons.Outlined.PhonelinkLock,
+                    iconContainer = if (mfaStatus.authenticatorAppEnabled) colors.tertiaryContainer else colors.surfaceContainerHigh,
+                    iconTint = if (mfaStatus.authenticatorAppEnabled) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                    title = "Authenticator app",
+                    subtitle = if (mfaStatus.authenticatorAppEnabled) {
+                        "Active · ${mfaStatus.recoveryCodesCount} recovery ${if (mfaStatus.recoveryCodesCount == 1) "code" else "codes"} left"
+                    } else {
+                        "Google Authenticator, Authy, 1Password, or any TOTP app"
+                    },
+                    onClick = onOpenAuthenticatorApp,
+                    trailing = {
+                        StatusPill(
+                            text = if (mfaStatus.authenticatorAppEnabled) "Saved" else "Set up",
+                            tone = if (mfaStatus.authenticatorAppEnabled) StatusTone.Success else StatusTone.Primary,
+                        )
+                    },
+                )
+
+                // Method 2: Email Verification Codes
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSegmentedShape(mfaIdx++, mfaRowCount),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    val targetEmail = profileEmail ?: mfaStatus.emailAddress ?: account.id
+                    KoSwitchRow(
+                        icon = Icons.Outlined.MailOutline,
+                        title = "Email verification codes",
+                        subtitle = if (mfaStatus.emailAuthEnabled) {
+                            "Active · sends 6-digit code to $targetEmail"
+                        } else {
+                            "Receive a 6-digit code by email on sign-in"
+                        },
+                        checked = mfaStatus.emailAuthEnabled,
+                        onCheckedChange = { if (!mfaBusy) onToggleMfaEmail(it) },
+                    )
+                }
+
+                // Method 3: Passkeys (WebAuthn / Credential Manager)
+                if (showPasskeys) {
+                    ExpressiveActionTile(
+                        shape = expressiveSegmentedShape(mfaIdx, mfaRowCount),
+                        icon = Icons.Outlined.Key,
+                        iconContainer = if (mfaStatus.passkeysCount > 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                        iconTint = if (mfaStatus.passkeysCount > 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        title = "Passkeys",
+                        subtitle = if (mfaStatus.passkeysCount > 0) {
+                            "${mfaStatus.passkeysCount} saved · works for passwordless sign-in & 2FA"
+                        } else {
+                            "Fingerprint, face, or security key for instant sign-in"
+                        },
+                        onClick = onOpenPasskeys,
+                        trailing = {
+                            StatusPill(
+                                text = if (mfaStatus.passkeysCount > 0) "${mfaStatus.passkeysCount} saved" else "Set up",
+                                tone = if (mfaStatus.passkeysCount > 0) StatusTone.Success else StatusTone.Primary,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !mfaFeedback.isNullOrBlank(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            mfaFeedback?.let { note ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onDismissMfaFeedback),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (mfaFeedbackIsError) colors.errorContainer else colors.tertiaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mfaFeedbackIsError) colors.onErrorContainer else colors.onTertiaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss message",
+                            tint = (if (mfaFeedbackIsError) colors.onErrorContainer else colors.onTertiaryContainer).copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Sessions & Credentials
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ExpressiveSectionHeader(title = "Sessions & credentials")
-        val secCount = if (hasPasskeys) 3 else 2
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             ExpressiveActionTile(
-                shape = expressiveSegmentedShape(0, secCount),
+                shape = expressiveSegmentedShape(0, 2),
                 icon = Icons.Outlined.Devices,
                 iconContainer = colors.primaryContainer,
                 iconTint = colors.onPrimaryContainer,
@@ -1902,7 +2364,7 @@ private fun SecurityTabContent(
                 },
             )
             ExpressiveActionTile(
-                shape = expressiveSegmentedShape(1, secCount),
+                shape = expressiveSegmentedShape(1, 2),
                 icon = Icons.Outlined.Lock,
                 iconContainer = colors.surfaceContainerHigh,
                 iconTint = colors.onSurfaceVariant,
@@ -1914,17 +2376,6 @@ private fun SecurityTabContent(
                 },
                 onClick = onOpenChangePassword,
             )
-            if (hasPasskeys) {
-                ExpressiveActionTile(
-                    shape = expressiveSegmentedShape(2, secCount),
-                    icon = Icons.Outlined.Key,
-                    iconContainer = colors.tertiaryContainer,
-                    iconTint = colors.onTertiaryContainer,
-                    title = "Passkeys",
-                    subtitle = "Passwordless sign-in with fingerprint or security key",
-                    onClick = onOpenPasskeys,
-                )
-            }
         }
     }
 

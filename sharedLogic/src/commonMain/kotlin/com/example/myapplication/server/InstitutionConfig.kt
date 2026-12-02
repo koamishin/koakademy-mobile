@@ -9,6 +9,7 @@ const val CURRENT_MOBILE_VERSION = "1.0.0"
 
 object KoCapabilities {
     const val AUTH_SANCTUM = "auth.sanctum"
+    const val AUTH_MFA = "auth.mfa"
     const val AUTH_EMAIL_OTP = "auth.email_otp"
     const val AUTH_PASSKEYS = "auth.passkeys"
     const val AUTH_PASSWORD_RESET = "auth.password_reset"

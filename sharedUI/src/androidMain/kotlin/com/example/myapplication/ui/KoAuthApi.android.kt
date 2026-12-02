@@ -498,3 +498,222 @@ actual suspend fun exchangeSocialAuthCode(serverUrl: String, code: String): KoLo
         )
         toLoginResult(res, base, fallbackEmail = "")
     }
+
+internal fun parseMfaStatusObj(obj: KoJson.Obj): KoMfaStatus {
+    val appObj = obj.obj("authenticator_app")
+    val emailObj = obj.obj("email_authentication")
+    val passkeyObj = obj.obj("passkeys")
+    val appEnabled = appObj?.bool("enabled", false) ?: obj.bool("two_factor_enabled", false)
+    val recoveryCount = appObj?.int("recovery_codes_count", 0) ?: obj.int("recovery_codes_count", 0)
+    val emailEnabled = emailObj?.bool("enabled", false) ?: obj.bool("email_two_factor_enabled", false)
+    val passkeysCount = passkeyObj?.int("count", 0) ?: 0
+    val derivedCount = (if (appEnabled) 1 else 0) + (if (emailEnabled) 1 else 0) + (if (passkeysCount > 0) 1 else 0)
+    return KoMfaStatus(
+        securityTwoFactorEnabled = obj.bool("security_two_factor_enabled", true),
+        requiresTwoFactorChallenge = obj.bool("requires_two_factor_challenge", false),
+        hasPassword = obj.bool("has_password", true),
+        authenticatorAppEnabled = appEnabled,
+        recoveryCodesCount = recoveryCount.coerceAtLeast(0),
+        emailAuthEnabled = emailEnabled,
+        emailAddress = emailObj?.str("email")?.trim()?.takeIf { it.isNotEmpty() },
+        passkeysSupported = passkeyObj?.bool("supported", false) ?: false,
+        passkeysCount = passkeysCount.coerceAtLeast(0),
+        configuredMethodsCount = obj.int("configured_methods_count", derivedCount).coerceAtLeast(0),
+    )
+}
+
+internal fun parseMfaStatus(body: String): KoMfaStatus? {
+    val root = parseKoJson(body) as? KoJson.Obj ?: return null
+    val data = root.obj("data") ?: root
+    return parseMfaStatusObj(data)
+}
+
+internal fun parseMfaAppSetup(body: String): KoMfaAppSetup? {
+    val root = parseKoJson(body) as? KoJson.Obj ?: return null
+    val data = root.obj("data") ?: root
+    val setupId = data.str("setup_id")?.trim().orEmpty()
+    val secret = data.str("secret")?.trim().orEmpty()
+    val otpauthUri = data.str("otpauth_uri")?.trim().orEmpty()
+    if (setupId.isEmpty() || secret.isEmpty()) return null
+    return KoMfaAppSetup(
+        setupId = setupId,
+        secret = secret,
+        otpauthUri = otpauthUri.ifEmpty { "otpauth://totp/KoAkademy?secret=$secret" },
+        qrCodeDataUri = data.str("qr_code")?.trim()?.takeIf { it.isNotEmpty() },
+        expiresAt = data.str("expires_at")?.trim()?.takeIf { it.isNotEmpty() },
+    )
+}
+
+internal fun parseMfaActionOutcome(body: String, fallbackMessage: String): KoMfaActionOutcome? {
+    val root = parseKoJson(body) as? KoJson.Obj ?: return null
+    val data = root.obj("data") ?: return null
+    val codes = root.arr("recovery_codes")
+        .mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { c -> c.isNotEmpty() } }
+    val msg = root.str("message")?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackMessage
+    return KoMfaActionOutcome(
+        message = msg,
+        status = parseMfaStatusObj(data),
+        recoveryCodes = codes,
+    )
+}
+
+actual suspend fun fetchMfaStatus(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<KoMfaStatus> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't load MFA settings")
+    val parsed = parseMfaStatus(res.body)
+        ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun updateMfaProtection(
+    serverUrl: String,
+    bearerToken: String,
+    enabled: Boolean,
+    currentPassword: String?,
+): KoApiResult<KoMfaActionOutcome> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val fields = buildMap<String, KoJson> {
+        put("enabled", KoJson.Bool(enabled))
+        currentPassword?.takeIf { it.isNotEmpty() }?.let { put("password", KoJson.Str(it)) }
+    }
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/protection",
+        method = "PUT",
+        bearerToken = bearerToken,
+        fields = fields,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't update login protection")
+    val parsed = parseMfaActionOutcome(
+        res.body,
+        if (enabled) "Two-factor login protection is now on." else "Two-factor login protection paused.",
+    ) ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun updateMfaEmailAuth(
+    serverUrl: String,
+    bearerToken: String,
+    enabled: Boolean,
+    currentPassword: String?,
+): KoApiResult<KoMfaActionOutcome> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val fields = buildMap<String, KoJson> {
+        put("enabled", KoJson.Bool(enabled))
+        currentPassword?.takeIf { it.isNotEmpty() }?.let { put("password", KoJson.Str(it)) }
+    }
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/email",
+        method = "PUT",
+        bearerToken = bearerToken,
+        fields = fields,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't update email codes")
+    val parsed = parseMfaActionOutcome(
+        res.body,
+        if (enabled) "Email verification codes enabled." else "Email verification codes disabled.",
+    ) ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun beginMfaAppSetup(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<KoMfaAppSetup> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/app/setup",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = emptyMap(),
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't start authenticator setup")
+    val parsed = parseMfaAppSetup(res.body)
+        ?: return@withContext KoApiResult.Failure("Server returned invalid authenticator setup details.")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun confirmMfaAppSetup(
+    serverUrl: String,
+    bearerToken: String,
+    setupId: String,
+    code: String,
+): KoApiResult<KoMfaActionOutcome> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/app/confirm",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = mapOf(
+            "setup_id" to KoJson.Str(setupId),
+            "code" to KoJson.Str(code.trim()),
+        ),
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't verify authenticator code")
+    val parsed = parseMfaActionOutcome(res.body, "Authenticator app enabled.")
+        ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun regenerateMfaRecoveryCodes(
+    serverUrl: String,
+    bearerToken: String,
+    currentPassword: String?,
+): KoApiResult<KoMfaActionOutcome> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val fields = buildMap<String, KoJson> {
+        currentPassword?.takeIf { it.isNotEmpty() }?.let { put("password", KoJson.Str(it)) }
+    }
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/app/recovery-codes",
+        method = "POST",
+        bearerToken = bearerToken,
+        fields = fields,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't regenerate recovery codes")
+    val parsed = parseMfaActionOutcome(res.body, "Recovery codes have been regenerated.")
+        ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun disableMfaApp(
+    serverUrl: String,
+    bearerToken: String,
+    currentPassword: String?,
+): KoApiResult<KoMfaActionOutcome> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val fields = buildMap<String, KoJson> {
+        currentPassword?.takeIf { it.isNotEmpty() }?.let { put("password", KoJson.Str(it)) }
+    }
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/mfa/app",
+        method = "DELETE",
+        bearerToken = bearerToken,
+        fields = fields,
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't remove authenticator app")
+    val parsed = parseMfaActionOutcome(res.body, "Authenticator app removed.")
+        ?: return@withContext KoApiResult.Failure("Unexpected MFA response from $base")
+    KoApiResult.Success(parsed)
+}
