@@ -161,6 +161,9 @@ fun PortalPage(
     innerPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
+    horizontalPadding: Dp = 20.dp,
+    topPadding: Dp = 8.dp,
+    verticalSpacing: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -239,12 +242,17 @@ fun PortalPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(horizontal = horizontalPadding)
+                    .padding(top = topPadding, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
             ) {
                 AnimatedVisibility(visible = showSyncedBanner) {
                     Surface(
+                        modifier = if (horizontalPadding == 0.dp) {
+                            Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                        } else {
+                            Modifier
+                        },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,

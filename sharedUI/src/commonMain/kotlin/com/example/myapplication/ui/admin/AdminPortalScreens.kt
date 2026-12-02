@@ -1,13 +1,20 @@
 package com.example.myapplication.ui.admin
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,9 +24,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -73,10 +82,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
@@ -87,6 +98,7 @@ import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +116,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,6 +157,7 @@ import com.example.myapplication.ui.sendAdminBroadcast
 import com.example.myapplication.ui.submitAdminIncidentReport
 import com.example.myapplication.ui.toggleAdminMaintenanceMode
 import com.example.myapplication.ui.theme.HeroOrbits
+import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
@@ -150,6 +165,7 @@ import com.example.myapplication.ui.theme.TicketCutoutShape
 import com.example.myapplication.ui.theme.TimelineCardShape
 import com.example.myapplication.ui.theme.heroBorder
 import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.isDarkSurface
 import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.updateAdminTicketStatus
@@ -157,9 +173,14 @@ import com.example.myapplication.ui.verifyStudentOnServer
 import kotlinx.coroutines.launch
 
 /**
- * TAB 1 — PULSE: "Is campus okay right now, and what do I want to do?"
- * Zero forms, zero sub-tabs. One calm status hero + 2x2 big thumb action deck + clean sparkline.
- * Deep server details, user lookup, and voice broadcast open in focused bottom sheets on tap.
+ * TAB 1 — PULSE: Cardless, Asymmetric Editorial Material 3 Expressive Campus Command.
+ * - Full-bleed sculpted tonal top stage (`bottomStart = 40.dp, bottomEnd = 14.dp`) with subtle
+ *   upper-right architectural contour rings, live-morphing [MaterialShapes] status mark, bold
+ *   editorial live-presence display readout, open wavy tuition gauge, and hairline-ruled KPI ledger
+ * - Open-canvas morphing M3 Expressive primary action pair + edge-to-edge quick workflow ribbon
+ * - Cardless 4-view Campus Analytics chapter ([AdminPulseAnalyticsDeck]) + editorial alert dispatch
+ * - Deep server telemetry, user lookup, finance ledger, term switch, rooms, and voice broadcast
+ *   open in focused progressive-disclosure bottom sheets
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -176,7 +197,6 @@ fun AdminOverviewScreen(
     val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
-    val heroFg = colors.onHero()
 
     val approvals = portalState.applyAdminApprovals(data.approvals)
     val tickets = portalState.applyAdminTicketOverrides(data.tickets)
@@ -250,203 +270,51 @@ fun AdminOverviewScreen(
         label = "pulseHeroTuitionWave",
     )
     var latestAlertExpanded by remember { mutableStateOf(false) }
+    var stageEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { stageEntered = true }
+    val entrance by animateFloatAsState(
+        targetValue = if (stageEntered) 1f else 0f,
+        animationSpec = KoMotion.gentle,
+        label = "pulseEditorialEntrance",
+    )
 
-    PortalPage(innerPadding = innerPadding) {
-        // 1. Unified Material 3 Expressive Campus Pulse Hero (zero duplicate summary cards)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(36.dp)),
-            shape = RoundedCornerShape(36.dp),
-            color = Color.Transparent,
-            border = colors.heroBorder(),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.heroGradient()),
-            ) {
-                HeroOrbits(modifier = Modifier.matchParentSize(), color = heroFg)
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    // Top status + tappable Academic Term pill
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = heroFg.copy(alpha = 0.16f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { showServerSheet = true },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (data.serverMetrics.failedJobs > 0) Color(0xFFFBBF24) else Color(0xFF4ADE80)),
-                                )
-                                Text(
-                                    text = if (data.serverMetrics.failedJobs > 0) {
-                                        "${data.serverMetrics.failedJobs} alerts"
-                                    } else {
-                                        "Campus healthy"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = heroFg,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = heroFg.copy(alpha = 0.16f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { showTermSheet = true },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = "Switch academic term",
-                                    tint = heroFg,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = activeTermContext.semesterLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = heroFg,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-
-                    // Greeting + Live Online Presence with role pills
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "${data.desk.title} · Hi, ${account.greetingName() ?: "Admin"}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = heroFg.copy(alpha = 0.84f),
-                        )
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "${data.serverMetrics.onlineTotal}",
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = heroFg,
-                            )
-                            Text(
-                                text = "online now",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = heroFg.copy(alpha = 0.86f),
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                        }
-                        Text(
-                            text = "${data.serverMetrics.onlineStudents} students · ${data.serverMetrics.onlineFaculty} faculty · ${data.serverMetrics.onlineAdmins} staff",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = heroFg.copy(alpha = 0.78f),
-                        )
-                    }
-
-                    // Material 3 Expressive Wavy Term Collection Bar (tappable → Finance Pulse)
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = heroFg.copy(alpha = 0.13f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { showFinanceSheet = true },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Term tuition collected",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = heroFg.copy(alpha = 0.9f),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "${effectiveFinance.collectionRatePercent}% · ${formatCompactCurrency(effectiveFinance.totalCollected)}",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = heroFg,
-                                )
-                            }
-                            LinearWavyProgressIndicator(
-                                progress = { animatedCollectionRate },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = heroFg,
-                                trackColor = heroFg.copy(alpha = 0.24f),
-                            )
-                        }
-                    }
-
-                    // 3 Interactive Hero KPI Chips (tap any stat to jump directly to its screen)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PulseHeroKpiPill(
-                            value = "${data.activeStudents}",
-                            label = "Students",
-                            fg = heroFg,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                portalState.adminSelectedRecordCategory = AdminRecordCategory.Students
-                                onOpenTab(PortalTab.AdminRecords)
-                            },
-                        )
-                        PulseHeroKpiPill(
-                            value = "${data.activeClasses}",
-                            label = "Classes",
-                            fg = heroFg,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
-                                onOpenTab(PortalTab.AdminRecords)
-                            },
-                        )
-                        PulseHeroKpiPill(
-                            value = "$inboxTotal",
-                            label = if (urgentCount > 0) "Inbox ($urgentCount!)" else "In Inbox",
-                            fg = heroFg,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onOpenTab(PortalTab.AdminApprovals) },
-                        )
-                    }
-                }
-            }
-        }
+    PortalPage(
+        innerPadding = innerPadding,
+        horizontalPadding = 0.dp,
+        topPadding = 0.dp,
+        verticalSpacing = 22.dp,
+    ) {
+        // 1. Full-Bleed Sculpted Editorial Campus Pulse Stage (cardless, asymmetric M3 Expressive)
+        EditorialPulseStage(
+            deskTitle = data.desk.title,
+            greetingName = account.greetingName() ?: "Admin",
+            failedJobs = data.serverMetrics.failedJobs,
+            semesterLabel = activeTermContext.semesterLabel,
+            onlineTotal = data.serverMetrics.onlineTotal,
+            onlineStudents = data.serverMetrics.onlineStudents,
+            onlineFaculty = data.serverMetrics.onlineFaculty,
+            onlineAdmins = data.serverMetrics.onlineAdmins,
+            collectionRatePercent = effectiveFinance.collectionRatePercent,
+            totalCollected = effectiveFinance.totalCollected,
+            animatedCollectionRate = animatedCollectionRate,
+            activeStudents = data.activeStudents,
+            activeClasses = data.activeClasses,
+            inboxTotal = inboxTotal,
+            urgentCount = urgentCount,
+            entranceProgress = entrance,
+            onOpenServer = { showServerSheet = true },
+            onOpenTerm = { showTermSheet = true },
+            onOpenFinance = { showFinanceSheet = true },
+            onOpenStudents = {
+                portalState.adminSelectedRecordCategory = AdminRecordCategory.Students
+                onOpenTab(PortalTab.AdminRecords)
+            },
+            onOpenClasses = {
+                portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
+                onOpenTab(PortalTab.AdminRecords)
+            },
+            onOpenInbox = { onOpenTab(PortalTab.AdminApprovals) },
+        )
 
         AnimatedVisibility(
             visible = statusBanner != null,
@@ -454,25 +322,55 @@ fun AdminOverviewScreen(
             exit = fadeOut() + shrinkVertically(),
         ) {
             statusBanner?.let { note ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.primaryContainer,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .height(IntrinsicSize.Min)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.primaryContainer.copy(alpha = 0.65f))
+                        .clickable { statusBanner = null }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                    )
                     Text(
                         text = note,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss status",
+                        tint = colors.onPrimaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
         }
 
-        // 2. Material 3 Expressive Core Action Bar (pill-to-squircle morphing buttons + quick workflow chips)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 2. Open-Canvas Executive Actions (morphing M3 Expressive buttons + edge-to-edge workflow ribbon)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = entrance
+                    translationY = (1f - entrance) * 14f
+                },
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KoButton(
@@ -499,7 +397,8 @@ fun AdminOverviewScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KoMorphChip(
@@ -542,82 +441,48 @@ fun AdminOverviewScreen(
                         onOpenTab(PortalTab.AdminRecords)
                     },
                 )
+                KoMorphChip(
+                    label = "Rooms",
+                    icon = Icons.Outlined.MeetingRoom,
+                    selected = false,
+                    onClick = { showCampusSheet = true },
+                )
             }
         }
 
-        // 3. Expanded 4-View Material 3 Expressive Campus Analytics Hub (Finance · Academics · Campus · Traffic)
-        AdminPulseAnalyticsDeck(
-            analytics = data.analytics,
-            finance = effectiveFinance,
-            activitySeries = data.activitySeries,
-            activeStudents = data.activeStudents,
-            onOpenFinance = { showFinanceSheet = true },
-            onOpenServerDetails = { showServerSheet = true },
-            onOpenRecordCategory = { category ->
-                portalState.adminSelectedRecordCategory = category
-                onOpenTab(PortalTab.AdminRecords)
-            },
-            onOpenScheduleDay = { day ->
-                portalState.adminScheduleDayFilter = day
-                onOpenTab(PortalTab.AdminSchedules)
-            },
-        )
+        // 3. Cardless Open-Canvas Campus Analytics Chapter (Finance · Programs · Campus · Traffic)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+        ) {
+            AdminPulseAnalyticsDeck(
+                analytics = data.analytics,
+                finance = effectiveFinance,
+                activitySeries = data.activitySeries,
+                activeStudents = data.activeStudents,
+                onOpenFinance = { showFinanceSheet = true },
+                onOpenServerDetails = { showServerSheet = true },
+                onOpenRecordCategory = { category ->
+                    portalState.adminSelectedRecordCategory = category
+                    onOpenTab(PortalTab.AdminRecords)
+                },
+                onOpenScheduleDay = { day ->
+                    portalState.adminScheduleDayFilter = day
+                    onOpenTab(PortalTab.AdminSchedules)
+                },
+            )
+        }
 
-        // 4. Compact Expandable Latest Campus Alert (spring animateContentSize)
+        // 4. Cardless Editorial Latest Campus Alert (left accent rule + spring expand)
         allBroadcasts.firstOrNull()?.let { latest ->
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f))
-                    .clip(TimelineCardShape)
-                    .clickable { latestAlertExpanded = !latestAlertExpanded },
-                shape = TimelineCardShape,
-                color = colors.surfaceContainerLow,
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "LATEST CAMPUS ALERT",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                            color = colors.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = latest.sentAt,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = latest.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = latest.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = if (latestAlertExpanded) 8 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (latestAlertExpanded) {
-                        Text(
-                            text = "Audience: ${latest.audience}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
+            EditorialLatestAlertStrip(
+                alert = latest,
+                expanded = latestAlertExpanded,
+                onToggleExpand = { latestAlertExpanded = !latestAlertExpanded },
+                onComposeBroadcast = { showBroadcastSheet = true },
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
         }
     }
 
@@ -2973,50 +2838,592 @@ private fun SimpleToolRow(
     }
 }
 
+/**
+ * Full-bleed asymmetric Material 3 Expressive editorial stage for the Admin Pulse screen.
+ * Mirrors the Login Screen's sculpted tonal contour (`bottomStart = 40.dp, bottomEnd = 14.dp`),
+ * upper-right architectural rings, live-morphing [MaterialShapes] status mark, editorial display
+ * readout, open wavy tuition gauge, and hairline-ruled KPI ledger.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PulseHeroKpiPill(
+private fun EditorialPulseStage(
+    deskTitle: String,
+    greetingName: String,
+    failedJobs: Int,
+    semesterLabel: String,
+    onlineTotal: Int,
+    onlineStudents: Int,
+    onlineFaculty: Int,
+    onlineAdmins: Int,
+    collectionRatePercent: Int,
+    totalCollected: Double,
+    animatedCollectionRate: Float,
+    activeStudents: Int,
+    activeClasses: Int,
+    inboxTotal: Int,
+    urgentCount: Int,
+    entranceProgress: Float,
+    onOpenServer: () -> Unit,
+    onOpenTerm: () -> Unit,
+    onOpenFinance: () -> Unit,
+    onOpenStudents: () -> Unit,
+    onOpenClasses: () -> Unit,
+    onOpenInbox: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val hasAlerts = failedJobs > 0
+
+    val statusBg by animateColorAsState(
+        targetValue = if (hasAlerts) colors.errorContainer else colors.primaryContainer,
+        animationSpec = KoMotion.color,
+        label = "pulseStatusBg",
+    )
+    val statusFg by animateColorAsState(
+        targetValue = if (hasAlerts) colors.onErrorContainer else colors.onPrimaryContainer,
+        animationSpec = KoMotion.color,
+        label = "pulseStatusFg",
+    )
+    val statusAccent by animateColorAsState(
+        targetValue = if (hasAlerts) colors.error else colors.primary,
+        animationSpec = KoMotion.color,
+        label = "pulseStatusAccent",
+    )
+
+    val statusInteraction = remember { MutableInteractionSource() }
+    val statusScale = pressScale(statusInteraction, 0.96f)
+    val termInteraction = remember { MutableInteractionSource() }
+    val termScale = pressScale(termInteraction, 0.95f)
+    val financeInteraction = remember { MutableInteractionSource() }
+    val financeScale = pressScale(financeInteraction, 0.985f)
+
+    val stageShape = RoundedCornerShape(
+        topStart = 0.dp,
+        topEnd = 0.dp,
+        bottomStart = 40.dp,
+        bottomEnd = 14.dp,
+    )
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = stageShape,
+        color = colors.surfaceContainerLow,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle architectural contour geometry anchored to the upper-right corner
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val dark = colors.isDarkSurface()
+                val ringColor = colors.outlineVariant.copy(alpha = if (dark) 0.16f else 0.34f)
+                val accentColor = colors.primary.copy(alpha = if (dark) 0.08f else 0.055f)
+                val anchor = Offset(size.width * 0.94f, size.height * 0.22f)
+                drawCircle(
+                    color = accentColor,
+                    radius = size.width * 0.36f,
+                    center = anchor,
+                )
+                drawCircle(
+                    color = ringColor,
+                    radius = size.width * 0.44f,
+                    center = anchor,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawCircle(
+                    color = ringColor.copy(alpha = ringColor.alpha * 0.65f),
+                    radius = size.width * 0.24f,
+                    center = anchor,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(
+                    color = colors.outlineVariant.copy(alpha = if (colors.isDarkSurface()) 0.16f else 0.28f),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 18.dp, bottom = 22.dp)
+                        .graphicsLayer {
+                            alpha = entranceProgress
+                            translationY = (1f - entranceProgress) * 14f
+                        },
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    // Row 1: Inline MaterialShapes status token + eyebrow (left) & Term switcher pill (right)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = statusScale
+                                    scaleY = statusScale
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(
+                                    interactionSource = statusInteraction,
+                                    indication = null,
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenServer()
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AnimatedContent(
+                                targetState = hasAlerts,
+                                transitionSpec = {
+                                    (fadeIn() + scaleIn(initialScale = 0.82f)) togetherWith
+                                        (fadeOut() + scaleOut(targetScale = 0.82f))
+                                },
+                                label = "pulseStatusToken",
+                            ) { alerting ->
+                                Surface(
+                                    modifier = Modifier.size(34.dp),
+                                    shape = if (alerting) {
+                                        MaterialShapes.Burst.toShape()
+                                    } else {
+                                        MaterialShapes.SoftBurst.toShape()
+                                    },
+                                    color = statusBg,
+                                    contentColor = statusFg,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (alerting) {
+                                                Icons.Outlined.WarningAmber
+                                            } else {
+                                                Icons.Outlined.VerifiedUser
+                                            },
+                                            contentDescription = "Server health details",
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedContent(
+                                targetState = if (hasAlerts) "$failedJobs ALERTS" else "CAMPUS HEALTHY",
+                                transitionSpec = {
+                                    (fadeIn() + slideInVertically { it / 3 }) togetherWith
+                                        (fadeOut() + slideOutVertically { -it / 3 })
+                                },
+                                label = "pulseStatusEyebrow",
+                            ) { label ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            letterSpacing = 1.4.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = statusAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = statusAccent.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Surface(
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = termScale
+                                    scaleY = termScale
+                                }
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = termInteraction,
+                                    indication = null,
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenTerm()
+                                },
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = "Switch academic term",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = semesterLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    // Row 2: Editorial Live-Presence Display Readout
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "$deskTitle · Hi, $greetingName",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = formatEditorialCount(onlineTotal),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = colors.onSurface,
+                            )
+                            Row(
+                                modifier = Modifier.padding(bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasAlerts) colors.error else Color(0xFF16A34A)),
+                                )
+                                Text(
+                                    text = "online now",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${formatEditorialCount(onlineStudents)} students · ${formatEditorialCount(onlineFaculty)} faculty · ${formatEditorialCount(onlineAdmins)} staff",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+
+                    // Row 3: Open-Canvas M3 Expressive Wavy Term Collection Bar (no nested card)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                scaleX = financeScale
+                                scaleY = financeScale
+                            }
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = financeInteraction,
+                                indication = null,
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenFinance()
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "TERM TUITION COLLECTED",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.1.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = colors.onSurfaceVariant,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "$collectionRatePercent% · ${formatCompactCurrency(totalCollected)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = colors.primary,
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = "Open Finance Pulse",
+                                    tint = colors.primary.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        LinearWavyProgressIndicator(
+                            progress = { animatedCollectionRate },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.primary,
+                            trackColor = colors.surfaceContainerHighest,
+                        )
+                    }
+
+                    // Row 4: Hairline-Ruled 3-Column Editorial KPI Ledger (zero nested boxes)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            EditorialPulseKpiColumn(
+                                value = formatEditorialCount(activeStudents),
+                                label = "STUDENTS",
+                                onClick = onOpenStudents,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(30.dp)
+                                    .background(colors.outlineVariant.copy(alpha = 0.5f)),
+                            )
+                            EditorialPulseKpiColumn(
+                                value = formatEditorialCount(activeClasses),
+                                label = "CLASSES",
+                                onClick = onOpenClasses,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(30.dp)
+                                    .background(colors.outlineVariant.copy(alpha = 0.5f)),
+                            )
+                            EditorialPulseKpiColumn(
+                                value = formatEditorialCount(inboxTotal),
+                                label = if (urgentCount > 0) "INBOX · $urgentCount!" else "INBOX",
+                                accent = urgentCount > 0,
+                                onClick = onOpenInbox,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorialPulseKpiColumn(
     value: String,
     label: String,
-    fg: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    accent: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val scale = pressScale(interaction, 0.96f)
-    Surface(
+    val scale = pressScale(interaction, 0.95f)
+
+    Column(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = fg.copy(alpha = 0.14f),
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            if (accent) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary),
+                )
+            }
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
                 ),
-                color = fg,
+                color = if (accent) colors.primary else colors.onSurface,
                 maxLines = 1,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = fg.copy(alpha = 0.84f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 0.9.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = if (accent) colors.primary.copy(alpha = 0.88f) else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
+}
+
+@Composable
+private fun EditorialLatestAlertStrip(
+    alert: AdminBroadcastItem,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onComposeBroadcast: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val accentColor = if (alert.urgent) colors.error else colors.primary
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f))
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleExpand()
+                }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 2.dp)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accentColor),
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (alert.urgent) "URGENT CAMPUS ALERT" else "LATEST CAMPUS ALERT",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = accentColor,
+                    )
+                    Text(
+                        text = alert.sentAt,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                Text(
+                    text = alert.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                )
+
+                Text(
+                    text = alert.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = if (expanded) 8 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (expanded) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Audience · ${alert.audience}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "New alert →",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onComposeBroadcast()
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatEditorialCount(value: Int): String {
+    val neg = value < 0
+    val digits = kotlin.math.abs(value).toString()
+    if (digits.length <= 3) return value.toString()
+    val grouped = buildString {
+        digits.forEachIndexed { idx, ch ->
+            if (idx > 0 && (digits.length - idx) % 3 == 0) append(',')
+            append(ch)
+        }
+    }
+    return if (neg) "-$grouped" else grouped
 }
 
 /** Kept for backwards-compatibility if referenced directly by PortalTab.AdminScanner. */

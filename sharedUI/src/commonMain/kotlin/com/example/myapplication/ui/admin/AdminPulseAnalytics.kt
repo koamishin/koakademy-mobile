@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,8 +29,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -71,8 +76,7 @@ import com.example.myapplication.portal.AdminYearLevelSlice
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.theme.KoMotion
-import com.example.myapplication.ui.theme.NotchShape
-import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.pressScale
 import kotlin.math.roundToInt
 
 private enum class PulseAnalyticsTab(val label: String) {
@@ -83,12 +87,13 @@ private enum class PulseAnalyticsTab(val label: String) {
 }
 
 /**
- * Material 3 Expressive Interactive Analytics Hub for the Admin Pulse screen:
- * 4 high-signal visual perspectives connected via [KoSegmentedTrack] (M3 Expressive connected button group):
- * - **Finance**: 7-day collections capsule bar chart + settlement breakdown + payment channels mix
- * - **Academics**: Segmented program donut ring + student population by year level
+ * Cardless, Editorial Material 3 Expressive Campus Analytics Chapter for the Admin Pulse screen:
+ * Renders directly on `colors.surface` with crisp hairline rules, tabular display figures, and
+ * 4 high-signal interactive views switched via [KoSegmentedTrack]:
+ * - **Finance**: 7-day capsule bar chart + settlement breakdown + payment channels mix
+ * - **Programs**: Segmented program donut ring + hairline-ruled year-level population ledger
  * - **Campus**: Weekly class schedule load (Mon–Sat) + room & class capacity wavy gauge
- * - **Traffic**: Operational readiness funnel tiles + interactive 7-day campus traffic sparkline
+ * - **Traffic**: Hairline-ruled operational readiness ledger + interactive 7-day traffic sparkline
  */
 @Composable
 internal fun AdminPulseAnalyticsDeck(
@@ -105,27 +110,34 @@ internal fun AdminPulseAnalyticsDeck(
     val haptics = LocalHapticFeedback.current
     var activeTab by remember { mutableStateOf(PulseAnalyticsTab.Finance) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Editorial section header with hairline rule (echoing Login / AlternativeSignIn grammar)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = "CAMPUS ANALYTICS",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-                color = colors.primary,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = colors.onSurfaceVariant,
+            )
+            HorizontalDivider(
+                modifier = Modifier.weight(1f),
+                color = colors.outlineVariant.copy(alpha = 0.55f),
             )
             Text(
                 text = when (activeTab) {
-                    PulseAnalyticsTab.Finance -> "Tap bars to inspect"
-                    PulseAnalyticsTab.Academics -> "Tap program to inspect"
-                    PulseAnalyticsTab.Campus -> "Tap day for timetable"
-                    PulseAnalyticsTab.Traffic -> "Tap tile to open"
+                    PulseAnalyticsTab.Finance -> "Tap bars"
+                    PulseAnalyticsTab.Academics -> "Tap program"
+                    PulseAnalyticsTab.Campus -> "Tap day"
+                    PulseAnalyticsTab.Traffic -> "Tap metric"
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
+                color = colors.onSurfaceVariant.copy(alpha = 0.8f),
             )
         }
 
@@ -148,7 +160,7 @@ internal fun AdminPulseAnalyticsDeck(
             label = "pulseAnalyticsDeck",
         ) { tab ->
             when (tab) {
-                PulseAnalyticsTab.Finance -> CollectionsAnalyticsCard(
+                PulseAnalyticsTab.Finance -> EditorialCollectionsSection(
                     revenueSeries = analytics.revenueSeries,
                     collectedToday = analytics.collectedToday,
                     finance = finance,
@@ -157,14 +169,14 @@ internal fun AdminPulseAnalyticsDeck(
                     onOpenFinance = onOpenFinance,
                 )
 
-                PulseAnalyticsTab.Academics -> ProgramDistributionCard(
+                PulseAnalyticsTab.Academics -> EditorialProgramDistributionSection(
                     slices = analytics.programDistribution,
                     yearLevels = analytics.yearLevels,
                     totalStudents = activeStudents,
                     onOpenCourses = { onOpenRecordCategory(AdminRecordCategory.Courses) },
                 )
 
-                PulseAnalyticsTab.Campus -> CampusScheduleAndRoomsCard(
+                PulseAnalyticsTab.Campus -> EditorialCampusScheduleSection(
                     scheduleLoad = analytics.scheduleLoad,
                     roomUtilization = analytics.roomUtilization,
                     onOpenScheduleDay = onOpenScheduleDay,
@@ -172,7 +184,7 @@ internal fun AdminPulseAnalyticsDeck(
                     onOpenRooms = { onOpenRecordCategory(AdminRecordCategory.Rooms) },
                 )
 
-                PulseAnalyticsTab.Traffic -> ReadinessFunnelCard(
+                PulseAnalyticsTab.Traffic -> EditorialReadinessTrafficSection(
                     funnel = analytics.enrollmentFunnel,
                     activitySeries = activitySeries,
                     onOpenServerDetails = onOpenServerDetails,
@@ -184,7 +196,7 @@ internal fun AdminPulseAnalyticsDeck(
 }
 
 @Composable
-private fun CollectionsAnalyticsCard(
+private fun EditorialCollectionsSection(
     revenueSeries: List<AdminRevenuePoint>,
     collectedToday: Double,
     finance: AdminFinanceSummary,
@@ -213,67 +225,55 @@ private fun CollectionsAnalyticsCard(
     var animateIn by remember { mutableStateOf(false) }
     LaunchedEffect(safeSeries) { animateIn = true }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = NotchShape,
-        color = colors.surfaceContainerLow,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = if (selectedIdx == safeSeries.lastIndex) "TODAY'S COLLECTIONS" else "${selectedPoint.label.uppercase()} COLLECTIONS",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                        color = colors.primary,
+                Text(
+                    text = if (selectedIdx == safeSeries.lastIndex) "TODAY'S COLLECTIONS" else "${selectedPoint.label.uppercase()} COLLECTIONS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
                         fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = formatTuitionAmount(
-                            if (selectedIdx == safeSeries.lastIndex && collectedToday > 0.0) collectedToday else selectedPoint.amount,
-                        ),
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "7-day total ${formatCompactCurrency(weekTotal)} · ${finance.collectionRatePercent}% term collected",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenFinance),
-                ) {
-                    Text(
-                        text = "Ledger →",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
-                }
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = formatTuitionAmount(
+                        if (selectedIdx == safeSeries.lastIndex && collectedToday > 0.0) collectedToday else selectedPoint.amount,
+                    ),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "7-day total ${formatCompactCurrency(weekTotal)} · ${finance.collectionRatePercent}% term collected",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.onSurfaceVariant,
+                )
             }
+            Spacer(Modifier.width(8.dp))
+            EditorialActionPill(label = "Ledger →", onClick = onOpenFinance)
+        }
 
-            // Sculpted M3 Expressive 7-Day Capsule Bar Chart
+        // Open-Canvas Sculpted 7-Day Capsule Bar Chart with Crisp Baseline Rule
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(108.dp),
+                    .height(104.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -290,17 +290,17 @@ private fun CollectionsAnalyticsCard(
                         label = "revBar_$idx",
                     )
                     val barColor by animateColorAsState(
-                        targetValue = if (isSelected) colors.primary else colors.primary.copy(alpha = 0.24f),
+                        targetValue = if (isSelected) colors.primary else colors.primary.copy(alpha = 0.22f),
                         animationSpec = KoMotion.color,
                         label = "revColor_$idx",
                     )
                     val barRadius by animateDpAsState(
-                        targetValue = if (isSelected) 12.dp else 18.dp,
+                        targetValue = if (isSelected) 11.dp else 18.dp,
                         animationSpec = spring(dampingRatio = 0.75f, stiffness = 360f),
                         label = "revRadius_$idx",
                     )
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -311,24 +311,37 @@ private fun CollectionsAnalyticsCard(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedIdx = idx
                             },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.76f)
-                                    .fillMaxHeight(barFraction)
-                                    .clip(RoundedCornerShape(topStart = barRadius, topEnd = barRadius, bottomStart = 8.dp, bottomEnd = 8.dp))
-                                    .background(barColor),
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
+                                .fillMaxWidth(0.76f)
+                                .fillMaxHeight(barFraction)
+                                .clip(RoundedCornerShape(topStart = barRadius, topEnd = barRadius, bottomStart = 6.dp, bottomEnd = 6.dp))
+                                .background(barColor),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.48f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                safeSeries.forEachIndexed { idx, point ->
+                    val isSelected = idx == selectedIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedIdx = idx
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
                             text = point.label,
                             style = MaterialTheme.typography.labelSmall,
@@ -339,113 +352,130 @@ private fun CollectionsAnalyticsCard(
                     }
                 }
             }
+        }
 
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+        // Tuition Settlement Health Stacked Proportional Bar
+        val totalAccounts = paymentHealth.total.toFloat()
+        val paidPct = ((paymentHealth.fullyPaid / totalAccounts) * 100f).roundToInt()
+        val partialPct = ((paymentHealth.partial / totalAccounts) * 100f).roundToInt()
+        val unpaidPct = (100 - paidPct - partialPct).coerceAtLeast(0)
 
-            // Tuition Settlement Health Stacked Proportional Bar
-            val totalAccounts = paymentHealth.total.toFloat()
-            val paidPct = ((paymentHealth.fullyPaid / totalAccounts) * 100f).roundToInt()
-            val partialPct = ((paymentHealth.partial / totalAccounts) * 100f).roundToInt()
-            val unpaidPct = (100 - paidPct - partialPct).coerceAtLeast(0)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Tuition settlement breakdown",
-                    style = MaterialTheme.typography.labelMedium,
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "TUITION SETTLEMENT",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.1.sp,
                     fontWeight = FontWeight.SemiBold,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(CircleShape),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    if (paymentHealth.fullyPaid > 0) {
-                        Box(
-                            modifier = Modifier
-                                .weight(paymentHealth.fullyPaid.toFloat())
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.primary),
-                        )
-                    }
-                    if (paymentHealth.partial > 0) {
-                        Box(
-                            modifier = Modifier
-                                .weight(paymentHealth.partial.toFloat())
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.tertiary),
-                        )
-                    }
-                    if (paymentHealth.unpaid > 0) {
-                        Box(
-                            modifier = Modifier
-                                .weight(paymentHealth.unpaid.toFloat())
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.error.copy(alpha = 0.72f)),
-                        )
-                    }
+                ),
+                color = colors.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(9.dp)
+                    .clip(CircleShape),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (paymentHealth.fullyPaid > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(paymentHealth.fullyPaid.toFloat())
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                    )
                 }
+                if (paymentHealth.partial > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(paymentHealth.partial.toFloat())
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.tertiary),
+                    )
+                }
+                if (paymentHealth.unpaid > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(paymentHealth.unpaid.toFloat())
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.error.copy(alpha = 0.76f)),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                LegendDotStat("Paid", "${paymentHealth.fullyPaid} ($paidPct%)", colors.primary)
+                LegendDotStat("Partial", "${paymentHealth.partial} ($partialPct%)", colors.tertiary)
+                LegendDotStat("Unpaid", "${paymentHealth.unpaid} ($unpaidPct%)", colors.error.copy(alpha = 0.82f))
+            }
+        }
+
+        // Payment Channels Mix (open hairline section)
+        if (paymentMethods.isNotEmpty()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.42f))
+            val channelColors = listOf(colors.primary, colors.tertiary, colors.secondary, colors.primary.copy(alpha = 0.55f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LegendDotStat("Paid", "${paymentHealth.fullyPaid} ($paidPct%)", colors.primary)
-                    LegendDotStat("Partial", "${paymentHealth.partial} ($partialPct%)", colors.tertiary)
-                    LegendDotStat("Unpaid", "${paymentHealth.unpaid} ($unpaidPct%)", colors.error.copy(alpha = 0.78f))
+                    Text(
+                        text = "PAYMENT CHANNELS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${paymentMethods.sumOf { it.count }} txns",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                    )
                 }
-            }
-
-            // Payment Channels Mix
-            if (paymentMethods.isNotEmpty()) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                val channelColors = listOf(colors.primary, colors.tertiary, colors.secondary, colors.primary.copy(alpha = 0.55f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Payment channels", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Text("${paymentMethods.sumOf { it.count }} txns", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant)
-                    }
-                    paymentMethods.take(4).forEachIndexed { idx, ch ->
-                        val barFill by animateFloatAsState(
-                            targetValue = if (animateIn) (ch.percent / 100f).coerceIn(0.06f, 1f) else 0.04f,
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
-                            label = "chBar_$idx",
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(ch.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-                                Text(
-                                    text = "${formatCompactCurrency(ch.amount)} · ${ch.percent}%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
+                paymentMethods.take(4).forEachIndexed { idx, ch ->
+                    val barFill by animateFloatAsState(
+                        targetValue = if (animateIn) (ch.percent / 100f).coerceIn(0.06f, 1f) else 0.04f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                        label = "chBar_$idx",
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = ch.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            Text(
+                                text = "${formatCompactCurrency(ch.amount)} · ${ch.percent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainerHighest),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
+                                    .fillMaxWidth(barFill)
+                                    .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(colors.surfaceContainerHighest),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(barFill)
-                                        .fillMaxHeight()
-                                        .clip(CircleShape)
-                                        .background(channelColors[idx % channelColors.size]),
-                                )
-                            }
+                                    .background(channelColors[idx % channelColors.size]),
+                            )
                         }
                     }
                 }
@@ -455,7 +485,7 @@ private fun CollectionsAnalyticsCard(
 }
 
 @Composable
-private fun ProgramDistributionCard(
+private fun EditorialProgramDistributionSection(
     slices: List<AdminProgramSlice>,
     yearLevels: List<AdminYearLevelSlice>,
     totalStudents: Int,
@@ -482,226 +512,222 @@ private fun ProgramDistributionCard(
         label = "donutSweep",
     )
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = NotchShape,
-        color = colors.surfaceContainerLow,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
         ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = "ENROLLMENT BY PROGRAM",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = selectedSlice?.let { "${it.code} · ${it.count} students (${it.percent}%)" }
+                        ?: "$totalStudents active students",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            EditorialActionPill(label = "Courses →", onClick = onOpenCourses)
+        }
+
+        if (slices.isEmpty()) {
+            Text(
+                text = "No program enrollment breakdown available yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ENROLLMENT BY PROGRAM",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = selectedSlice?.let { "${it.code} · ${it.count} students (${it.percent}%)" }
-                            ?: "$totalStudents active students",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenCourses),
+                Box(
+                    modifier = Modifier.size(118.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "Courses →",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                    Canvas(modifier = Modifier.size(118.dp)) {
+                        val strokeW = 14.dp.toPx()
+                        val inset = strokeW / 2f + 2.dp.toPx()
+                        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                        var startAngle = -90f
+                        slices.forEachIndexed { idx, slice ->
+                            val rawSweep = (slice.count.toFloat() / sumCounts.toFloat()) * 360f * sweepScale
+                            val gap = if (slices.size > 1) 4f else 0f
+                            val drawSweep = (rawSweep - gap).coerceAtLeast(2f)
+                            val isSel = idx == selectedIdx
+                            drawArc(
+                                color = palette[idx % palette.size].copy(alpha = if (isSel) 1f else 0.7f),
+                                startAngle = startAngle,
+                                sweepAngle = drawSweep,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = if (isSel) strokeW + 3.dp.toPx() else strokeW, cap = StrokeCap.Round),
+                            )
+                            startAngle += rawSweep
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = selectedSlice?.let { "${it.percent}%" } ?: "$totalStudents",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = selectedSlice?.code ?: "Total",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    slices.take(5).forEachIndexed { idx, slice ->
+                        val isSel = idx == selectedIdx
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSel) colors.surfaceContainerLow else Color.Transparent)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedIdx = idx
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(palette[idx % palette.size]),
+                            )
+                            Text(
+                                text = slice.code,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${slice.count} · ${slice.percent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (isSel) colors.primary else colors.onSurfaceVariant,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            if (slices.isEmpty()) {
+        // Open Hairline-Ruled Year-Level Ledger (zero nested boxes)
+        if (yearLevels.isNotEmpty()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.42f))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "No program enrollment breakdown available yet.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "STUDENTS BY YEAR LEVEL",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     color = colors.onSurfaceVariant,
                 )
-            } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier.size(116.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Canvas(modifier = Modifier.size(116.dp)) {
-                            val strokeW = 14.dp.toPx()
-                            val inset = strokeW / 2f + 2.dp.toPx()
-                            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                            var startAngle = -90f
-                            slices.forEachIndexed { idx, slice ->
-                                val rawSweep = (slice.count.toFloat() / sumCounts.toFloat()) * 360f * sweepScale
-                                val gap = if (slices.size > 1) 4f else 0f
-                                val drawSweep = (rawSweep - gap).coerceAtLeast(2f)
-                                val isSel = idx == selectedIdx
-                                drawArc(
-                                    color = palette[idx % palette.size].copy(alpha = if (isSel) 1f else 0.72f),
-                                    startAngle = startAngle,
-                                    sweepAngle = drawSweep,
-                                    useCenter = false,
-                                    topLeft = Offset(inset, inset),
-                                    size = arcSize,
-                                    style = Stroke(width = if (isSel) strokeW + 3.dp.toPx() else strokeW, cap = StrokeCap.Round),
-                                )
-                                startAngle += rawSweep
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val maxYr = (yearLevels.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
+                    val shownLevels = yearLevels.take(4)
+                    shownLevels.forEachIndexed { idx, yr ->
+                        val fill by animateFloatAsState(
+                            targetValue = if (animateRing) (yr.count.toFloat() / maxYr).coerceIn(0.20f, 1f) else 0.1f,
+                            animationSpec = spring(dampingRatio = 0.76f, stiffness = 260f),
+                            label = "yrTile_$idx",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(
+                                    start = if (idx == 0) 0.dp else 10.dp,
+                                    end = if (idx == shownLevels.lastIndex) 0.dp else 10.dp,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             Text(
-                                text = selectedSlice?.let { "${it.percent}%" } ?: "$totalStudents",
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                text = yr.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${yr.count}",
+                                style = MaterialTheme.typography.titleLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = colors.onSurface,
                             )
-                            Text(
-                                text = selectedSlice?.code ?: "Total",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        slices.take(5).forEachIndexed { idx, slice ->
-                            val isSel = idx == selectedIdx
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSel) colors.surfaceContainerHigh else Color.Transparent,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedIdx = idx
-                                    },
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainerHighest),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(palette[idx % palette.size]),
-                                    )
-                                    Text(
-                                        text = slice.code,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = "${slice.count} · ${slice.percent}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = if (isSel) colors.primary else colors.onSurfaceVariant,
-                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                    )
-                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fill)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(palette[idx % palette.size]),
+                                )
                             }
-                        }
-                    }
-                }
-            }
-
-            // Student Population by Year Level
-            if (yearLevels.isNotEmpty()) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Students by year level",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val maxYr = (yearLevels.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
-                        yearLevels.take(4).forEachIndexed { idx, yr ->
-                            val fill by animateFloatAsState(
-                                targetValue = if (animateRing) (yr.count.toFloat() / maxYr).coerceIn(0.20f, 1f) else 0.1f,
-                                animationSpec = spring(dampingRatio = 0.76f, stiffness = 260f),
-                                label = "yrTile_$idx",
+                            Text(
+                                text = "${yr.percent}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.primary,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = SquircleShape,
-                                color = colors.surfaceContainerHigh,
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = yr.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = "${yr.count}",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = colors.onSurface,
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(5.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceContainerHighest),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(fill)
-                                                .fillMaxHeight()
-                                                .clip(CircleShape)
-                                                .background(palette[idx % palette.size]),
-                                        )
-                                    }
-                                    Text(
-                                        text = "${yr.percent}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = colors.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
+                        }
+                        if (idx < shownLevels.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight(0.75f)
+                                    .background(colors.outlineVariant.copy(alpha = 0.4f)),
+                            )
                         }
                     }
                 }
@@ -712,7 +738,7 @@ private fun ProgramDistributionCard(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CampusScheduleAndRoomsCard(
+private fun EditorialCampusScheduleSection(
     scheduleLoad: List<AdminScheduleDayLoad>,
     roomUtilization: AdminRoomUtilization,
     onOpenScheduleDay: (String) -> Unit,
@@ -739,65 +765,53 @@ private fun CampusScheduleAndRoomsCard(
     var animateIn by remember { mutableStateOf(false) }
     LaunchedEffect(safeLoad) { animateIn = true }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = NotchShape,
-        color = colors.surfaceContainerLow,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(15.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "WEEKLY SCHEDULE DENSITY",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                        color = colors.primary,
+                Text(
+                    text = "WEEKLY SCHEDULE DENSITY",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
                         fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "${selectedDay.day} · ${selectedDay.classesCount} classes",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "${selectedDay.roomsUsed} rooms scheduled · tap pill to view timetable",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { onOpenScheduleDay(selectedDay.day) },
-                ) {
-                    Text(
-                        text = "${selectedDay.day} list →",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
-                }
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "${selectedDay.day} · ${selectedDay.classesCount} classes",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = "${selectedDay.roomsUsed} rooms scheduled · tap pill to view timetable",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
+            Spacer(Modifier.width(8.dp))
+            EditorialActionPill(label = "${selectedDay.day} list →", onClick = { onOpenScheduleDay(selectedDay.day) })
+        }
 
-            // Interactive Mon–Sat Capsule Bar Chart
+        // Open-Canvas Mon–Sat Capsule Bar Chart with Baseline Hairline
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
+                    .height(100.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -814,11 +828,16 @@ private fun CampusScheduleAndRoomsCard(
                         label = "schedBar_$idx",
                     )
                     val barColor by animateColorAsState(
-                        targetValue = if (isSel) colors.tertiary else colors.tertiary.copy(alpha = 0.28f),
+                        targetValue = if (isSel) colors.tertiary else colors.tertiary.copy(alpha = 0.25f),
                         animationSpec = KoMotion.color,
                         label = "schedColor_$idx",
                     )
-                    Column(
+                    val barRadius by animateDpAsState(
+                        targetValue = if (isSel) 11.dp else 16.dp,
+                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 360f),
+                        label = "schedRadius_$idx",
+                    )
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -829,24 +848,37 @@ private fun CampusScheduleAndRoomsCard(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedIdx = idx
                             },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.74f)
-                                    .fillMaxHeight(barFraction)
-                                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 8.dp, bottomEnd = 8.dp))
-                                    .background(barColor),
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
+                                .fillMaxWidth(0.74f)
+                                .fillMaxHeight(barFraction)
+                                .clip(RoundedCornerShape(topStart = barRadius, topEnd = barRadius, bottomStart = 6.dp, bottomEnd = 6.dp))
+                                .background(barColor),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.48f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                safeLoad.forEachIndexed { idx, slot ->
+                    val isSel = idx == selectedIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedIdx = idx
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
                             text = slot.day,
                             style = MaterialTheme.typography.labelSmall,
@@ -856,69 +888,77 @@ private fun CampusScheduleAndRoomsCard(
                     }
                 }
             }
+        }
 
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-
-            // Room & Class Capacity M3 Expressive Wavy Gauge
-            val fillAnim by animateFloatAsState(
-                targetValue = if (animateIn) (roomUtilization.avgFillPercent / 100f).coerceIn(0f, 1f) else 0f,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 220f),
-                label = "classFillAnim",
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Average class seat fill",
-                        style = MaterialTheme.typography.labelMedium,
+        // Room & Class Capacity Wavy Gauge + Hairline-Ruled 2-Column Ledger
+        val fillAnim by animateFloatAsState(
+            targetValue = if (animateIn) (roomUtilization.avgFillPercent / 100f).coerceIn(0f, 1f) else 0f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = 220f),
+            label = "classFillAnim",
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "AVERAGE CLASS SEAT FILL",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
                         fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "${roomUtilization.avgFillPercent}%",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = colors.primary,
-                    )
-                }
-                LinearWavyProgressIndicator(
-                    progress = { fillAnim },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.primary,
-                    trackColor = colors.surfaceContainerHighest,
+                    ),
+                    color = colors.onSurfaceVariant,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FunnelMiniTile(
-                        value = "${roomUtilization.activeRooms}/${roomUtilization.totalRooms}",
-                        label = "Active Rooms",
-                        containerColor = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                        onClick = onOpenRooms,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FunnelMiniTile(
-                        value = "${roomUtilization.fullClassesCount}",
-                        label = "Near-Full ≥90%",
-                        containerColor = if (roomUtilization.fullClassesCount > 0) colors.errorContainer else colors.surfaceContainerHigh,
-                        contentColor = if (roomUtilization.fullClassesCount > 0) colors.onErrorContainer else colors.onSurface,
-                        onClick = onOpenClasses,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                Text(
+                    text = "${roomUtilization.avgFillPercent}%",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.primary,
+                )
+            }
+            LinearWavyProgressIndicator(
+                progress = { fillAnim },
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.primary,
+                trackColor = colors.surfaceContainerHighest,
+            )
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.42f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EditorialMetricLedgerCell(
+                    value = "${roomUtilization.activeRooms}/${roomUtilization.totalRooms}",
+                    label = "ACTIVE ROOMS",
+                    dotColor = colors.secondary,
+                    onClick = onOpenRooms,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(34.dp)
+                        .background(colors.outlineVariant.copy(alpha = 0.45f)),
+                )
+                EditorialMetricLedgerCell(
+                    value = "${roomUtilization.fullClassesCount}",
+                    label = "NEAR-FULL ≥90%",
+                    dotColor = if (roomUtilization.fullClassesCount > 0) colors.error else colors.outline,
+                    onClick = onOpenClasses,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ReadinessFunnelCard(
+private fun EditorialReadinessTrafficSection(
     funnel: AdminEnrollmentFunnel,
     activitySeries: List<AdminChartPoint>,
     onOpenServerDetails: () -> Unit,
@@ -926,109 +966,133 @@ private fun ReadinessFunnelCard(
 ) {
     val colors = MaterialTheme.colorScheme
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = NotchShape,
-        color = colors.surfaceContainerLow,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(
+        Text(
+            text = "OPERATIONAL READINESS",
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 1.1.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = colors.primary,
+        )
+
+        // Hairline-Ruled 3-Column Readiness Ledger
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "OPERATIONAL READINESS",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                color = colors.primary,
-                fontWeight = FontWeight.Bold,
+            EditorialMetricLedgerCell(
+                value = "${funnel.enrolled}",
+                label = "ENROLLED",
+                dotColor = colors.primary,
+                onClick = { onOpenCategory(AdminRecordCategory.Enrollments) },
+                modifier = Modifier.weight(1f),
             )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(34.dp)
+                    .background(colors.outlineVariant.copy(alpha = 0.45f)),
+            )
+            EditorialMetricLedgerCell(
+                value = "${funnel.pendingDocuments}",
+                label = "DOCS QUEUE",
+                dotColor = colors.secondary,
+                onClick = { onOpenCategory(AdminRecordCategory.Documents) },
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(34.dp)
+                    .background(colors.outlineVariant.copy(alpha = 0.45f)),
+            )
+            EditorialMetricLedgerCell(
+                value = "${funnel.activeHolds}",
+                label = "ACTIVE HOLDS",
+                dotColor = colors.error,
+                onClick = { onOpenCategory(AdminRecordCategory.Holds) },
+                modifier = Modifier.weight(1f),
+            )
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (activitySeries.size >= 2) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.42f))
+            val peakIdx = activitySeries.indices.maxByOrNull { activitySeries[it].value } ?: 0
+            val peak = activitySeries[peakIdx]
+            val maxVal = (activitySeries.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenServerDetails)
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FunnelMiniTile(
-                    value = "${funnel.enrolled}",
-                    label = "Enrolled",
-                    containerColor = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                    onClick = { onOpenCategory(AdminRecordCategory.Enrollments) },
-                    modifier = Modifier.weight(1f),
-                )
-                FunnelMiniTile(
-                    value = "${funnel.pendingDocuments}",
-                    label = "Docs Queue",
-                    containerColor = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                    onClick = { onOpenCategory(AdminRecordCategory.Documents) },
-                    modifier = Modifier.weight(1f),
-                )
-                FunnelMiniTile(
-                    value = "${funnel.activeHolds}",
-                    label = "Active Holds",
-                    containerColor = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                    onClick = { onOpenCategory(AdminRecordCategory.Holds) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            if (activitySeries.size >= 2) {
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                val peak = activitySeries.maxByOrNull { it.value } ?: activitySeries.first()
-                val maxVal = (activitySeries.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1)
-                Column(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "7-DAY CAMPUS TRAFFIC",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.1.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${peak.value} peak (${peak.label})",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                        )
+                    }
+                    EditorialActionPill(label = "Server →", onClick = onOpenServerDetails)
+                }
+                val lineColor = colors.primary
+                val fillTop = colors.primary.copy(alpha = 0.18f)
+                val fillBottom = colors.primary.copy(alpha = 0.0f)
+                val surfaceBg = colors.surface
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenServerDetails)
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .height(64.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "7-day campus traffic · ${peak.value} peak (${peak.label})",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "Server →",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    val lineColor = colors.primary
-                    val fillTop = colors.primary.copy(alpha = 0.22f)
-                    val fillBottom = colors.primary.copy(alpha = 0.0f)
-                    Canvas(modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                        val stepX = size.width / (activitySeries.size - 1)
-                        val linePath = Path()
-                        val fillPath = Path()
-                        activitySeries.forEachIndexed { idx, p ->
-                            val x = idx * stepX
-                            val y = size.height - (p.value.toFloat() / maxVal.toFloat()).coerceIn(0.10f, 1f) * (size.height - 8.dp.toPx()) - 4.dp.toPx()
-                            if (idx == 0) {
-                                linePath.moveTo(x, y)
-                                fillPath.moveTo(x, size.height)
-                                fillPath.lineTo(x, y)
-                            } else {
-                                linePath.lineTo(x, y)
-                                fillPath.lineTo(x, y)
-                            }
-                            if (idx == activitySeries.lastIndex) {
-                                fillPath.lineTo(x, size.height)
-                                fillPath.close()
-                            }
+                    val stepX = size.width / (activitySeries.size - 1)
+                    val linePath = Path()
+                    val fillPath = Path()
+                    var peakOffset = Offset.Zero
+                    activitySeries.forEachIndexed { idx, p ->
+                        val x = idx * stepX
+                        val y = size.height - (p.value.toFloat() / maxVal.toFloat()).coerceIn(0.10f, 1f) * (size.height - 12.dp.toPx()) - 6.dp.toPx()
+                        if (idx == peakIdx) peakOffset = Offset(x, y)
+                        if (idx == 0) {
+                            linePath.moveTo(x, y)
+                            fillPath.moveTo(x, size.height)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            linePath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
                         }
-                        drawPath(fillPath, Brush.verticalGradient(listOf(fillTop, fillBottom)))
-                        drawPath(linePath, color = lineColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                        if (idx == activitySeries.lastIndex) {
+                            fillPath.lineTo(x, size.height)
+                            fillPath.close()
+                        }
                     }
+                    drawPath(fillPath, Brush.verticalGradient(listOf(fillTop, fillBottom)))
+                    drawPath(linePath, color = lineColor, style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round))
+                    drawCircle(color = surfaceBg, radius = 5.5.dp.toPx(), center = peakOffset)
+                    drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = peakOffset)
                 }
             }
         }
@@ -1036,39 +1100,112 @@ private fun ReadinessFunnelCard(
 }
 
 @Composable
-private fun FunnelMiniTile(
+private fun EditorialActionPill(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, 0.94f)
+
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.primary,
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditorialMetricLedgerCell(
     value: String,
     label: String,
-    containerColor: Color,
-    contentColor: Color,
+    dotColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, 0.96f)
+
+    Column(
         modifier = modifier
-            .clip(SquircleShape)
-            .clickable(onClick = onClick),
-        shape = SquircleShape,
-        color = containerColor,
-        contentColor = contentColor,
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
                 ),
+                color = colors.onSurface,
+                maxLines = 1,
             )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 0.7.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(13.dp),
             )
         }
     }
@@ -1078,7 +1215,7 @@ private fun FunnelMiniTile(
 private fun LegendDotStat(label: String, value: String, color: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             modifier = Modifier
@@ -1087,11 +1224,16 @@ private fun LegendDotStat(label: String, value: String, color: Color) {
                 .background(color),
         )
         Column {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
