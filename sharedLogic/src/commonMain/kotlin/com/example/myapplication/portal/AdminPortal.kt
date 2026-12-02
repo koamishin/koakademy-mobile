@@ -354,6 +354,291 @@ data class AdminFeatureToggle(
     val enabled: Boolean,
 )
 
+/** Single daily tuition/cashier collection bar point for the Admin Pulse revenue chart. */
+data class AdminRevenuePoint(
+    val label: String,
+    val amount: Double,
+)
+
+/** Top program/course enrollment slice for the Admin Pulse donut & proportional chart. */
+data class AdminProgramSlice(
+    val code: String,
+    val title: String,
+    val count: Int,
+    val percent: Int,
+)
+
+/** Tuition settlement status distribution across active students. */
+data class AdminPaymentHealth(
+    val fullyPaid: Int = 0,
+    val partial: Int = 0,
+    val unpaid: Int = 0,
+) {
+    val total: Int get() = (fullyPaid + partial + unpaid).coerceAtLeast(1)
+}
+
+/** Admissions, document compliance, and hold readiness funnel counts. */
+data class AdminEnrollmentFunnel(
+    val enrolled: Int = 0,
+    val pendingApplicants: Int = 0,
+    val pendingDocuments: Int = 0,
+    val activeHolds: Int = 0,
+)
+
+/** Live counts surfaced in the Admin Records Hub. */
+data class AdminRecordCounts(
+    val students: Int = 0,
+    val faculty: Int = 0,
+    val departments: Int = 0,
+    val courses: Int = 0,
+    val rooms: Int = 0,
+    val events: Int = 0,
+    val pendingDocuments: Int = 0,
+    val activeHolds: Int = 0,
+)
+
+/** Payment method / channel mix slice for Admin Pulse analytics. */
+data class AdminPaymentMethodSlice(
+    val label: String,
+    val amount: Double,
+    val count: Int,
+    val percent: Int,
+)
+
+/** Active student distribution by year level. */
+data class AdminYearLevelSlice(
+    val label: String,
+    val count: Int,
+    val percent: Int,
+)
+
+/** Daily campus class schedule load (Mon–Sat). */
+data class AdminScheduleDayLoad(
+    val day: String,
+    val classesCount: Int,
+    val roomsUsed: Int,
+)
+
+/** Campus room & class capacity utilization metrics. */
+data class AdminRoomUtilization(
+    val activeRooms: Int = 0,
+    val totalRooms: Int = 0,
+    val scheduledRooms: Int = 0,
+    val avgFillPercent: Int = 0,
+    val fullClassesCount: Int = 0,
+    val totalClasses: Int = 0,
+)
+
+/** Rich institutional analytics driving the revamped Admin Pulse charts. */
+data class AdminPulseAnalytics(
+    val revenueSeries: List<AdminRevenuePoint> = emptyList(),
+    val collectedToday: Double = 0.0,
+    val programDistribution: List<AdminProgramSlice> = emptyList(),
+    val paymentMethods: List<AdminPaymentMethodSlice> = emptyList(),
+    val yearLevels: List<AdminYearLevelSlice> = emptyList(),
+    val scheduleLoad: List<AdminScheduleDayLoad> = emptyList(),
+    val roomUtilization: AdminRoomUtilization = AdminRoomUtilization(),
+    val paymentHealth: AdminPaymentHealth = AdminPaymentHealth(),
+    val enrollmentFunnel: AdminEnrollmentFunnel = AdminEnrollmentFunnel(),
+    val recordCounts: AdminRecordCounts = AdminRecordCounts(),
+)
+
+/** Searchable campus timetable / schedule item in Admin Records. */
+data class AdminScheduleRecord(
+    val id: String,
+    val classId: String,
+    val day: String,
+    val dayShort: String,
+    val startTime: String,
+    val endTime: String,
+    val timeRange: String,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val facultyName: String,
+    val roomName: String,
+    val building: String = "",
+    val deliveryMode: String = "Face to Face",
+    val enrolledCount: Int = 0,
+    val capacity: Int = 40,
+)
+
+data class AdminStudentEnrolledClass(
+    val classId: String,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val facultyName: String,
+    val roomName: String,
+    val scheduleSummary: String,
+)
+
+data class AdminStudentPaymentMini(
+    val id: String,
+    val receiptNumber: String,
+    val amount: Double,
+    val paymentMethod: String,
+    val paidAt: String,
+)
+
+data class AdminStudentDocMini(
+    val id: String,
+    val label: String,
+    val status: String,
+)
+
+/** Rich student detail dossier displayed in the Admin Records Student Detail sheet. */
+data class AdminStudentDetail(
+    val id: String,
+    val studentId: String,
+    val fullName: String,
+    val email: String,
+    val phone: String = "",
+    val program: String,
+    val programTitle: String = program,
+    val yearLevel: String = "",
+    val status: String = "Enrolled",
+    val isCleared: Boolean = true,
+    val overallTuition: Double = 0.0,
+    val totalPaid: Double = 0.0,
+    val balance: Double = 0.0,
+    val collectionPercent: Int = 100,
+    val activeHolds: List<AdminStudentHoldBadge> = emptyList(),
+    val enrolledClasses: List<AdminStudentEnrolledClass> = emptyList(),
+    val recentPayments: List<AdminStudentPaymentMini> = emptyList(),
+    val documents: List<AdminStudentDocMini> = emptyList(),
+)
+
+data class AdminClassScheduleSlot(
+    val id: String,
+    val day: String,
+    val timeRange: String,
+    val roomName: String,
+    val building: String = "",
+    val deliveryMode: String = "Face to Face",
+)
+
+data class AdminClassRosterStudent(
+    val id: String,
+    val studentId: String,
+    val fullName: String,
+    val program: String,
+    val status: String = "Enrolled",
+)
+
+/** Rich class detail displayed in the Admin Records Class & Schedule Detail sheet. */
+data class AdminClassDetail(
+    val id: String,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val schoolYear: String = "",
+    val semester: Int = 1,
+    val deliveryMode: String = "Face to Face",
+    val facultyName: String,
+    val facultyEmail: String = "",
+    val roomName: String,
+    val building: String = "",
+    val enrolledCount: Int,
+    val capacity: Int,
+    val fillPercent: Int,
+    val scheduleSummary: String,
+    val schedules: List<AdminClassScheduleSlot> = emptyList(),
+    val roster: List<AdminClassRosterStudent> = emptyList(),
+)
+
+/** Lightweight Faculty & Staff directory record for mobile viewing & status management. */
+data class AdminFacultyRecord(
+    val id: String,
+    val facultyId: String,
+    val fullName: String,
+    val email: String,
+    val phone: String = "",
+    val department: String,
+    val position: String = "Instructor",
+    val status: String = "active",
+    val classesCount: Int = 0,
+)
+
+/** Lightweight Academic Department record for mobile viewing & quick CRUD. */
+data class AdminDepartmentRecord(
+    val id: String,
+    val code: String,
+    val name: String,
+    val headName: String = "",
+    val location: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val isActive: Boolean = true,
+    val coursesCount: Int = 0,
+    val usersCount: Int = 0,
+)
+
+/** Read-only Course / Program catalog reference record. */
+data class AdminCourseRecord(
+    val id: String,
+    val code: String,
+    val title: String,
+    val units: Int = 0,
+    val yearLevel: Int = 4,
+    val isActive: Boolean = true,
+    val studentsCount: Int = 0,
+    val subjectsCount: Int = 0,
+)
+
+/** Simple Enrollment / Applicant record row. */
+data class AdminEnrollmentRecord(
+    val id: String,
+    val studentName: String,
+    val studentId: String,
+    val program: String,
+    val schoolYear: String,
+    val semester: Int,
+    val yearLevel: Int = 1,
+    val status: String,
+    val createdAt: String,
+)
+
+/** Student Document verification record (PSA, Form 138, ID Photo, Good Moral). */
+data class AdminDocumentRecord(
+    val id: String,
+    val studentName: String,
+    val studentId: String,
+    val documentKey: String,
+    val documentLabel: String,
+    val status: String,
+    val fileName: String = "",
+    val mimeType: String = "",
+    val rejectionReason: String? = null,
+    val uploadedAt: String = "Recently",
+)
+
+/** Active or released student administrative/financial hold record. */
+data class AdminHoldRecord(
+    val id: String,
+    val studentName: String,
+    val studentId: String,
+    val office: String,
+    val officeLabel: String,
+    val severity: String = "blocking",
+    val title: String,
+    val reason: String,
+    val status: String = "active",
+    val placedAt: String = "Recently",
+)
+
+/** Recent verified cashier/tuition payment receipt record. */
+data class AdminPaymentRecord(
+    val id: String,
+    val studentName: String,
+    val studentId: String,
+    val receiptNumber: String,
+    val paymentMethod: String,
+    val amount: Double,
+    val status: String = "Paid",
+    val paidAt: String = "Today",
+)
+
 /** Snapshot of the Admin mobile command center. */
 data class AdminPortalData(
     val term: String,
@@ -369,7 +654,7 @@ data class AdminPortalData(
     val keyContacts: List<CampusKeyContact>,
     val offlineRoster: List<AdminRosterLookup> = emptyList(),
     val totalUsers: Int = activeStudents + activeFaculty + 24,
-    val suspendedUsers: Int = 0,
+    val suspendedUsers: Int = 2,
     val serverMetrics: AdminServerMetrics = AdminServerMetrics(),
     val activitySeries: List<AdminChartPoint> = emptyList(),
     val managedUsers: List<AdminManagedUser> = emptyList(),
@@ -381,6 +666,7 @@ data class AdminPortalData(
     val financeSummary: AdminFinanceSummary = AdminFinanceSummary(collectionRatePercent = collectionRatePercent),
     val rooms: List<AdminCampusRoom> = emptyList(),
     val upcomingEvents: List<AdminUpcomingEvent> = emptyList(),
+    val analytics: AdminPulseAnalytics = AdminPulseAnalytics(),
 ) {
     val pendingApprovalsCount: Int
         get() = approvals.count { it.status == AdminApprovalStatus.Pending }
@@ -993,5 +1279,73 @@ val SampleAdminPortal = AdminPortalData(
         AdminUpcomingEvent("1", "Midterm Permit Orientation", "Academic", "Main Auditorium", "Dec 4 · 9:00 AM", "04", "DEC", 218, 300),
         AdminUpcomingEvent("2", "Faculty Research Colloquium", "Faculty", "Eng Hall 204", "Dec 8 · 1:30 PM", "08", "DEC", 44, 60),
         AdminUpcomingEvent("3", "Campus Safety Drill", "Operations", "Main Quadrangle", "Dec 12 · 10:00 AM", "12", "DEC", 412, 500),
+    ),
+    analytics = AdminPulseAnalytics(
+        revenueSeries = listOf(
+            AdminRevenuePoint("Wed", 284_500.0),
+            AdminRevenuePoint("Thu", 412_000.0),
+            AdminRevenuePoint("Fri", 365_800.0),
+            AdminRevenuePoint("Sat", 148_200.0),
+            AdminRevenuePoint("Sun", 62_400.0),
+            AdminRevenuePoint("Mon", 518_900.0),
+            AdminRevenuePoint("Tue", 642_350.0),
+        ),
+        collectedToday = 642_350.0,
+        programDistribution = listOf(
+            AdminProgramSlice("BSCS", "BS Computer Science", 642, 26),
+            AdminProgramSlice("BSIT", "BS Information Technology", 594, 24),
+            AdminProgramSlice("BSA", "BS Accountancy", 488, 20),
+            AdminProgramSlice("BSN", "BS Nursing", 418, 17),
+            AdminProgramSlice("BSBA", "BS Business Administration", 338, 13),
+        ),
+        paymentMethods = listOf(
+            AdminPaymentMethodSlice("GCash", 1_142_000.0, 94, 47),
+            AdminPaymentMethodSlice("Bank Transfer", 680_400.0, 41, 28),
+            AdminPaymentMethodSlice("Cash", 412_750.0, 52, 17),
+            AdminPaymentMethodSlice("Maya", 199_000.0, 21, 8),
+        ),
+        yearLevels = listOf(
+            AdminYearLevelSlice("1st Yr", 784, 32),
+            AdminYearLevelSlice("2nd Yr", 648, 26),
+            AdminYearLevelSlice("3rd Yr", 562, 23),
+            AdminYearLevelSlice("4th Yr", 486, 19),
+        ),
+        scheduleLoad = listOf(
+            AdminScheduleDayLoad("Mon", 48, 34),
+            AdminScheduleDayLoad("Tue", 52, 37),
+            AdminScheduleDayLoad("Wed", 46, 33),
+            AdminScheduleDayLoad("Thu", 50, 36),
+            AdminScheduleDayLoad("Fri", 38, 28),
+            AdminScheduleDayLoad("Sat", 18, 14),
+        ),
+        roomUtilization = AdminRoomUtilization(
+            activeRooms = 39,
+            totalRooms = 42,
+            scheduledRooms = 37,
+            avgFillPercent = 82,
+            fullClassesCount = 11,
+            totalClasses = 148,
+        ),
+        paymentHealth = AdminPaymentHealth(
+            fullyPaid = 1_488,
+            partial = 744,
+            unpaid = 248,
+        ),
+        enrollmentFunnel = AdminEnrollmentFunnel(
+            enrolled = 2_480,
+            pendingApplicants = 68,
+            pendingDocuments = 34,
+            activeHolds = 14,
+        ),
+        recordCounts = AdminRecordCounts(
+            students = 2_480,
+            faculty = 134,
+            departments = 8,
+            courses = 16,
+            rooms = 42,
+            events = 3,
+            pendingDocuments = 34,
+            activeHolds = 14,
+        ),
     ),
 )

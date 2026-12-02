@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MailOutline
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -139,6 +141,7 @@ enum class PortalTab(
     AdminOverview("Pulse", Icons.Outlined.Dashboard, Icons.Filled.Dashboard),
     AdminScanner("Scan ID", Icons.Outlined.QrCodeScanner, Icons.Filled.QrCodeScanner),
     AdminApprovals("Inbox", Icons.Outlined.FactCheck, Icons.Filled.FactCheck),
+    AdminRecords("Records", Icons.Outlined.Folder, Icons.Filled.Folder),
     AdminOps("Tools", Icons.Outlined.Build, Icons.Filled.Build),
 }
 

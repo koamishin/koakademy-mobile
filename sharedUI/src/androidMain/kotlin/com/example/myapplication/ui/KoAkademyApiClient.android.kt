@@ -4,6 +4,16 @@ import com.example.myapplication.portal.AdminAiReply
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminEnrollmentFunnel
+import com.example.myapplication.portal.AdminPaymentHealth
+import com.example.myapplication.portal.AdminPaymentMethodSlice
+import com.example.myapplication.portal.AdminProgramSlice
+import com.example.myapplication.portal.AdminPulseAnalytics
+import com.example.myapplication.portal.AdminRecordCounts
+import com.example.myapplication.portal.AdminRevenuePoint
+import com.example.myapplication.portal.AdminRoomUtilization
+import com.example.myapplication.portal.AdminScheduleDayLoad
+import com.example.myapplication.portal.AdminYearLevelSlice
 import com.example.myapplication.portal.AdminTuitionReceiptAttachment
 import com.example.myapplication.portal.AdminTuitionRequestMeta
 import com.example.myapplication.portal.AdminAuditLogItem
@@ -179,7 +189,7 @@ internal fun ApiHttpResponse.toDecodeApiError(
     return apiError
 }
 
-private fun <T> apiFailureResult(res: ApiHttpResponse, actionLabel: String): Result<T> =
+internal fun <T> apiFailureResult(res: ApiHttpResponse, actionLabel: String): Result<T> =
     Result.failure(KoApiException(res.toKoApiError(actionLabel)))
 
 private fun currentTimestampLabel(): String =
@@ -1312,6 +1322,97 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
 
     val activeStudentsCount = stats?.int("active_students", 0) ?: data.int("active_students", 0)
     val activeFacultyCount = stats?.int("active_faculty", 0) ?: data.int("active_faculty", 0)
+    val analyticsObj = data.obj("analytics")
+    val parsedAnalytics = if (analyticsObj != null) {
+        val revSeries = analyticsObj.arr("revenue_series").filterIsInstance<KoJson.Obj>().map { pt ->
+            AdminRevenuePoint(
+                label = pt.str("label")?.trim().orEmpty(),
+                amount = pt.double("value", 0.0),
+            )
+        }
+        val progDist = analyticsObj.arr("program_distribution").filterIsInstance<KoJson.Obj>().map { p ->
+            AdminProgramSlice(
+                code = p.str("code")?.trim().orEmpty(),
+                title = p.str("title")?.trim().orEmpty(),
+                count = p.int("count", 0),
+                percent = p.int("percent", 0),
+            )
+        }
+        val payMethods = analyticsObj.arr("payment_methods")?.filterIsInstance<KoJson.Obj>().orEmpty().map { m ->
+            AdminPaymentMethodSlice(
+                label = m.str("label")?.trim().orEmpty().ifBlank { "Other" },
+                amount = m.double("amount", 0.0),
+                count = m.int("count", 0),
+                percent = m.int("percent", 0),
+            )
+        }
+        val yearLvls = analyticsObj.arr("year_levels")?.filterIsInstance<KoJson.Obj>().orEmpty().map { y ->
+            AdminYearLevelSlice(
+                label = y.str("label")?.trim().orEmpty(),
+                count = y.int("count", 0),
+                percent = y.int("percent", 0),
+            )
+        }
+        val schedLoad = analyticsObj.arr("schedule_load")?.filterIsInstance<KoJson.Obj>().orEmpty().map { s ->
+            AdminScheduleDayLoad(
+                day = s.str("day")?.trim().orEmpty(),
+                classesCount = s.int("classes_count", 0),
+                roomsUsed = s.int("rooms_used", 0),
+            )
+        }
+        val roomUtilObj = analyticsObj.obj("room_utilization")
+        val payHealthObj = analyticsObj.obj("payment_health")
+        val funnelObj = analyticsObj.obj("enrollment_funnel")
+        val countsObj = analyticsObj.obj("record_counts")
+        AdminPulseAnalytics(
+            revenueSeries = revSeries,
+            collectedToday = analyticsObj.double("collected_today", 0.0),
+            programDistribution = progDist,
+            paymentMethods = payMethods,
+            yearLevels = yearLvls,
+            scheduleLoad = schedLoad,
+            roomUtilization = AdminRoomUtilization(
+                activeRooms = roomUtilObj?.int("active_rooms", 0) ?: 0,
+                totalRooms = roomUtilObj?.int("total_rooms", rooms.size) ?: rooms.size,
+                scheduledRooms = roomUtilObj?.int("scheduled_rooms", 0) ?: 0,
+                avgFillPercent = roomUtilObj?.int("avg_fill_percent", 0) ?: 0,
+                fullClassesCount = roomUtilObj?.int("full_classes_count", 0) ?: 0,
+                totalClasses = roomUtilObj?.int("total_classes", 0) ?: 0,
+            ),
+            paymentHealth = AdminPaymentHealth(
+                fullyPaid = payHealthObj?.int("fully_paid", 0) ?: 0,
+                partial = payHealthObj?.int("partial", 0) ?: 0,
+                unpaid = payHealthObj?.int("unpaid", 0) ?: 0,
+            ),
+            enrollmentFunnel = AdminEnrollmentFunnel(
+                enrolled = funnelObj?.int("enrolled", 0) ?: 0,
+                pendingApplicants = funnelObj?.int("pending_applicants", 0) ?: 0,
+                pendingDocuments = funnelObj?.int("pending_documents", 0) ?: 0,
+                activeHolds = funnelObj?.int("active_holds", 0) ?: 0,
+            ),
+            recordCounts = AdminRecordCounts(
+                students = countsObj?.int("students", activeStudentsCount) ?: activeStudentsCount,
+                faculty = countsObj?.int("faculty", activeFacultyCount) ?: activeFacultyCount,
+                departments = countsObj?.int("departments", 0) ?: 0,
+                courses = countsObj?.int("courses", 0) ?: 0,
+                rooms = countsObj?.int("rooms", rooms.size) ?: rooms.size,
+                events = countsObj?.int("events", upcomingEvents.size) ?: upcomingEvents.size,
+                pendingDocuments = countsObj?.int("pending_documents", 0) ?: 0,
+                activeHolds = countsObj?.int("active_holds", financeSummary.activeHolds) ?: financeSummary.activeHolds,
+            ),
+        )
+    } else {
+        AdminPulseAnalytics(
+            recordCounts = AdminRecordCounts(
+                students = activeStudentsCount,
+                faculty = activeFacultyCount,
+                rooms = rooms.size,
+                events = upcomingEvents.size,
+                activeHolds = financeSummary.activeHolds,
+            ),
+        )
+    }
+
     return AdminPortalData(
         term = data.str("term")?.trim()?.ifEmpty { SampleAdminPortal.term } ?: SampleAdminPortal.term,
         office = data.obj("admin")?.str("office")?.trim()?.ifEmpty { SampleAdminPortal.office } ?: SampleAdminPortal.office,
@@ -1338,6 +1439,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         financeSummary = financeSummary,
         rooms = rooms,
         upcomingEvents = upcomingEvents,
+        analytics = parsedAnalytics,
     )
 }
 

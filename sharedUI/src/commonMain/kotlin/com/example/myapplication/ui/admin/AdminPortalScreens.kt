@@ -2,6 +2,7 @@ package com.example.myapplication.ui.admin
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,9 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Class
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Download
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
@@ -62,10 +67,12 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -101,6 +108,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
 import com.example.myapplication.portal.AdminBroadcastItem
@@ -133,6 +141,7 @@ import com.example.myapplication.ui.replyAdminTicket
 import com.example.myapplication.ui.retryAdminFailedJobs
 import com.example.myapplication.ui.sendAdminBroadcast
 import com.example.myapplication.ui.submitAdminIncidentReport
+import com.example.myapplication.ui.toggleAdminMaintenanceMode
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SoftStarburstShape
@@ -152,7 +161,7 @@ import kotlinx.coroutines.launch
  * Zero forms, zero sub-tabs. One calm status hero + 2x2 big thumb action deck + clean sparkline.
  * Deep server details, user lookup, and voice broadcast open in focused bottom sheets on tap.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AdminOverviewScreen(
     account: PortalAccount,
@@ -231,13 +240,23 @@ fun AdminOverviewScreen(
         )
     }
 
+    val effectiveFinance = data.financeSummary.copy(
+        totalCollected = data.financeSummary.totalCollected + portalState.adminDeductedTotal,
+        totalOutstanding = (data.financeSummary.totalOutstanding - portalState.adminDeductedTotal).coerceAtLeast(0.0),
+    )
+    val animatedCollectionRate by animateFloatAsState(
+        targetValue = (effectiveFinance.collectionRatePercent / 100f).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 220f),
+        label = "pulseHeroTuitionWave",
+    )
+    var latestAlertExpanded by remember { mutableStateOf(false) }
+
     PortalPage(innerPadding = innerPadding) {
-        // 1. Calm 3-Second Status Hero
+        // 1. Unified Material 3 Expressive Campus Pulse Hero (zero duplicate summary cards)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(36.dp))
-                .clickable { showServerSheet = true },
+                .clip(RoundedCornerShape(36.dp)),
             shape = RoundedCornerShape(36.dp),
             color = Color.Transparent,
             border = colors.heroBorder(),
@@ -249,9 +268,10 @@ fun AdminOverviewScreen(
             ) {
                 HeroOrbits(modifier = Modifier.matchParentSize(), color = heroFg)
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    // Top status + tappable Academic Term pill
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -260,11 +280,14 @@ fun AdminOverviewScreen(
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = heroFg.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { showServerSheet = true },
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -274,9 +297,9 @@ fun AdminOverviewScreen(
                                 )
                                 Text(
                                     text = if (data.serverMetrics.failedJobs > 0) {
-                                        "${data.serverMetrics.failedJobs} server alerts"
+                                        "${data.serverMetrics.failedJobs} alerts"
                                     } else {
-                                        "Campus is running smoothly"
+                                        "Campus healthy"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = heroFg,
@@ -284,18 +307,41 @@ fun AdminOverviewScreen(
                                 )
                             }
                         }
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = "View server details",
-                            tint = heroFg.copy(alpha = 0.8f),
-                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = heroFg.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { showTermSheet = true },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = "Switch academic term",
+                                    tint = heroFg,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = activeTermContext.semesterLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = heroFg,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // Greeting + Live Online Presence with role pills
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Hi, ${account.greetingName() ?: "Admin"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = heroFg.copy(alpha = 0.88f),
+                            text = "${data.desk.title} · Hi, ${account.greetingName() ?: "Admin"}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = heroFg.copy(alpha = 0.84f),
                         )
                         Row(
                             verticalAlignment = Alignment.Bottom,
@@ -303,31 +349,100 @@ fun AdminOverviewScreen(
                         ) {
                             Text(
                                 text = "${data.serverMetrics.onlineTotal}",
-                                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = heroFg,
                             )
                             Text(
-                                text = "people online now",
+                                text = "online now",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = heroFg.copy(alpha = 0.86f),
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
                         }
+                        Text(
+                            text = "${data.serverMetrics.onlineStudents} students · ${data.serverMetrics.onlineFaculty} faculty · ${data.serverMetrics.onlineAdmins} staff",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = heroFg.copy(alpha = 0.78f),
+                        )
                     }
 
-                    // 3 clean, scannable numbers — zero jargon
+                    // Material 3 Expressive Wavy Term Collection Bar (tappable → Finance Pulse)
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = heroFg.copy(alpha = 0.13f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showFinanceSheet = true },
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            HeroSimpleStat("${data.activeStudents}", "Students", heroFg)
-                            HeroSimpleStat("${data.collectionRatePercent}%", "Tuition", heroFg)
-                            HeroSimpleStat("$inboxTotal", "In Inbox", heroFg)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Term tuition collected",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = heroFg.copy(alpha = 0.9f),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "${effectiveFinance.collectionRatePercent}% · ${formatCompactCurrency(effectiveFinance.totalCollected)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = heroFg,
+                                )
+                            }
+                            LinearWavyProgressIndicator(
+                                progress = { animatedCollectionRate },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = heroFg,
+                                trackColor = heroFg.copy(alpha = 0.24f),
+                            )
                         }
+                    }
+
+                    // 3 Interactive Hero KPI Chips (tap any stat to jump directly to its screen)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PulseHeroKpiPill(
+                            value = "${data.activeStudents}",
+                            label = "Students",
+                            fg = heroFg,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                portalState.adminSelectedRecordCategory = AdminRecordCategory.Students
+                                onOpenTab(PortalTab.AdminRecords)
+                            },
+                        )
+                        PulseHeroKpiPill(
+                            value = "${data.activeClasses}",
+                            label = "Classes",
+                            fg = heroFg,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
+                                onOpenTab(PortalTab.AdminRecords)
+                            },
+                        )
+                        PulseHeroKpiPill(
+                            value = "$inboxTotal",
+                            label = if (urgentCount > 0) "Inbox ($urgentCount!)" else "In Inbox",
+                            fg = heroFg,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenTab(PortalTab.AdminApprovals) },
+                        )
                     }
                 }
             }
@@ -354,107 +469,124 @@ fun AdminOverviewScreen(
             }
         }
 
-        // 1b. Pure M3 Expressive Role-Scoped Desk + Academic Term Switcher
-        AdminRoleDeskCard(
-            desk = data.desk,
-            termContext = activeTermContext,
-            onSwitchTerm = { showTermSheet = true },
+        // 2. Material 3 Expressive Core Action Bar (pill-to-squircle morphing buttons + quick workflow chips)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                KoButton(
+                    text = "Scan ID",
+                    leadingIcon = Icons.Outlined.QrCodeScanner,
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = ::launchUniversalStudentScan,
+                )
+                KoButton(
+                    text = "Find Records",
+                    leadingIcon = Icons.Outlined.Search,
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        portalState.adminSelectedRecordCategory = AdminRecordCategory.Students
+                        onOpenTab(PortalTab.AdminRecords)
+                    },
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KoMorphChip(
+                    label = "Schedules",
+                    icon = Icons.Outlined.Schedule,
+                    selected = false,
+                    onClick = {
+                        portalState.adminScheduleDayFilter = "All"
+                        portalState.adminSelectedRecordCategory = AdminRecordCategory.Schedules
+                        onOpenTab(PortalTab.AdminRecords)
+                    },
+                )
+                KoMorphChip(
+                    label = "Finance",
+                    icon = Icons.Outlined.Payments,
+                    count = effectiveFinance.openTuitionRequests.takeIf { it > 0 },
+                    selected = false,
+                    onClick = { showFinanceSheet = true },
+                )
+                KoMorphChip(
+                    label = "Broadcast",
+                    icon = Icons.Outlined.Campaign,
+                    selected = false,
+                    onClick = { showBroadcastSheet = true },
+                )
+                KoMorphChip(
+                    label = "Campus AI",
+                    icon = Icons.Outlined.AutoAwesome,
+                    selected = false,
+                    onClick = {
+                        aiInitialPrompt = ""
+                        showAiSheet = true
+                    },
+                )
+                KoMorphChip(
+                    label = "Classes",
+                    icon = Icons.Outlined.Class,
+                    selected = false,
+                    onClick = {
+                        portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
+                        onOpenTab(PortalTab.AdminRecords)
+                    },
+                )
+            }
+        }
+
+        // 3. Expanded 4-View Material 3 Expressive Campus Analytics Hub (Finance · Academics · Campus · Traffic)
+        AdminPulseAnalyticsDeck(
+            analytics = data.analytics,
+            finance = effectiveFinance,
+            activitySeries = data.activitySeries,
+            activeStudents = data.activeStudents,
             onOpenFinance = { showFinanceSheet = true },
+            onOpenServerDetails = { showServerSheet = true },
+            onOpenRecordCategory = { category ->
+                portalState.adminSelectedRecordCategory = category
+                onOpenTab(PortalTab.AdminRecords)
+            },
+            onOpenScheduleDay = { day ->
+                portalState.adminScheduleDayFilter = day
+                portalState.adminSelectedRecordCategory = AdminRecordCategory.Schedules
+                onOpenTab(PortalTab.AdminRecords)
+            },
         )
 
-        // 2. "What do you want to do?" — Expressive 2x3 Thumb-Friendly Action Deck
-        Text(
-            text = "QUICK ACTIONS",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-            color = colors.primary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SimpleActionTile(
-                title = "Review Inbox",
-                subtitle = if (urgentCount > 0) "$inboxTotal items · $urgentCount urgent" else "$inboxTotal waiting",
-                icon = Icons.Outlined.FactCheck,
-                highlighted = inboxTotal > 0,
-                modifier = Modifier.weight(1f),
-                onClick = { onOpenTab(PortalTab.AdminApprovals) },
-            )
-            SimpleActionTile(
-                title = "Scan ID",
-                subtitle = "Camera QR & barcode",
-                icon = Icons.Outlined.QrCodeScanner,
-                modifier = Modifier.weight(1f),
-                onClick = ::launchUniversalStudentScan,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SimpleActionTile(
-                title = "Send Alert",
-                subtitle = "Voice or text broadcast",
-                icon = Icons.Outlined.Campaign,
-                modifier = Modifier.weight(1f),
-                onClick = { showBroadcastSheet = true },
-            )
-            SimpleActionTile(
-                title = "Find a User",
-                subtitle = "${data.serverMetrics.onlineTotal} online · Manage",
-                icon = Icons.Outlined.People,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    usersInitialQuery = ""
-                    showUsersSheet = true
-                },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SimpleActionTile(
-                title = "Finance Pulse",
-                subtitle = "${data.financeSummary.collectionRatePercent}% collected · ${data.financeSummary.openTuitionRequests} reqs",
-                icon = Icons.Outlined.Payments,
-                modifier = Modifier.weight(1f),
-                onClick = { showFinanceSheet = true },
-            )
-            SimpleActionTile(
-                title = "Rooms & Events",
-                subtitle = "${data.rooms.count { it.isActive }} rooms · ${data.upcomingEvents.size} events",
-                icon = Icons.Outlined.MeetingRoom,
-                modifier = Modifier.weight(1f),
-                onClick = { showCampusSheet = true },
-            )
-        }
-
-        // 3. Calm Weekly Activity Sparkline (tap for full Server & Charts sheet)
-        if (data.activitySeries.isNotEmpty()) {
-            SimpleSparklineCard(
-                series = data.activitySeries,
-                onClick = { showServerSheet = true },
-            )
-        }
-
-        // 4. Single Latest Campus Broadcast (no feed clutter)
+        // 4. Compact Expandable Latest Campus Alert (spring animateContentSize)
         allBroadcasts.firstOrNull()?.let { latest ->
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 360f))
+                    .clip(TimelineCardShape)
+                    .clickable { latestAlertExpanded = !latestAlertExpanded },
                 shape = TimelineCardShape,
                 color = colors.surfaceContainerLow,
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "LATEST ALERT",
+                            text = "LATEST CAMPUS ALERT",
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
                             color = colors.primary,
                             fontWeight = FontWeight.Bold,
@@ -474,9 +606,18 @@ fun AdminOverviewScreen(
                         text = latest.message,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = if (latestAlertExpanded) 8 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (latestAlertExpanded) {
+                        Text(
+                            text = "Audience: ${latest.audience}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1099,10 +1240,23 @@ fun AdminApprovalsScreen(
             tickets.filter { it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress }.map { UnifiedInboxItem.Ticket(it) }
         ).sortedByDescending { it.urgent }
 
+    var inboxFilter by remember { mutableStateOf("all") }
+
+    val categoryFilteredItems: List<UnifiedInboxItem> = when (inboxFilter) {
+        "finance" -> allPendingItems.filter { it is UnifiedInboxItem.Approval && it.item.category == AdminApprovalCategory.Finance }
+        "docs" -> allPendingItems.filter { it is UnifiedInboxItem.Approval && it.item.category == AdminApprovalCategory.Document }
+        "admissions" -> allPendingItems.filter {
+            it is UnifiedInboxItem.Approval &&
+                (it.item.category == AdminApprovalCategory.Enrollment || it.item.category == AdminApprovalCategory.Clearance)
+        }
+        "tickets" -> allPendingItems.filterIsInstance<UnifiedInboxItem.Ticket>()
+        else -> allPendingItems
+    }
+
     val pendingItems: List<UnifiedInboxItem> = if (scannedFilter == null) {
-        allPendingItems
+        categoryFilteredItems
     } else {
-        allPendingItems.filter { entry ->
+        categoryFilteredItems.filter { entry ->
             when (entry) {
                 is UnifiedInboxItem.Approval -> scannedFilter.matchesApproval(entry.item)
                 is UnifiedInboxItem.Ticket -> scannedFilter.matchesTicket(entry.item)
@@ -1299,6 +1453,38 @@ fun AdminApprovalsScreen(
             height = 8.dp,
             trackColor = colors.surfaceContainerHighest,
         )
+
+        // Morphing Queue Category Filters
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val financeCnt = allPendingItems.count { it is UnifiedInboxItem.Approval && it.item.category == AdminApprovalCategory.Finance }
+            val docsCnt = allPendingItems.count { it is UnifiedInboxItem.Approval && it.item.category == AdminApprovalCategory.Document }
+            val admCnt = allPendingItems.count {
+                it is UnifiedInboxItem.Approval &&
+                    (it.item.category == AdminApprovalCategory.Enrollment || it.item.category == AdminApprovalCategory.Clearance)
+            }
+            val ticketCnt = allPendingItems.count { it is UnifiedInboxItem.Ticket }
+            listOf(
+                Triple("all", "All", allPendingItems.size),
+                Triple("finance", "Finance", financeCnt),
+                Triple("docs", "Docs", docsCnt),
+                Triple("admissions", "Admissions", admCnt),
+                Triple("tickets", "Tickets", ticketCnt),
+            ).forEach { (key, label, count) ->
+                KoMorphChip(
+                    label = if (count > 0) "$label · $count" else label,
+                    selected = inboxFilter == key,
+                    onClick = {
+                        inboxFilter = key
+                        focusedKey = null
+                    },
+                )
+            }
+        }
 
         scannedFilter?.let { scanned ->
             Surface(
@@ -2204,7 +2390,54 @@ fun AdminOpsScreen(
             }
         }
 
-        // 2. Quick Campus Switches (36dp grouped surface)
+        // 2. Quick Maintenance Switch + Campus Feature Toggles
+        var maintenanceEnabled by remember(data.termContext.maintenanceMode) { mutableStateOf(data.termContext.maintenanceMode) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = if (maintenanceEnabled) colors.errorContainer else colors.surfaceContainerLow,
+            contentColor = if (maintenanceEnabled) colors.onErrorContainer else colors.onSurface,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Portal Maintenance Mode",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (maintenanceEnabled) "Student & Faculty portal access paused" else "All campus portals accepting logins",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (maintenanceEnabled) colors.onErrorContainer.copy(alpha = 0.85f) else colors.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                KoSwitch(
+                    checked = maintenanceEnabled,
+                    onCheckedChange = { enabled ->
+                        maintenanceEnabled = enabled
+                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                        if (!authToken.isNullOrBlank()) {
+                            scope.launch {
+                                toggleAdminMaintenanceMode(institution.serverUrl, authToken, enabled)
+                                    .onSuccess { statusNote = if (it) "Portal maintenance mode enabled." else "Portal maintenance mode disabled." }
+                                    .onFailure {
+                                        maintenanceEnabled = !enabled
+                                        statusNote = it.message
+                                    }
+                            }
+                        } else {
+                            statusNote = if (enabled) "Portal maintenance mode enabled (preview)." else "Portal maintenance mode disabled."
+                        }
+                    },
+                )
+            }
+        }
+
         AdminFeatureTogglesCard(
             toggles = data.featureToggles,
             institution = institution,
@@ -2739,6 +2972,52 @@ private fun SimpleToolRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PulseHeroKpiPill(
+    value: String,
+    label: String,
+    fg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, 0.96f)
+    Surface(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = fg.copy(alpha = 0.14f),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = fg,
+                maxLines = 1,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg.copy(alpha = 0.84f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
