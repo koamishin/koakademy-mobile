@@ -7,6 +7,11 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.14] - 2026-12-03
+
+### What's New
+- **admin**: Add Material 3 Expressive **Push Notification Studio** (`AdminPushStudioSheet`) in the Admin Portal with 1-tap quick templates (Class Suspension, School-Wide Announcement, Campus Event, Reminders, Emergency), live FCM device reach counts, lock-screen preview, template CRUD synced with the web admin panel, and delivery history with 1-tap reuse (`KoAdminPushApi`)
+
 ## [v0.5.13] - 2026-12-03
 
 ### What's New
