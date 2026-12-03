@@ -25,6 +25,7 @@ import com.example.myapplication.auth.parseMagicLinkDeepLink
 import com.example.myapplication.auth.parseSocialCallbackDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
+import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.widget.KoAkademyWidget
 import kotlinx.coroutines.launch
 
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        ensureKoNotificationChannels(applicationContext)
         KoFirebaseBootstrap.installPushBridge(applicationContext)
         routeDeepLink(intent)
 

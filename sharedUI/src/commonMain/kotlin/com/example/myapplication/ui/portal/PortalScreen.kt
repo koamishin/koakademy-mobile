@@ -418,6 +418,24 @@ fun PortalScreen(
     // Automatically register this device's Firebase push token when signed in to a live campus
     LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifyClassesEnabled) {
         if (!isLiveNotifications || authToken.isNullOrBlank()) return@LaunchedEffect
+        // Ensure Android 13+ notification permission + channels are ready for every live role
+        // (Admin, Faculty, and Student) so background/foreground FCM broadcasts display natively.
+        if (account.role != PortalRole.Student) {
+            platformActions.syncNotifications(
+                config = NotificationSyncConfig(
+                    notifyClasses = false,
+                    notifyGrades = true,
+                    notifyAnnouncements = true,
+                    notifyDues = false,
+                    isFaculty = account.role == PortalRole.Faculty,
+                    nextClassTitle = null,
+                    nextClassRoom = null,
+                    nextClassStart = null,
+                    tuitionDue = null,
+                ),
+                requestPermissionIfNeeded = true,
+            )
+        }
         registerPushDeviceToken(
             serverUrl = institution.serverUrl,
             bearerToken = authToken,

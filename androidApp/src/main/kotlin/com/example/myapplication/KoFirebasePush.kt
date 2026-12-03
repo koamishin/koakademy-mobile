@@ -3,6 +3,7 @@ package com.example.myapplication
 import android.content.Context
 import android.util.Log
 import com.example.myapplication.ui.KoPushBridge
+import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.ui.postKoLocalNotification
 import com.example.myapplication.ui.registerRawPushDeviceToken
 import com.google.firebase.FirebaseApp
@@ -131,8 +132,9 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
         val body = data["body"]?.takeIf { it.isNotBlank() }
             ?: message.notification?.body?.takeIf { it.isNotBlank() }
             ?: "You have a new campus update."
-        val channelId = data["channel_id"]?.takeIf { it.isNotBlank() } ?: "ko_classes"
+        val channelId = data["channel_id"]?.takeIf { it.isNotBlank() } ?: "ko_announcements"
 
+        ensureKoNotificationChannels(applicationContext)
         postKoLocalNotification(
             context = applicationContext,
             notificationId = fcmNotificationCounter.incrementAndGet(),

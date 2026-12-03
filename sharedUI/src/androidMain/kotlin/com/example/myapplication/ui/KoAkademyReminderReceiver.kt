@@ -17,6 +17,7 @@ import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.parseClockMinutes
 import java.util.Calendar
 
+internal const val CHANNEL_ANNOUNCEMENTS = "ko_announcements"
 internal const val CHANNEL_CLASSES = "ko_classes"
 internal const val CHANNEL_ACADEMIC = "ko_academic"
 internal const val CHANNEL_FINANCE = "ko_finance"
@@ -37,23 +38,39 @@ private const val KEY_SCHEDULED_IDS = "scheduled_ids"
 private const val BASE_MORNING_REQUEST_CODE = 6100
 private const val BASE_SESSION_REQUEST_CODE = 6200
 
+/** Public startup helper so [MainActivity] and [KoFirebaseMessagingService] create all channels before any background FCM push arrives. */
+fun ensureKoNotificationChannels(context: Context) = ensureNotificationChannels(context)
+
 /** Ensures all KoAkademy notification channels exist on the device. */
 internal fun ensureNotificationChannels(context: Context) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     val channels = listOf(
+        NotificationChannel(
+            CHANNEL_ANNOUNCEMENTS,
+            "Campus Announcements & Alerts",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "School suspensions, urgent campus advisories, school-wide announcements, and events"
+            enableVibration(true)
+            setShowBadge(true)
+        },
         NotificationChannel(
             CHANNEL_CLASSES,
             "Class Reminders",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Daily class schedule briefings and 15-minute pre-class reminders"
+            enableVibration(true)
+            setShowBadge(true)
         },
         NotificationChannel(
             CHANNEL_ACADEMIC,
-            "Grades & Announcements",
-            NotificationManager.IMPORTANCE_DEFAULT,
+            "Grades & Academic Updates",
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Grade postings, submissions, and registrar notices"
+            enableVibration(true)
+            setShowBadge(true)
         },
         NotificationChannel(
             CHANNEL_FINANCE,
@@ -105,7 +122,12 @@ internal fun postLocalNotification(
         )
     }
 
-    val notification = NotificationCompat.Builder(context, channelId)
+    val safeChannelId = when (channelId) {
+        CHANNEL_ANNOUNCEMENTS, CHANNEL_CLASSES, CHANNEL_ACADEMIC, CHANNEL_FINANCE -> channelId
+        else -> CHANNEL_ANNOUNCEMENTS
+    }
+
+    val notification = NotificationCompat.Builder(context, safeChannelId)
         .setSmallIcon(android.R.drawable.ic_popup_reminder)
         .setContentTitle(title)
         .setContentText(body)

@@ -116,6 +116,7 @@ actual suspend fun sendAdminPushNotification(
         method = "POST",
         bearerToken = token,
         jsonBody = KoJson.Obj(fields).toJsonText(),
+        readTimeoutMs = 45_000,
     )
     if (res.code !in 200..299) {
         return@withContext apiFailureResult(res, "Failed to send push notification")
