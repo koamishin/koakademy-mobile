@@ -147,10 +147,12 @@ import com.example.myapplication.ui.KoRemotePhoto
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformActions
 import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.ScheduledClassReminderSpec
 import com.example.myapplication.ui.ServerProbeResult
 import com.example.myapplication.ui.StudentDocumentVault
 import com.example.myapplication.ui.UserProfileSnapshot
 import com.example.myapplication.ui.UserTermPreferences
+import com.example.myapplication.ui.registerPushDeviceToken
 import com.example.myapplication.ui.auth.AuthenticatorAppSheet
 import com.example.myapplication.ui.auth.ChangePasswordSheet
 import com.example.myapplication.ui.auth.MfaPasswordConfirmModal
@@ -439,6 +441,33 @@ fun ProfileScreen(
         val activeFaculty = facultyData ?: SampleFacultyPortal
         val nextStudent = activeStudent.sessionsFor(activeStudent.today).firstOrNull()
         val nextFaculty = activeFaculty.sessionsFor(activeFaculty.today).firstOrNull()
+        val scheduledSessions = if (isFaculty) {
+            activeFaculty.sections.flatMap { section ->
+                section.sessions.map { session ->
+                    ScheduledClassReminderSpec(
+                        day = session.day,
+                        courseCode = section.code,
+                        courseTitle = section.title,
+                        startTime = session.start,
+                        endTime = session.end,
+                        room = session.room,
+                    )
+                }
+            }
+        } else {
+            activeStudent.courses.flatMap { course ->
+                course.sessions.map { session ->
+                    ScheduledClassReminderSpec(
+                        day = session.day,
+                        courseCode = course.code,
+                        courseTitle = course.title,
+                        startTime = session.start,
+                        endTime = session.end,
+                        room = session.room,
+                    )
+                }
+            }
+        }
         platformActions.syncNotifications(
             config = NotificationSyncConfig(
                 notifyClasses = notifyClasses,
@@ -454,10 +483,21 @@ fun ProfileScreen(
                 nextClassRoom = if (isFaculty) nextFaculty?.second?.room else nextStudent?.second?.room,
                 nextClassStart = if (isFaculty) nextFaculty?.second?.start else nextStudent?.second?.start,
                 tuitionDue = activeStudent.tuitionDue,
+                classSessions = scheduledSessions,
             ),
             requestPermissionIfNeeded = requestPermission,
             onStatus = { status -> reminderStatus = status },
         )
+        if (liveToken != null) {
+            mfaScope.launch {
+                registerPushDeviceToken(
+                    serverUrl = institution.serverUrl,
+                    bearerToken = liveToken,
+                    classRemindersEnabled = notifyClasses,
+                    reminderMinutesBefore = 15,
+                )
+            }
+        }
     }
 
     PlatformBackHandler(onBack = onBack)

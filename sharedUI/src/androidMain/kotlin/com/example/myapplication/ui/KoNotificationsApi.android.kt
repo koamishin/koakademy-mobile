@@ -1,6 +1,8 @@
 package com.example.myapplication.ui
 
+import android.os.Build
 import com.example.myapplication.server.isLocalDevHost
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -257,6 +259,126 @@ actual suspend fun runPusherNotificationStream(
         onStateChange(PusherConnectionState.Reconnecting)
         delay(backoffMs)
     }
+}
+
+/**
+ * Host bridge installed by `androidApp` (`KoFirebaseBootstrap`) so `sharedUI` can request the
+ * current Firebase Cloud Messaging token without coupling the shared KMP module to Google Services.
+ */
+object KoPushBridge {
+    @Volatile
+    var fcmTokenProvider: (suspend () -> String?)? = null
+
+    @Volatile
+    var appPackageIdProvider: (() -> String)? = null
+
+    @Volatile
+    var lastKnownFcmToken: String? = null
+}
+
+actual suspend fun registerPushDeviceToken(
+    serverUrl: String,
+    bearerToken: String,
+    classRemindersEnabled: Boolean,
+    reminderMinutesBefore: Int,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val token = runCatching { KoPushBridge.fcmTokenProvider?.invoke() }.getOrNull()
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: KoPushBridge.lastKnownFcmToken?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return@withContext KoApiResult.Failure(
+            message = "Firebase push is not configured for this build.",
+            unsupported = true,
+        )
+    KoPushBridge.lastKnownFcmToken = token
+    registerRawPushDeviceToken(
+        serverUrl = base,
+        bearerToken = bearerToken,
+        fcmToken = token,
+        appId = KoPushBridge.appPackageIdProvider?.invoke().orEmpty(),
+        classRemindersEnabled = classRemindersEnabled,
+        reminderMinutesBefore = reminderMinutesBefore,
+    )
+}
+
+/** Direct token registration helper also callable from `FirebaseMessagingService.onNewToken`. */
+suspend fun registerRawPushDeviceToken(
+    serverUrl: String,
+    bearerToken: String,
+    fcmToken: String,
+    appId: String = "",
+    classRemindersEnabled: Boolean = true,
+    reminderMinutesBefore: Int = 15,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty() || bearerToken.isBlank() || fcmToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Missing server URL, session, or push token.")
+    }
+    val deviceName = listOfNotNull(
+        Build.MANUFACTURER?.trim()?.takeIf { it.isNotEmpty() },
+        Build.MODEL?.trim()?.takeIf { it.isNotEmpty() },
+    ).joinToString(" ").ifBlank { "KoAkademy Android" }
+    val fields = buildMap<String, KoJson> {
+        put("token", KoJson.Str(fcmToken.trim()))
+        put("platform", KoJson.Str("android"))
+        if (appId.isNotBlank()) put("app_id", KoJson.Str(appId.trim()))
+        put("device_name", KoJson.Str(deviceName.take(120)))
+        put("timezone", KoJson.Str(TimeZone.getDefault().id))
+        put("class_reminders_enabled", KoJson.Bool(classRemindersEnabled))
+        put("reminder_minutes_before", KoJson.Num(reminderMinutesBefore.coerceIn(5, 120).toString()))
+    }
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/devices",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not register device for push notifications.")
+    }
+    KoApiResult.Success(extractApiSuccessMessage(res.body) ?: "Push notification device registered.")
+}
+
+actual suspend fun unregisterPushDeviceToken(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<Boolean> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    val token = KoPushBridge.lastKnownFcmToken?.trim()?.takeIf { it.isNotEmpty() }
+        ?: runCatching { KoPushBridge.fcmTokenProvider?.invoke() }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return@withContext KoApiResult.Success(false)
+    if (base.isEmpty() || bearerToken.isBlank()) return@withContext KoApiResult.Success(false)
+
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/devices",
+        method = "DELETE",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(mapOf("token" to KoJson.Str(token))).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not unregister device push token.")
+    }
+    KoApiResult.Success(true)
+}
+
+actual suspend fun sendServerTestPush(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val res = executeApiRequest(
+        endpoint = "$base/api/v1/notifications/devices/test",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not send test push notification.")
+    }
+    KoApiResult.Success(extractApiSuccessMessage(res.body) ?: "Test push notification dispatched.")
 }
 
 private fun authorizePusherChannel(

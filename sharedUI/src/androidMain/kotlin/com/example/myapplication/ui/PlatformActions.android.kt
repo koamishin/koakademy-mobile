@@ -510,8 +510,30 @@ private class AndroidPlatformActions(
         }
     }
 
+    override fun postRealtimeNotification(
+        title: String,
+        body: String,
+        channelId: String,
+    ) {
+        if (!hasNotificationPermission(context)) return
+        postLocalNotification(
+            context = context,
+            notificationId = notificationCounter.incrementAndGet(),
+            channelId = channelId,
+            title = title,
+            body = body,
+        )
+    }
+
     private fun scheduleOrCancelReminders(config: NotificationSyncConfig) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+
+        // Schedule exact per-class weekly reminders + 7:00 AM "Classes Today" briefings when sessions exist.
+        ClassScheduleReminderScheduler.sync(
+            context = context,
+            enabled = config.notifyClasses,
+            sessions = config.classSessions,
+        )
 
         val classIntent = PendingIntent.getBroadcast(
             context,
@@ -533,7 +555,7 @@ private class AndroidPlatformActions(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        if (config.notifyClasses) {
+        if (config.notifyClasses && config.classSessions.isEmpty()) {
             alarmManager.setInexactRepeating(
                 AlarmManager.RTC_WAKEUP,
                 System.currentTimeMillis() + AlarmManager.INTERVAL_HALF_DAY,

@@ -84,9 +84,11 @@ import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoNotificationItem
 import com.example.myapplication.ui.KoPusherRealtimeConfig
+import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.PusherConnectionState
+import com.example.myapplication.ui.ScheduledClassReminderSpec
 import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.deleteNotificationItem
@@ -95,6 +97,7 @@ import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.markAllNotificationsRead
 import com.example.myapplication.ui.markNotificationRead
 import com.example.myapplication.ui.notifications.NotificationCenterSheet
+import com.example.myapplication.ui.registerPushDeviceToken
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.runPusherNotificationStream
 import com.example.myapplication.ui.sampleNotifications
@@ -348,6 +351,7 @@ fun PortalScreen(
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     biometricLockEnabled: Boolean = false,
+    notifyClassesEnabled: Boolean = true,
     onBiometricLockChange: (Boolean) -> Unit = {},
     studentData: StudentPortalData = SampleStudentPortal,
     facultyDataOverride: FacultyPortalData? = null,
@@ -410,6 +414,50 @@ fun PortalScreen(
         notificationsLoading = false
     }
 
+    // Automatically register this device's Firebase push token when signed in to a live campus
+    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifyClassesEnabled) {
+        if (!isLiveNotifications || authToken.isNullOrBlank()) return@LaunchedEffect
+        registerPushDeviceToken(
+            serverUrl = institution.serverUrl,
+            bearerToken = authToken,
+            classRemindersEnabled = notifyClassesEnabled,
+            reminderMinutesBefore = 15,
+        )
+    }
+
+    // Automatically schedule exact weekly on-device class reminders + 7:00 AM "Classes Today" briefings
+    LaunchedEffect(account.role, studentData.courses, notifyClassesEnabled) {
+        if (account.role != PortalRole.Student) return@LaunchedEffect
+        val allSessions = studentData.courses.flatMap { course ->
+            course.sessions.map { session ->
+                ScheduledClassReminderSpec(
+                    day = session.day,
+                    courseCode = course.code,
+                    courseTitle = course.title,
+                    startTime = session.start,
+                    endTime = session.end,
+                    room = session.room,
+                )
+            }
+        }
+        val firstSession = allSessions.firstOrNull()
+        platformActions.syncNotifications(
+            config = NotificationSyncConfig(
+                notifyClasses = notifyClassesEnabled,
+                notifyGrades = true,
+                notifyAnnouncements = true,
+                notifyDues = true,
+                isFaculty = false,
+                nextClassTitle = firstSession?.let { "${it.courseCode} ${it.courseTitle}" },
+                nextClassRoom = firstSession?.room,
+                nextClassStart = firstSession?.startTime,
+                tuitionDue = studentData.tuitionBalance,
+                classSessions = allSessions,
+            ),
+            requestPermissionIfNeeded = allSessions.isNotEmpty() && notifyClassesEnabled,
+        )
+    }
+
     LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, pusherConfig) {
         if (!isLiveNotifications || authToken.isNullOrBlank() || !pusherConfig.isUsable) {
             pusherState = PusherConnectionState.Disabled
@@ -424,6 +472,17 @@ fun PortalScreen(
                 if (incoming != null) {
                     notificationItems = listOf(incoming) + notificationItems.filterNot { it.id == incoming.id }
                     unreadNotificationCount += 1
+                    val channel = when {
+                        incoming.type.contains("ClassReminder", ignoreCase = true) ||
+                            incoming.notificationType.equals("class_reminder", ignoreCase = true) -> "ko_classes"
+                        incoming.type.contains("Tuition", ignoreCase = true) -> "ko_finance"
+                        else -> "ko_academic"
+                    }
+                    platformActions.postRealtimeNotification(
+                        title = incoming.title,
+                        body = incoming.message.ifBlank { "Open KoAkademy to view details." },
+                        channelId = channel,
+                    )
                     if (!showNotificationsSheet) {
                         scope.launch {
                             snackbarHostState.showSnackbar(

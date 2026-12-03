@@ -43,7 +43,9 @@ import com.example.myapplication.ui.fetchFacultyPortalFromServer
 import com.example.myapplication.ui.configureKoClientIdentity
 import com.example.myapplication.ui.fetchStudentPortalFromServer
 import com.example.myapplication.ui.fetchUserProfile
+import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.logoutFromKoAkademy
+import com.example.myapplication.ui.unregisterPushDeviceToken
 import com.example.myapplication.ui.parseCachedAccount
 import com.example.myapplication.ui.parseCachedAdminPortal
 import com.example.myapplication.ui.parseCachedFacultyPortal
@@ -466,8 +468,24 @@ fun App(
             val tokenToRevoke = authToken
             val serverToRevoke = institution.serverUrl
             if (!tokenToRevoke.isNullOrBlank() && serverToRevoke.isNotBlank()) {
-                appScope.launch { logoutFromKoAkademy(serverToRevoke, tokenToRevoke) }
+                appScope.launch {
+                    runCatching { unregisterPushDeviceToken(serverToRevoke, tokenToRevoke) }
+                    logoutFromKoAkademy(serverToRevoke, tokenToRevoke)
+                }
             }
+            platformActions.syncNotifications(
+                config = NotificationSyncConfig(
+                    notifyClasses = false,
+                    notifyGrades = false,
+                    notifyAnnouncements = false,
+                    notifyDues = false,
+                    isFaculty = false,
+                    nextClassTitle = null,
+                    nextClassRoom = null,
+                    nextClassStart = null,
+                ),
+                requestPermissionIfNeeded = false,
+            )
             preferences.authToken = null
             preferences.cachedAccountJson = null
             preferences.cachedStudentPortalJson = null
@@ -611,6 +629,7 @@ fun App(
                         portalState = portalState,
                         institution = institution,
                         biometricLockEnabled = biometricLockEnabled,
+                        notifyClassesEnabled = preferences.notifyClasses,
                         onBiometricLockChange = { enabled ->
                             preferences.biometricLockEnabled = enabled
                             biometricLockEnabled = enabled

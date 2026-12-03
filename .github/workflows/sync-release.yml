@@ -55,6 +55,10 @@ on:
         required: false
       BRAND_APP_LINK_HOST:
         required: false
+      GOOGLE_SERVICES_JSON:
+        required: false
+      GOOGLE_SERVICES_JSON_BASE64:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASSWORD:
@@ -250,6 +254,8 @@ jobs:
       BRAND_VERSION_CODE: ${{ secrets.BRAND_VERSION_CODE }}
       BRAND_VERSION_NAME: ${{ secrets.BRAND_VERSION_NAME }}
       BRAND_APP_LINK_HOST: ${{ secrets.BRAND_APP_LINK_HOST }}
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

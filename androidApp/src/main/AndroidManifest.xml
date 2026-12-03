@@ -170,6 +170,27 @@
             android:name="com.example.myapplication.ui.KoAkademyReminderReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name="com.example.myapplication.ui.KoAkademyBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".KoFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="ko_classes" />
+
         <service
             android:name="com.example.myapplication.ui.KoAkademySyncJobService"
             android:exported="false"

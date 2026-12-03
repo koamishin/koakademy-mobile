@@ -171,6 +171,29 @@ internal fun parseRealtimeBroadcastNotification(rawData: String): KoNotification
     )
 }
 
+/**
+ * Registers or refreshes this device's Firebase Cloud Messaging (FCM) push token with the server
+ * so background & automatic class schedule reminders reach the student even when the app is closed.
+ */
+expect suspend fun registerPushDeviceToken(
+    serverUrl: String,
+    bearerToken: String,
+    classRemindersEnabled: Boolean = true,
+    reminderMinutesBefore: Int = 15,
+): KoApiResult<String>
+
+/** Unregisters this device's FCM push token from the server (called on sign-out). */
+expect suspend fun unregisterPushDeviceToken(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<Boolean>
+
+/** Triggers a live test push notification from the server to verify Firebase + Notification Center. */
+expect suspend fun sendServerTestPush(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String>
+
 fun sampleNotifications(): KoNotificationFeed = KoNotificationFeed(
     items = listOf(
         KoNotificationItem(

@@ -16,7 +16,8 @@ val brandProps = Properties().apply {
         else -> rootProject.file(customPath)
     }
     if (sourceFile.exists()) {
-        sourceFile.inputStream().use { load(it) }
+        val normalized = sourceFile.readText(Charsets.UTF_8).removePrefix("\uFEFF")
+        normalized.reader().use { load(it) }
     }
 }
 
@@ -53,6 +54,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    implementation(libs.firebase.messaging)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -70,6 +72,16 @@ android {
     val brandSupportEmail = brandProp("brand.supportEmail", "registrar@school.edu")
     val brandSupportPhone = brandProp("brand.supportPhone", "+63285550142")
     val brandUpdateRepo = brandProp("brand.updateRepo", "koamishin/koakademy-mobile")
+    val brandFirebaseAppId = brandProp("brand.firebaseAppId", "")
+    val brandFirebaseApiKey = brandProp("brand.firebaseApiKey", "")
+    val brandFirebaseProjectId = brandProp("brand.firebaseProjectId", "")
+    val brandFirebaseSenderId = brandProp("brand.firebaseSenderId", "")
+    val brandGoogleServicesFile = brandPathProp("brand.googleServicesJson", "brandGoogleServicesJson")
+        ?.takeIf { it.exists() }
+    val defaultGoogleServicesFile = file("google-services.json")
+    if (brandGoogleServicesFile != null && brandGoogleServicesFile.canonicalPath != defaultGoogleServicesFile.canonicalPath) {
+        brandGoogleServicesFile.copyTo(defaultGoogleServicesFile, overwrite = true)
+    }
     val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
         ?: brandProp("brand.versionCode", "512").toIntOrNull()
         ?: 512
@@ -121,6 +133,10 @@ android {
         buildConfigField("String", "BRAND_SUPPORT_EMAIL", quoteJavaString(brandSupportEmail))
         buildConfigField("String", "BRAND_SUPPORT_PHONE", quoteJavaString(brandSupportPhone))
         buildConfigField("String", "BRAND_UPDATE_REPO", quoteJavaString(brandUpdateRepo))
+        buildConfigField("String", "BRAND_FIREBASE_APP_ID", quoteJavaString(brandFirebaseAppId))
+        buildConfigField("String", "BRAND_FIREBASE_API_KEY", quoteJavaString(brandFirebaseApiKey))
+        buildConfigField("String", "BRAND_FIREBASE_PROJECT_ID", quoteJavaString(brandFirebaseProjectId))
+        buildConfigField("String", "BRAND_FIREBASE_SENDER_ID", quoteJavaString(brandFirebaseSenderId))
     }
     flavorDimensions += "distribution"
     productFlavors {
@@ -158,4 +174,8 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }

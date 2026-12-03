@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        KoFirebaseBootstrap.installPushBridge(applicationContext)
         routeDeepLink(intent)
 
         val brand = buildConfigWhiteLabelBrand()

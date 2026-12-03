@@ -40,6 +40,16 @@ data class PdfDocumentSpec(
     val footerNote: String,
 )
 
+/** Individual weekly class meeting scheduled for automatic local + morning briefing reminders. */
+data class ScheduledClassReminderSpec(
+    val day: ClassDay,
+    val courseCode: String,
+    val courseTitle: String,
+    val startTime: String,
+    val endTime: String,
+    val room: String,
+)
+
 data class NotificationSyncConfig(
     val notifyClasses: Boolean,
     val notifyGrades: Boolean,
@@ -50,6 +60,7 @@ data class NotificationSyncConfig(
     val nextClassRoom: String?,
     val nextClassStart: String?,
     val tuitionDue: String? = null,
+    val classSessions: List<ScheduledClassReminderSpec> = emptyList(),
 )
 
 enum class DeviceAuthCapability {
@@ -121,6 +132,12 @@ interface PlatformActions {
         channelId: String = "ko_classes",
         onStatus: (String) -> Unit = {},
     )
+    /** Posts an immediate OS notification when a realtime Pusher/push alert arrives. */
+    fun postRealtimeNotification(
+        title: String,
+        body: String,
+        channelId: String = "ko_classes",
+    ) {}
     suspend fun prepareInstitutionBranding(config: InstitutionBrandConfig): InstitutionBrandConfig = config
     fun applyInstitutionAppIdentity(
         config: InstitutionBrandConfig,

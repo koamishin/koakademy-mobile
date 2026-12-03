@@ -255,3 +255,49 @@ jobs:
    ./gradlew :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleDirectDebug :androidApp:assemblePlayDebug
    ```
 4. **Verify Tier 2 manifest & BuildConfig:** Confirm `./gradlew :androidApp:assemblePlayDebug -PbrandFile=path/to/school-brand.properties` succeeds with the target `applicationId` (never `com.example.*`), `${brandAppName}`, and no `REQUEST_INSTALL_PACKAGES` permission in the merged `play` manifest.
+
+
+---
+
+## 6. White-Label Firebase Cloud Messaging (FCM) & Automatic Class Reminders
+
+KoAkademy Mobile supports **realtime background push notifications via Firebase Cloud Messaging (FCM HTTP v1)** alongside **on-device weekly class reminders** (7:00 AM "Classes Today" briefing + 15-minute pre-class countdowns) and **Pusher realtime in-app alerts**.
+
+### 6.1 Android White-Label Setup (`brand.properties`)
+
+1. In [Firebase Console](https://console.firebase.google.com/), open your Firebase project → **Project Settings** → **Your apps** → **Add app (Android)**.
+2. Set **Android package name** to the **exact** `brand.applicationId` from your white-label `brand.properties` (e.g., `ph.edu.mycampus.portal`).
+3. Download `google-services.json` — **keep it out of public git repos** (`androidApp/google-services.json` is gitignored):
+   - **Recommended for GitHub Actions (public or private white-label repos):**
+     1. In your white-label repo → **Settings → Secrets and variables → Actions → New repository secret**.
+     2. Name: **`GOOGLE_SERVICES_JSON`**, Value: paste the full contents of `google-services.json` (raw JSON or base64 both work).
+     3. Forward `GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}` in `.github/workflows/release.yml`. `sync-release.yml` / `build-branded.yml` automatically validates that `package_name` matches `brand.applicationId` and injects it at build time.
+   - **For local builds:** Save `google-services.json` outside git and point to it in `brand.properties`:
+     ```properties
+     brand.applicationId=ph.edu.mycampus.portal
+     brand.googleServicesJson=google-services.json
+     ```
+     *(Or pass `-PbrandGoogleServicesJson=path/to/google-services.json`, or set `brand.firebaseAppId`, `brand.firebaseApiKey`, `brand.firebaseProjectId`, and `brand.firebaseSenderId` inline in `brand.properties`.)*
+4. Build normally:
+   ```bash
+   ./gradlew :androidApp:assembleDirectRelease -PbrandFile=mycampus/brand.properties
+   ```
+   Gradle automatically copies your white-label `google-services.json` into `androidApp/` and activates the `com.google.gms.google-services` plugin only for builds that provide it.
+
+### 6.2 KoAkademy Laravel Server Setup (`.env` + Scheduler)
+
+1. In Firebase Console → **Project Settings** → **Service accounts** → **Generate new private key** (downloads a `.json` file).
+2. Store that JSON file outside your web root (e.g., `storage/app/private/firebase-service-account.json`) or base64-encode it for Docker/PaaS secrets.
+3. Add to your server's `.env`:
+   ```env
+   FCM_ENABLED=true
+   FCM_PROJECT_ID=your-firebase-project-id
+   FCM_SERVICE_ACCOUNT_PATH=/absolute/path/to/storage/app/private/firebase-service-account.json
+   # Or for Docker/PaaS without mounting a file:
+   # FCM_SERVICE_ACCOUNT_JSON=<raw-or-base64-service-account-json>
+
+   # Optional tuning for automatic student class reminders:
+   MOBILE_CLASS_REMINDER_MORNING_HOUR=7
+   MOBILE_CLASS_REMINDER_LEAD_MINUTES=15
+   ```
+4. Run migrations (`php artisan migrate`) and ensure Laravel's scheduler cron is running (`* * * * * php artisan schedule:run`). `students:send-class-reminders` runs every 5 minutes automatically.

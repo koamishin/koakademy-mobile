@@ -56,6 +56,10 @@ on:
         required: false
       BRAND_APP_LINK_HOST:
         required: false
+      GOOGLE_SERVICES_JSON:
+        required: false
+      GOOGLE_SERVICES_JSON_BASE64:
+        required: false
       KEYSTORE_BASE64:
         required: false
       KEYSTORE_PASSWORD:
@@ -116,8 +120,12 @@ jobs:
           BRAND_VERSION_CODE: ${{ secrets.BRAND_VERSION_CODE }}
           BRAND_VERSION_NAME: ${{ secrets.BRAND_VERSION_NAME }}
           BRAND_APP_LINK_HOST: ${{ secrets.BRAND_APP_LINK_HOST }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           python3 - <<'PY'
+          import base64
+          import json
           import os
           import re
           import sys
@@ -193,10 +201,47 @@ jobs:
               props["brand.versionName"] = input_vn
               sources.append("input:version_name")
 
-          # Resolve relative brand.resOverlayDir against school-config rather than RUNNER_TEMP.
+          # Resolve relative brand.resOverlayDir and brand.googleServicesJson against school-config rather than RUNNER_TEMP.
           res_overlay = props.get("brand.resOverlayDir", "").strip()
           if res_overlay and not Path(res_overlay).is_absolute():
               props["brand.resOverlayDir"] = str((workspace / res_overlay).resolve())
+
+          gs_file_prop = props.get("brand.googleServicesJson", "").strip()
+          if gs_file_prop and not Path(gs_file_prop).is_absolute():
+              props["brand.googleServicesJson"] = str((workspace / gs_file_prop).resolve())
+
+          # Optional Firebase google-services.json supplied via GitHub Actions Secret (raw JSON or base64).
+          gs_secret_raw = (
+              os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+              or os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+          )
+          if gs_secret_raw:
+              if gs_secret_raw.lstrip().startswith("{"):
+                  gs_text = gs_secret_raw
+              else:
+                  try:
+                      gs_text = base64.b64decode(gs_secret_raw).decode("utf-8")
+                  except Exception as exc:
+                      sys.exit(f"Failed to decode GOOGLE_SERVICES_JSON secret as base64: {exc}")
+              try:
+                  gs_parsed = json.loads(gs_text)
+              except Exception as exc:
+                  sys.exit(f"GOOGLE_SERVICES_JSON secret is not valid JSON: {exc}")
+              gs_out = runner_temp / "google-services.json"
+              gs_out.write_text(json.dumps(gs_parsed, indent=2) + "\n", encoding="utf-8")
+              props["brand.googleServicesJson"] = str(gs_out)
+              sources.append("secret:GOOGLE_SERVICES_JSON")
+          elif props.get("brand.googleServicesJson"):
+              gs_candidate = Path(props["brand.googleServicesJson"])
+              if gs_candidate.is_file():
+                  try:
+                      gs_parsed = json.loads(gs_candidate.read_text(encoding="utf-8"))
+                  except Exception as exc:
+                      sys.exit(f"Invalid JSON in brand.googleServicesJson ({gs_candidate}): {exc}")
+              else:
+                  gs_parsed = None
+          else:
+              gs_parsed = None
 
           # In-app self-update source: default to the repo that is building (the school's own repo).
           if not props.get("brand.updateRepo", "").strip() and os.environ.get("GITHUB_REPOSITORY"):
@@ -226,6 +271,20 @@ jobs:
           vc = props.get("brand.versionCode", "").strip()
           if vc and (not vc.isdigit() or int(vc) < 1):
               sys.exit("Invalid format for brand.versionCode (expected positive integer).")
+
+          if isinstance(gs_parsed, dict):
+              clients = gs_parsed.get("client") or []
+              packages = [
+                  str(c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")).strip()
+                  for c in clients
+                  if isinstance(c, dict)
+              ]
+              packages = [p for p in packages if p]
+              if packages and props["brand.applicationId"] not in packages:
+                  sys.exit(
+                      f"google-services.json package_name(s) {packages} do not include "
+                      f"brand.applicationId '{props['brand.applicationId']}'."
+                  )
 
           lines = [f"{k}={props[k]}" for k in sorted(props.keys()) if props[k] != ""]
           out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

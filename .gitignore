@@ -22,3 +22,6 @@ node_modules/
 .freebuff/
 __pycache__/
 *.py[cod]
+
+# Per-institution Firebase white-label configs (injected at build time via brand.googleServicesJson)
+androidApp/google-services.json
