@@ -7,6 +7,11 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.21] - 2026-12-03
+
+### Bug Fixes
+- **notifications**: Fix in-app notification management actions, add clear/unread/pagination, and harden state sync (`09cd91f`)
+
 ## [v0.5.20] - 2026-12-03
 
 ### Bug Fixes
@@ -254,7 +259,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...HEAD
+[v0.5.21]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...v0.5.21
 [v0.5.20]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.19...v0.5.20
 [v0.5.17]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.16...v0.5.17
 [v0.5.8]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.7...v0.5.8
