@@ -161,13 +161,13 @@ fun AdminToolsSettingsHubScreen(
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
 
-    val maintenanceOn = data.termContext.maintenanceMode
+    val maintenanceOn = portalState.adminMaintenanceModeOverride ?: data.termContext.maintenanceMode
     val activeFeaturesCount = data.featureToggles.count { toggle ->
         portalState.adminFeatureToggleOverrides[toggle.key] ?: toggle.enabled
     }
     val scansCount = portalState.adminGateScans.size
     val incidentsCount = portalState.adminIncidents.size
-    val failedJobs = data.serverMetrics.failedJobs
+    val failedJobs = portalState.adminFailedJobsOverride ?: data.serverMetrics.failedJobs
 
     val squircleGlyph = SquircleShape
     val cookieGlyph = MaterialShapes.Cookie7Sided.toShape()
@@ -655,8 +655,8 @@ private fun AdminSystemOperationsPage(
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
-    var maintenanceEnabled by remember(data.termContext.maintenanceMode) { mutableStateOf(data.termContext.maintenanceMode) }
-    var failedJobsCount by remember(data.serverMetrics.failedJobs) { mutableStateOf(data.serverMetrics.failedJobs) }
+    val maintenanceEnabled = portalState.adminMaintenanceModeOverride ?: data.termContext.maintenanceMode
+    val failedJobsCount = portalState.adminFailedJobsOverride ?: data.serverMetrics.failedJobs
     var retryingJobs by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -711,16 +711,18 @@ private fun AdminSystemOperationsPage(
                 KoSwitch(
                     checked = maintenanceEnabled,
                     onCheckedChange = { enabled ->
-                        maintenanceEnabled = enabled
+                        val previous = portalState.adminMaintenanceModeOverride
+                        portalState.adminMaintenanceModeOverride = enabled
                         platformActions.performHapticFeedback(HapticPattern.Tick)
                         if (isLive) {
                             scope.launch {
                                 toggleAdminMaintenanceMode(institution.serverUrl, authToken.orEmpty(), enabled)
-                                    .onSuccess {
-                                        statusMessage = if (it) "Portal maintenance mode enabled." else "Portal maintenance mode disabled."
+                                    .onSuccess { confirmed ->
+                                        portalState.adminMaintenanceModeOverride = confirmed
+                                        statusMessage = if (confirmed) "Portal maintenance mode enabled." else "Portal maintenance mode disabled."
                                     }
                                     .onFailure {
-                                        maintenanceEnabled = !enabled
+                                        portalState.adminMaintenanceModeOverride = previous
                                         statusMessage = it.message ?: "Could not update maintenance mode."
                                     }
                             }
@@ -783,7 +785,7 @@ private fun AdminSystemOperationsPage(
                                 retryAdminFailedJobs(institution.serverUrl, authToken.orEmpty())
                                     .onSuccess { msg ->
                                         retryingJobs = false
-                                        failedJobsCount = 0
+                                        portalState.adminFailedJobsOverride = 0
                                         statusMessage = msg
                                         platformActions.performHapticFeedback(HapticPattern.Success)
                                     }
@@ -794,7 +796,7 @@ private fun AdminSystemOperationsPage(
                             }
                         } else {
                             retryingJobs = false
-                            failedJobsCount = 0
+                            portalState.adminFailedJobsOverride = 0
                             statusMessage = "Queued all failed jobs for retry (preview)."
                         }
                     },
@@ -1473,9 +1475,9 @@ private fun AdminReportsAndSharingPage(
 // ── Dedicated Sub-Page 5: Key Offices, People & Directory ──────────────────
 
 private enum class OfficesDirectorySegment(val label: String) {
-    Offices("Key Offices"),
+    Offices("Offices"),
     Dossiers("Students & Classes"),
-    Accounts("User Accounts"),
+    Accounts("Accounts"),
 }
 
 @Composable
@@ -1498,11 +1500,11 @@ private fun AdminOfficesAndDirectoryPage(
         subtitle = "${institution.name} contacts, dossiers & accounts",
         onBack = onBack,
     ) {
-        Row(
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OfficesDirectorySegment.entries.forEach { seg ->
+            items(OfficesDirectorySegment.entries) { seg ->
                 KoMorphChip(
                     label = seg.label,
                     selected = activeSegment == seg,

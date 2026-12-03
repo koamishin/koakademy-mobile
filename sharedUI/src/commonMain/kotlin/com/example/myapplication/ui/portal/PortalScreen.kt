@@ -149,6 +149,8 @@ class PortalSessionState {
     var adminTicketStatusOverrides by mutableStateOf<Map<String, AdminTicketStatus>>(emptyMap())
     var adminTicketAddedReplies by mutableStateOf<Map<String, List<AdminTicketReply>>>(emptyMap())
     var adminFeatureToggleOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    var adminMaintenanceModeOverride by mutableStateOf<Boolean?>(null)
+    var adminFailedJobsOverride by mutableStateOf<Int?>(null)
     var adminScannedStudentFilter by mutableStateOf<ResolvedScannedStudent?>(null)
     var adminActiveCheckpoint by mutableStateOf(AdminScanTransactionType.GateEntry)
     var adminDeductedTotal by mutableStateOf(0.0)
