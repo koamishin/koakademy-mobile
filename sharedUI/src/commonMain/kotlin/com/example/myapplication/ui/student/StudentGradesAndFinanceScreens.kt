@@ -117,30 +117,63 @@ private enum class GradesViewMode(val label: String) {
     Checklist("Checklist"),
 }
 
-/** Compares midterm vs final on the Philippine 1.00-5.00 scale (lower is better). */
-internal fun computeGradeTrend(midtermRating: String, finalRating: String): GradeTrend {
+/** Compares midterm vs final using the active scale (`higherIsBetter = true` for 0–100%, `false` for 1.00–5.00). */
+internal fun computeGradeTrend(
+    midtermRating: String,
+    finalRating: String,
+    higherIsBetter: Boolean = false,
+): GradeTrend {
     val midterm = midtermRating.trim().toDoubleOrNull()
     val final = finalRating.trim().toDoubleOrNull()
     if (midterm == null || final == null) return GradeTrend.Pending
-    return when {
-        final < midterm - 0.001 -> GradeTrend.Improved
-        final > midterm + 0.001 -> GradeTrend.Declined
-        else -> GradeTrend.Steady
+    return if (higherIsBetter) {
+        when {
+            final > midterm + 0.001 -> GradeTrend.Improved
+            final < midterm - 0.001 -> GradeTrend.Declined
+            else -> GradeTrend.Steady
+        }
+    } else {
+        when {
+            final < midterm - 0.001 -> GradeTrend.Improved
+            final > midterm + 0.001 -> GradeTrend.Declined
+            else -> GradeTrend.Steady
+        }
     }
 }
 
-internal fun formatGradeDelta(midtermRating: String, finalRating: String): String? {
+internal fun formatGradeDelta(
+    midtermRating: String,
+    finalRating: String,
+    higherIsBetter: Boolean = false,
+): String? {
     val midterm = midtermRating.trim().toDoubleOrNull() ?: return null
     val final = finalRating.trim().toDoubleOrNull() ?: return null
-    return when {
-        final < midterm - 0.001 -> "↑ ${formatRating(midterm - final)}"
-        final > midterm + 0.001 -> "↓ ${formatRating(final - midterm)}"
-        else -> null
+    return if (higherIsBetter) {
+        when {
+            final > midterm + 0.001 -> "↑ ${formatRating(final - midterm)}"
+            final < midterm - 0.001 -> "↓ ${formatRating(midterm - final)}"
+            else -> null
+        }
+    } else {
+        when {
+            final < midterm - 0.001 -> "↑ ${formatRating(midterm - final)}"
+            final > midterm + 0.001 -> "↓ ${formatRating(final - midterm)}"
+            else -> null
+        }
     }
 }
 
-/** Moves along the Philippine 1.00–5.00 step table (`stepDelta = -1` strengthens toward 1.00). */
-internal fun stepRating(current: Double, stepDelta: Int): Double {
+/**
+ * Steps a rating (`stepDelta = -1` strengthens the grade: toward 1.00 on point scale, toward 100 on percent scale).
+ */
+internal fun stepRating(
+    current: Double,
+    stepDelta: Int,
+    higherIsBetter: Boolean = false,
+): Double {
+    if (higherIsBetter) {
+        return (current - stepDelta).coerceIn(0.0, 100.0)
+    }
     val nearestIdx = PhilippineRatingScale.indices.minByOrNull { idx ->
         abs(PhilippineRatingScale[idx] - current)
     } ?: 0
@@ -152,6 +185,7 @@ internal fun computeSimulatedGpa(courses: List<Course>, overrides: Map<String, D
     var totalUnits = 0
     var weighted = 0.0
     for (course in courses) {
+        if (course.excludedFromGwa) continue
         val rating = overrides[course.code] ?: course.finalGrade.trim().toDoubleOrNull() ?: continue
         if (course.units <= 0) continue
         totalUnits += course.units
@@ -161,8 +195,16 @@ internal fun computeSimulatedGpa(courses: List<Course>, overrides: Map<String, D
     return round(weighted / totalUnits * 100.0) / 100.0
 }
 
-internal fun academicStandingFor(gpa: Double?): String = when {
+internal fun academicStandingFor(
+    gpa: Double?,
+    higherIsBetter: Boolean = false,
+): String = when {
     gpa == null -> "In progress"
+    higherIsBetter -> when {
+        gpa >= 90.0 -> "Dean's list"
+        gpa >= 75.0 -> "Good standing"
+        else -> "Academic watch"
+    }
     gpa <= 1.75 -> "Dean's list"
     gpa <= 3.00 -> "Good standing"
     else -> "Academic watch"
@@ -178,9 +220,10 @@ internal fun parsePesoAmount(formatted: String): Double {
 }
 
 internal fun buildGradeSummaryText(account: PortalAccount, data: StudentPortalData): String {
-    val gpaText = data.gpaOrNull?.let(::formatRating) ?: "In progress"
+    val gpaText = data.formattedTermGwa ?: "In progress"
     val courseLines = data.courses.joinToString("\n") { course ->
-        "• ${course.code} — ${course.title} (${course.units}u): ${course.finalGrade}"
+        val excludedSuffix = if (course.excludedFromGwa) " [Excluded from GWA]" else ""
+        "• ${course.code} — ${course.title} (${course.units}u): ${course.finalGrade}$excludedSuffix"
     }
     return buildString {
         appendLine("KoAkademy Unofficial Grade Summary")
@@ -244,12 +287,15 @@ fun StudentGradesScreen(
     var improvedOnly by rememberSaveable { mutableStateOf(false) }
     var expandedCode by rememberSaveable { mutableStateOf<String?>(data.courses.firstOrNull()?.code) }
 
+    val higherIsBetter = data.isHigherBetterGrading
     val gpa = data.gpaOrNull
-    val improvedCount = remember(data.courses) {
-        data.courses.count { computeGradeTrend(it.midtermRating, it.finalRating) == GradeTrend.Improved }
+    val improvedCount = remember(data.courses, higherIsBetter) {
+        data.courses.count { computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved }
     }
-    val bestRating = remember(data.courses) {
-        data.courses.mapNotNull { it.finalGrade.trim().toDoubleOrNull() }.minOrNull()?.let(::formatRating) ?: "—"
+    val bestRating = remember(data.courses, higherIsBetter) {
+        val numericGrades = data.courses.mapNotNull { it.finalGrade.trim().toDoubleOrNull() }
+        val best = if (higherIsBetter) numericGrades.maxOrNull() else numericGrades.minOrNull()
+        best?.let(::formatRating) ?: "—"
     }
     val avgAttendance = remember(data.courses) {
         if (data.courses.isEmpty()) 0 else (data.courses.sumOf { it.attendancePercent }.toFloat() / data.courses.size).roundToInt()
@@ -279,15 +325,15 @@ fun StudentGradesScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${data.courses.size} enrolled courses · 1.00–5.00",
+                            text = "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = onHero.copy(alpha = 0.8f),
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     SemiCircleGauge(
-                        progress = gpa?.let(::ratingProgress) ?: 0f,
-                        valueText = gpa?.let(::formatRating) ?: "—",
+                        progress = gpa?.let { ratingProgress(it, higherIsBetter) } ?: 0f,
+                        valueText = data.formattedTermGwa ?: "—",
                         caption = "GWA",
                         color = onHero,
                         trackColor = onHero.copy(alpha = 0.24f),
@@ -462,10 +508,10 @@ fun StudentGradesScreen(
         ) { currentMode ->
             when (currentMode) {
                 GradesViewMode.ThisTerm -> {
-                    val displayedCourses = remember(data.courses, improvedOnly) {
+                    val displayedCourses = remember(data.courses, improvedOnly, higherIsBetter) {
                         if (improvedOnly) {
                             data.courses.filter {
-                                computeGradeTrend(it.midtermRating, it.finalRating) == GradeTrend.Improved
+                                computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved
                             }
                         } else {
                             data.courses
@@ -510,6 +556,7 @@ fun StudentGradesScreen(
                                     }
                                     ExpandableCourseGradeRow(
                                         course = course,
+                                        higherIsBetter = higherIsBetter,
                                         expanded = expandedCode == course.code,
                                         onToggle = {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -529,9 +576,11 @@ fun StudentGradesScreen(
         }
 
         val scaleNote = if (!data.checklist.isEmpty) {
-            "Checklist grades reflect published registrar records (${data.checklist.grading.scaleLabel} scale). Registrar grade review window is five days after posting."
+            "Checklist grades reflect published registrar records (${data.gradingScaleLabel} scale). GWA is weighted by subject units. Registrar grade review window is five days after posting."
+        } else if (higherIsBetter) {
+            "Grades follow the ${data.gradingScaleLabel} scale where higher scores are better. GWA is weighted by subject units. Registrar grade review window is five days after posting."
         } else {
-            "Ratings follow the 1.00–5.00 scale where 1.00 is highest. Registrar grade review window is five days after posting."
+            "Ratings follow the ${data.gradingScaleLabel} scale where 1.00 is highest. GWA is weighted by subject units. Registrar grade review window is five days after posting."
         }
         InfoNote(scaleNote)
     }
@@ -574,18 +623,24 @@ private fun CompactMetricTile(
 @Composable
 private fun ExpandableCourseGradeRow(
     course: Course,
+    higherIsBetter: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val numericFinal = course.finalGrade.trim().toDoubleOrNull()
     val badgeColors = when {
-        numericFinal != null && numericFinal <= 1.50 -> colors.primaryContainer to colors.onPrimaryContainer
-        numericFinal != null && numericFinal <= 2.00 -> colors.secondaryContainer to colors.onSecondaryContainer
+        numericFinal == null -> colors.surfaceContainerHigh to colors.onSurface
+        higherIsBetter && numericFinal >= 90.0 -> colors.primaryContainer to colors.onPrimaryContainer
+        higherIsBetter && numericFinal >= 80.0 -> colors.secondaryContainer to colors.onSecondaryContainer
+        higherIsBetter && numericFinal < 75.0 -> colors.errorContainer to colors.onErrorContainer
+        !higherIsBetter && numericFinal <= 1.50 -> colors.primaryContainer to colors.onPrimaryContainer
+        !higherIsBetter && numericFinal <= 2.00 -> colors.secondaryContainer to colors.onSecondaryContainer
+        !higherIsBetter && numericFinal > 3.00 -> colors.errorContainer to colors.onErrorContainer
         else -> colors.surfaceContainerHigh to colors.onSurface
     }
-    val trend = computeGradeTrend(course.midtermRating, course.finalRating)
-    val deltaText = formatGradeDelta(course.midtermRating, course.finalRating)
+    val trend = computeGradeTrend(course.midtermRating, course.finalRating, higherIsBetter)
+    val deltaText = formatGradeDelta(course.midtermRating, course.finalRating, higherIsBetter)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = KoMotion.spatial,
@@ -626,6 +681,20 @@ private fun ExpandableCourseGradeRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )
+                    if (course.excludedFromGwa) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = "Excl. GWA",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     if (deltaText != null) {
                         Spacer(Modifier.width(8.dp))
                         Surface(

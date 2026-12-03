@@ -323,8 +323,8 @@ fun StudentHomeScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             SemiCircleGauge(
-                                progress = gpa?.let(::ratingProgress) ?: 0f,
-                                valueText = gpa?.let(::formatRating) ?: "—",
+                                progress = gpa?.let { ratingProgress(it, data.isHigherBetterGrading) } ?: 0f,
+                                valueText = data.formattedTermGwa ?: "—",
                                 caption = data.academicStanding,
                                 color = colors.tertiary,
                                 trackColor = colors.onTertiaryContainer.copy(alpha = 0.14f),
@@ -1248,9 +1248,13 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
     }
 }
 
-/** 1.00 is a perfect rating, so the meter is fullest for the highest average. */
-internal fun ratingProgress(gpa: Double): Float =
-    ((5.0 - gpa) / 4.0).toFloat().coerceIn(0f, 1f)
+/** Maps GWA to `[0f, 1f]` gauge fill: 1.00 = full on point scale, 100 = full on percent scale. */
+internal fun ratingProgress(gpa: Double, higherIsBetter: Boolean = false): Float =
+    if (higherIsBetter) {
+        (gpa / 100.0).toFloat().coerceIn(0f, 1f)
+    } else {
+        ((5.0 - gpa) / 4.0).toFloat().coerceIn(0f, 1f)
+    }
 
 /** 1.51, 1.50 — ratings are always shown with two decimals. */
 internal fun formatRating(value: Double): String {

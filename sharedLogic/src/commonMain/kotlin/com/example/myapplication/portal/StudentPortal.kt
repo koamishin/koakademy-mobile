@@ -54,6 +54,7 @@ data class Course(
     val finalRating: String,
     val finalGrade: String,
     val attendancePercent: Int,
+    val excludedFromGwa: Boolean = false,
 )
 
 data class Announcement(
@@ -251,6 +252,8 @@ data class StudentPortalData(
     val holdNote: String? = null,
     val checklist: StudentChecklistData = StudentChecklistData(),
     val billingTerms: List<BillingTerm> = emptyList(),
+    val serverTermGwa: String? = null,
+    val serverTermGradedUnits: Int? = null,
 ) {
     val units: Int get() = courses.sumOf { it.units }
 
@@ -285,12 +288,50 @@ data class StudentPortalData(
             (tuitionPaid / tuitionTotal).toFloat().coerceIn(0f, 1f)
         }
 
-    /** Weighted average of numerically graded courses, or null when none are posted yet. */
+    /** True when the institution's grading policy uses higher-is-better numeric scores (e.g. 0–100%). */
+    val isHigherBetterGrading: Boolean
+        get() {
+            val meta = checklist.grading
+            if (meta.direction.equals("higher_is_better", ignoreCase = true) &&
+                (!checklist.isEmpty || meta.numericMax > 5.0)
+            ) {
+                return true
+            }
+            if (meta.direction.equals("lower_is_better", ignoreCase = true) && !checklist.isEmpty) {
+                return false
+            }
+            val serverNumeric = serverTermGwa?.trim()?.toDoubleOrNull()
+            if (serverNumeric != null && serverNumeric > 5.0) return true
+            return courses.any { (it.finalGrade.trim().toDoubleOrNull() ?: 0.0) > 5.0 }
+        }
+
+    val gradingScaleLabel: String
+        get() = when {
+            !checklist.isEmpty && checklist.grading.scaleLabel.isNotBlank() -> checklist.grading.scaleLabel
+            isHigherBetterGrading -> "0–100"
+            else -> "1.00–5.00"
+        }
+
+    val termGradedUnits: Int
+        get() = serverTermGradedUnits ?: courses.sumOf { course ->
+            if (!course.excludedFromGwa && course.units > 0 && course.finalGrade.trim().toDoubleOrNull() != null) {
+                course.units
+            } else {
+                0
+            }
+        }
+
+    /**
+     * Weighted average of numerically graded non-excluded courses (`Sum(Grade × Units) / Sum(Graded Units)`),
+     * preferring the server-computed policy-aware `serverTermGwa` when available.
+     */
     val gpaOrNull: Double?
         get() {
+            serverTermGwa?.trim()?.toDoubleOrNull()?.let { return it }
             var gradedUnits = 0
             var weighted = 0.0
             for (course in courses) {
+                if (course.excludedFromGwa) continue
                 val grade = course.finalGrade.trim().toDoubleOrNull() ?: continue
                 if (course.units <= 0) continue
                 gradedUnits += course.units
@@ -302,13 +343,32 @@ data class StudentPortalData(
 
     val gpa: Double get() = gpaOrNull ?: 0.0
 
+    val formattedTermGwa: String?
+        get() {
+            val fromServer = serverTermGwa?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            if (fromServer != null) return fromServer
+            val avg = gpaOrNull ?: return null
+            val rounded = round(avg * 100.0).toLong()
+            val whole = rounded / 100L
+            val cents = (kotlin.math.abs(rounded) % 100L).toString().padStart(2, '0')
+            return "$whole.$cents"
+        }
+
     val academicStanding: String
         get() = when (val avg = gpaOrNull) {
             null -> "In progress"
-            else -> when {
-                avg <= 1.75 -> "Dean's list"
-                avg <= 3.00 -> "Good standing"
-                else -> "Academic watch"
+            else -> if (isHigherBetterGrading) {
+                when {
+                    avg >= 90.0 -> "Dean's list"
+                    avg >= 75.0 -> "Good standing"
+                    else -> "Academic watch"
+                }
+            } else {
+                when {
+                    avg <= 1.75 -> "Dean's list"
+                    avg <= 3.00 -> "Good standing"
+                    else -> "Academic watch"
+                }
             }
         }
 

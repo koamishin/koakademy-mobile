@@ -51,6 +51,46 @@ class PortalScheduleTest {
     }
 
     @Test
+    fun gpaRespectsExcludedSubjectsZeroUnitsPercentageScaleAndServerTermGwa() {
+        val sampleCourse = SampleStudentPortal.courses.first()
+        // Percentage scale: (90 * 3 + 82 * 5) / (3 + 5) = 680 / 8 = 85.00
+        // NSTP (excludedFromGwa = true) and 0-unit seminar must NOT affect GWA!
+        val percentPortal = SampleStudentPortal.copy(
+            courses = listOf(
+                sampleCourse.copy(code = "CS 101", units = 3, finalGrade = "90.00", excludedFromGwa = false),
+                sampleCourse.copy(code = "MATH 101", units = 5, finalGrade = "82.00", excludedFromGwa = false),
+                sampleCourse.copy(code = "NSTP 1", units = 3, finalGrade = "100.00", excludedFromGwa = true),
+                sampleCourse.copy(code = "SEM 0", units = 0, finalGrade = "60.00", excludedFromGwa = false),
+            ),
+            checklist = StudentChecklistData(
+                grading = ChecklistGradingMeta(
+                    direction = "higher_is_better",
+                    decimalPlaces = 2,
+                    numericMin = 0.0,
+                    numericMax = 100.0,
+                    scaleLabel = "0–100",
+                ),
+            ),
+        )
+
+        assertEquals(true, percentPortal.isHigherBetterGrading)
+        assertEquals("0–100", percentPortal.gradingScaleLabel)
+        assertEquals(85.00, percentPortal.gpa, 0.005)
+        assertEquals("85.00", percentPortal.formattedTermGwa)
+        assertEquals(8, percentPortal.termGradedUnits)
+        assertEquals("Good standing", percentPortal.academicStanding)
+
+        val deansListPercent = percentPortal.copy(serverTermGwa = "92.50", serverTermGradedUnits = 15)
+        assertEquals(92.50, deansListPercent.gpa, 0.005)
+        assertEquals("92.50", deansListPercent.formattedTermGwa)
+        assertEquals(15, deansListPercent.termGradedUnits)
+        assertEquals("Dean's list", deansListPercent.academicStanding)
+
+        val watchPercent = percentPortal.copy(serverTermGwa = "72.00")
+        assertEquals("Academic watch", watchPercent.academicStanding)
+    }
+
+    @Test
     fun paidFractionGuardsZeroAndOverpayment() {
         val freeTuition = SampleStudentPortal.copy(tuitionTotal = 0.0, tuitionPaid = 0.0)
         assertEquals(1f, freeTuition.paidFraction)

@@ -136,6 +136,27 @@ class SharedUICommonTest {
         assertEquals("Academic watch", academicStandingFor(3.50))
         assertEquals("In progress", academicStandingFor(null))
 
+        // Percentage (0-100, higher_is_better) scale checks
+        assertEquals(GradeTrend.Improved, computeGradeTrend("85.00", "91.50", higherIsBetter = true))
+        assertEquals(GradeTrend.Declined, computeGradeTrend("91.50", "85.00", higherIsBetter = true))
+        assertEquals(GradeTrend.Steady, computeGradeTrend("88.00", "88.00", higherIsBetter = true))
+        assertEquals("↑ 6.50", formatGradeDelta("85.00", "91.50", higherIsBetter = true))
+        assertEquals("↓ 6.50", formatGradeDelta("91.50", "85.00", higherIsBetter = true))
+        assertEquals(91.0, stepRating(90.0, -1, higherIsBetter = true))
+        assertEquals(89.0, stepRating(90.0, +1, higherIsBetter = true))
+        assertEquals("Dean's list", academicStandingFor(92.50, higherIsBetter = true))
+        assertEquals("Good standing", academicStandingFor(82.00, higherIsBetter = true))
+        assertEquals("Academic watch", academicStandingFor(71.50, higherIsBetter = true))
+
+        // Excluded courses must not affect simulated GWA
+        val withExcluded = SampleStudentPortal.courses + SampleStudentPortal.courses.first().copy(
+            code = "NSTP 1",
+            units = 3,
+            finalGrade = "5.00",
+            excludedFromGwa = true,
+        )
+        assertEquals(SampleStudentPortal.gpa, computeSimulatedGpa(withExcluded, emptyMap()))
+
         val account = PortalDirectory.resolve("2024-00123")
         val gradeSlip = buildGradeSummaryText(account, SampleStudentPortal)
         assertTrue(account.id in gradeSlip)

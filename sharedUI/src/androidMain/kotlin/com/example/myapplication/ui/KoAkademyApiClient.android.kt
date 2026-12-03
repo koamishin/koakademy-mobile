@@ -2056,13 +2056,14 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         Course(
             code = c.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE",
             title = c.str("title")?.trim()?.ifEmpty { "Enrolled Subject" } ?: "Enrolled Subject",
-            units = c.int("units", 3),
+            units = c.int("units", 0).coerceAtLeast(0),
             instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
             sessions = sessions,
             midtermRating = normalizeCollegeGradeLabel(c.str("midterm_rating")) ?: "—",
             finalRating = normalizeCollegeGradeLabel(c.str("final_rating")) ?: "—",
             finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
             attendancePercent = c.int("attendance_percent", 100),
+            excludedFromGwa = c.bool("excluded_from_gwa", false),
         )
     }
 
@@ -2152,6 +2153,10 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val holdNote = data.str("hold_note")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
+    val serverTermGwa = data.str("term_gwa")?.trim()?.takeIf {
+        it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+    }
+    val serverTermGradedUnits = data.int("term_graded_units", -1).takeIf { it >= 0 }
     val checklist = parseStudentChecklist(data.obj("checklist"))
 
     return StudentPortalData(
@@ -2181,6 +2186,8 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         holdNote = holdNote,
         checklist = checklist,
         billingTerms = billingTerms,
+        serverTermGwa = serverTermGwa,
+        serverTermGradedUnits = serverTermGradedUnits,
     )
 }
 

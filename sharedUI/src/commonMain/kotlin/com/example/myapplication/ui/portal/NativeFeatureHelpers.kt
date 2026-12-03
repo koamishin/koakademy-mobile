@@ -230,7 +230,7 @@ fun buildGradeSlipPdfSpec(account: PortalAccount, data: StudentPortalData): PdfD
         metaRightLabel = "Total load",
         metaRightValue = "${data.units} units (${data.courses.size} courses)",
         highlightLabel = "Term General Weighted Average",
-        highlightValue = "${data.gpaOrNull?.let(::formatRating) ?: "In progress"} · ${data.academicStanding}",
+        highlightValue = "${data.formattedTermGwa ?: "In progress"} · ${data.academicStanding}",
         columnLeftTitle = "Course",
         columnMiddleTitle = "Mid / Final / Att.",
         columnRightTitle = "Grade",

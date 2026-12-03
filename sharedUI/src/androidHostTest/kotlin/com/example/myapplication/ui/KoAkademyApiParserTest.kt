@@ -564,4 +564,48 @@ class KoAkademyApiParserTest {
         assertTrue(previous.isSettled)
         assertEquals("₱0.00", previous.tuitionBalance)
     }
+
+    @Test
+    fun parseCachedStudentPortalReadsTermGwaExcludedCoursesAndZeroUnits() {
+        val json = """
+            {
+              "data": {
+                "student": {"program": "BSCS", "year_level": "1st Year", "section": "CS-1A"},
+                "term": "First Semester · A.Y. 2026-2027",
+                "term_gwa": "85.00",
+                "term_graded_units": 8,
+                "courses": [
+                  {"code": "CS-101", "title": "Programming 1", "units": 3, "final_grade": "90.00", "excluded_from_gwa": false, "sessions": []},
+                  {"code": "MATH-101", "title": "Calculus 1", "units": 5, "final_grade": "82.00", "excluded_from_gwa": false, "sessions": []},
+                  {"code": "NSTP-1", "title": "Civic Welfare", "units": 3, "final_grade": "100.00", "excluded_from_gwa": true, "sessions": []},
+                  {"code": "SEM-0", "title": "Orientation", "units": 0, "final_grade": "100.00", "excluded_from_gwa": true, "sessions": []}
+                ],
+                "checklist": {
+                  "grading": {
+                    "direction": "higher_is_better",
+                    "decimal_places": 2,
+                    "numeric_min": 0,
+                    "numeric_max": 100,
+                    "scale_label": "0–100"
+                  },
+                  "summary": {},
+                  "years": []
+                },
+                "finance": {"tuition_total": 0.0, "tuition_paid": 0.0, "tuition_balance": "₱0.00"},
+                "announcements": []
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedStudentPortal(json))
+        assertEquals("85.00", parsed.serverTermGwa)
+        assertEquals(8, parsed.serverTermGradedUnits)
+        assertEquals(85.00, parsed.gpa, 0.005)
+        assertEquals("85.00", parsed.formattedTermGwa)
+        assertTrue(parsed.isHigherBetterGrading)
+        assertEquals("Good standing", parsed.academicStanding)
+        assertFalse(parsed.courses[0].excludedFromGwa)
+        assertTrue(parsed.courses[2].excludedFromGwa)
+        assertEquals(0, parsed.courses[3].units)
+    }
 }
