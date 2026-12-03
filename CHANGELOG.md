@@ -7,6 +7,11 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.15] - 2026-12-03
+
+### What's New
+- **admin**: Add prominent **Push Notifications & Broadcasts** launcher card with 1-tap category shortcuts (Suspension, Announcement, Event, Reminder) inside **Admin → Tools**, opening a dedicated full-screen Material 3 Expressive **Push Notification Studio** page (`AdminPushNotificationsScreen`) with Broadcast composer, Templates CRUD, live FCM reach KPIs, lock-screen preview, and Campaign History
+
 ## [v0.5.14] - 2026-12-03
 
 ### What's New
