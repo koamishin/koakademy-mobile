@@ -7,6 +7,12 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.16] - 2026-12-03
+
+### Fixed
+- **push**: Register high-importance `ko_announcements` Android notification channel (`ensureKoNotificationChannels`) on app launch in `MainActivity` and in `KoFirebaseMessagingService`, fixing Android 8+ silently dropping campus broadcast notifications
+- **push**: Request Android 13+ `POST_NOTIFICATIONS` permission on live sign-in for Admin and Faculty roles as well as Students, and raise `/api/v1/admin/push-notifications/send` read timeout to 45s
+
 ## [v0.5.15] - 2026-12-03
 
 ### What's New
