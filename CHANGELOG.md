@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.22] - 2026-12-03
+
+### What's New
+- **admin**: Add dedicated **Tuition Update Requests Queue** (`AdminTuitionQueueScreen`) with server-side status filtering, search, pagination, live balance-deduction preview, and a full-screen pinch-to-zoom / pan / PDF proof-of-payment receipt viewer (`f25ac3f`)
+- **admin**: Enforce **permission-driven navigation & guards** (`AdminPermission`) across Admin tabs, Pulse quick actions, Records categories, and Tools & System rows based on the signed-in staff role
+- **sync**: Add a persisted **offline mutation queue** (`OfflineMutationQueueController`) with automatic FIFO replay on reconnect for Gate Scans, Field Issue Reports, Approval Decisions, Tuition Approvals/Returns, and Faculty Attendance, plus silent post-mutation portal cache refresh (`LocalSilentPortalRefresh`)
+- **push**: Wire **push notification deep linking** (`PushDeepLinkTarget`) from FCM and realtime notifications directly into Notification Center, Student Finance (Requests tab), Student Grades/Schedule, Admin Inbox items, and the Admin Tuition Queue
+- **records**: Add "Load more" pagination and debounced server-side search across Records, Users, Students, Classes, and Tuition Queue
+- **ui**: Promote heavy multi-field editors (Create/Edit User, Student Dossier Detail/Edit, Class Detail, Tuition Review) to full-screen `TopAppBar` pages (`KoFullScreenPageDialog`), add consistent destructive confirmation dialogs with optional biometrics (`KoDestructiveConfirmDialog`) for Maintenance Mode, Archive/Suspend User, and Delete Schedule, deduplicate **Tools → Key Offices & Audit Logs** from **Records**, add M3 shimmer skeletons & empty states (`KoRecordSkeletonList`, `KoEmptyStateCard`), improve accessibility semantics on custom switches/chips/rows, and add adaptive tablet/landscape `NavigationRail` + two-pane layouts for Tools & System, Inbox, and Timetable
+
 ## [v0.5.21] - 2026-12-03
 
 ### Bug Fixes
@@ -259,7 +269,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.22...HEAD
+[v0.5.22]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...v0.5.22
 [v0.5.21]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...v0.5.21
 [v0.5.20]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.19...v0.5.20
 [v0.5.17]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.16...v0.5.17
