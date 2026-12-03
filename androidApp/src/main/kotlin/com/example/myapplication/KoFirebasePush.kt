@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import android.content.Context
 import android.util.Log
+import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.KoPushBridge
 import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.ui.postKoLocalNotification
@@ -142,5 +143,6 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
             title = title,
             body = body,
         )
+        KoNotificationEvents.notifyInboxChanged()
     }
 }

@@ -18,6 +18,7 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
@@ -26,11 +27,20 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
+actual fun currentNotificationEpochMillis(): Long = System.currentTimeMillis()
+
 private fun notifBaseUrl(serverUrl: String): String = serverUrl.trim().trimEnd('/')
 
-private fun notifFailureFrom(res: ApiHttpResponse, fallback: String): KoApiResult.Failure {
+private fun encodeNotificationId(notificationId: String): String =
+    URLEncoder.encode(notificationId.trim(), "UTF-8").replace("+", "%20")
+
+private fun notifFailureFrom(
+    res: ApiHttpResponse,
+    fallback: String,
+    recordUnsupported: Boolean = false,
+): KoApiResult.Failure {
     val unsupported = res.code == 404 || res.code == 405 || res.code == 501
-    val err = res.toKoApiError(actionLabel = fallback, record = !unsupported)
+    val err = res.toKoApiError(actionLabel = fallback, record = recordUnsupported || !unsupported)
     val msg = if (res.code == 401 || res.code == 422 || res.code == 403) {
         err.detail
     } else {
@@ -39,11 +49,45 @@ private fun notifFailureFrom(res: ApiHttpResponse, fallback: String): KoApiResul
     return KoApiResult.Failure(message = msg, unsupported = unsupported, error = err)
 }
 
+private fun notifDecodeFailureFrom(
+    res: ApiHttpResponse,
+    fallback: String,
+    parseError: String?,
+): KoApiResult.Failure {
+    val err = res.toDecodeApiError(actionLabel = fallback, parseError = parseError, record = true)
+    return KoApiResult.Failure(message = err.compactBannerMessage, unsupported = false, error = err)
+}
+
+private suspend fun executeIdempotentNotificationMutation(
+    endpoint: String,
+    method: String,
+    bearerToken: String,
+    jsonBody: String? = null,
+): ApiHttpResponse {
+    val first = executeApiRequest(
+        endpoint = endpoint,
+        method = method,
+        bearerToken = bearerToken,
+        jsonBody = jsonBody,
+    )
+    if (first.code == -1 && first.exceptionClass == "EOFException") {
+        delay(180L)
+        return executeApiRequest(
+            endpoint = endpoint,
+            method = method,
+            bearerToken = bearerToken,
+            jsonBody = jsonBody,
+        )
+    }
+    return first
+}
+
 actual suspend fun fetchNotificationInbox(
     serverUrl: String,
     bearerToken: String,
     status: String,
     perPage: Int,
+    page: Int,
 ): KoApiResult<KoNotificationFeed> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
@@ -51,13 +95,23 @@ actual suspend fun fetchNotificationInbox(
         "unread", "read" -> status.lowercase()
         else -> "all"
     }
+    val safePerPage = perPage.coerceIn(5, 50)
+    val safePage = page.coerceAtLeast(1)
     val res = executeApiRequest(
-        endpoint = "$base/api/v1/notifications?status=$safeStatus&per_page=$perPage",
+        endpoint = "$base/api/v1/notifications?status=$safeStatus&per_page=$safePerPage&page=$safePage",
         method = "GET",
         bearerToken = bearerToken,
     )
     if (res.code !in 200..299 || res.body.isBlank()) {
-        return@withContext notifFailureFrom(res, "Could not load notifications.")
+        return@withContext notifFailureFrom(res, "Could not load notifications.", recordUnsupported = false)
+    }
+    val (parsedJson, parseErr) = parseKoJsonWithError(res.body)
+    if (parsedJson !is KoJson.Obj) {
+        return@withContext notifDecodeFailureFrom(
+            res = res,
+            fallback = "Could not load notifications.",
+            parseError = parseErr ?: "Expected JSON object",
+        )
     }
     KoApiResult.Success(parseNotificationFeed(res.body))
 }
@@ -66,58 +120,224 @@ actual suspend fun markNotificationRead(
     serverUrl: String,
     bearerToken: String,
     notificationId: String,
-): KoApiResult<Int> = withContext(Dispatchers.IO) {
+): KoApiResult<KoNotificationMutationResult> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
-    val res = executeApiRequest(
-        endpoint = "$base/api/v1/notifications/${notificationId.trim()}/read",
+    val cleanId = notificationId.trim()
+    if (cleanId.isEmpty() || cleanId.startsWith("rt-")) {
+        return@withContext KoApiResult.Failure("Notification is still syncing. Refresh and try again.")
+    }
+    val res = executeIdempotentNotificationMutation(
+        endpoint = "$base/api/v1/notifications/${encodeNotificationId(cleanId)}/read",
         method = "POST",
         bearerToken = bearerToken,
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext notifFailureFrom(res, "Could not mark notification as read.")
+        return@withContext notifFailureFrom(res, "Could not mark notification as read.", recordUnsupported = true)
     }
-    val root = parseKoJson(res.body) as? KoJson.Obj
-    KoApiResult.Success(root?.int("unread_count") ?: 0)
+    val parsed = parseNotificationMutationResult(res.body, res.code)
+        ?: return@withContext notifDecodeFailureFrom(
+            res = res,
+            fallback = "Could not mark notification as read.",
+            parseError = "Unexpected server response body",
+        )
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun markNotificationUnread(
+    serverUrl: String,
+    bearerToken: String,
+    notificationId: String,
+): KoApiResult<KoNotificationMutationResult> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val cleanId = notificationId.trim()
+    if (cleanId.isEmpty() || cleanId.startsWith("rt-")) {
+        return@withContext KoApiResult.Failure("Notification is still syncing. Refresh and try again.")
+    }
+    val res = executeIdempotentNotificationMutation(
+        endpoint = "$base/api/v1/notifications/${encodeNotificationId(cleanId)}/unread",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        val err = res.toKoApiError(actionLabel = "Could not mark notification as unread.", record = true)
+        return@withContext KoApiResult.Failure(
+            message = "Mark as unread is not supported by this campus server yet.",
+            unsupported = true,
+            error = err,
+        )
+    }
+    if (res.code !in 200..299) {
+        return@withContext notifFailureFrom(res, "Could not mark notification as unread.", recordUnsupported = true)
+    }
+    val parsed = parseNotificationMutationResult(res.body, res.code)
+        ?: return@withContext notifDecodeFailureFrom(
+            res = res,
+            fallback = "Could not mark notification as unread.",
+            parseError = "Unexpected server response body",
+        )
+    KoApiResult.Success(parsed)
 }
 
 actual suspend fun markAllNotificationsRead(
     serverUrl: String,
     bearerToken: String,
-): KoApiResult<Int> = withContext(Dispatchers.IO) {
+): KoApiResult<KoNotificationMutationResult> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
-    val res = executeApiRequest(
+    val res = executeIdempotentNotificationMutation(
         endpoint = "$base/api/v1/notifications/read-all",
         method = "POST",
         bearerToken = bearerToken,
         jsonBody = "{}",
     )
     if (res.code !in 200..299) {
-        return@withContext notifFailureFrom(res, "Could not mark all notifications as read.")
+        return@withContext notifFailureFrom(res, "Could not mark all notifications as read.", recordUnsupported = true)
     }
-    val root = parseKoJson(res.body) as? KoJson.Obj
-    KoApiResult.Success(root?.int("unread_count") ?: 0)
+    val parsed = parseNotificationMutationResult(res.body, res.code)
+        ?: return@withContext notifDecodeFailureFrom(
+            res = res,
+            fallback = "Could not mark all notifications as read.",
+            parseError = "Unexpected server response body",
+        )
+    KoApiResult.Success(parsed.copy(unreadCount = parsed.unreadCount ?: 0))
 }
 
 actual suspend fun deleteNotificationItem(
     serverUrl: String,
     bearerToken: String,
     notificationId: String,
-): KoApiResult<Int> = withContext(Dispatchers.IO) {
+): KoApiResult<KoNotificationMutationResult> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
-    val res = executeApiRequest(
-        endpoint = "$base/api/v1/notifications/${notificationId.trim()}",
+    val cleanId = notificationId.trim()
+    if (cleanId.isEmpty() || cleanId.startsWith("rt-")) {
+        return@withContext KoApiResult.Failure("Notification is still syncing. Refresh and try again.")
+    }
+    val res = executeIdempotentNotificationMutation(
+        endpoint = "$base/api/v1/notifications/${encodeNotificationId(cleanId)}",
         method = "DELETE",
         bearerToken = bearerToken,
     )
     if (res.code !in 200..299) {
-        return@withContext notifFailureFrom(res, "Could not remove notification.")
+        return@withContext notifFailureFrom(res, "Could not remove notification.", recordUnsupported = true)
     }
-    val root = parseKoJson(res.body) as? KoJson.Obj
-    KoApiResult.Success(root?.int("unread_count") ?: 0)
+    val parsed = parseNotificationMutationResult(res.body, res.code)
+        ?: return@withContext notifDecodeFailureFrom(
+            res = res,
+            fallback = "Could not remove notification.",
+            parseError = "Unexpected server response body",
+        )
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun clearNotifications(
+    serverUrl: String,
+    bearerToken: String,
+    scope: String,
+    fallbackItemIds: List<String>,
+): KoApiResult<KoNotificationMutationResult> = withContext(Dispatchers.IO) {
+    val base = notifBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
+    val safeScope = if (scope.equals("read", ignoreCase = true)) "read" else "all"
+
+    var res = executeIdempotentNotificationMutation(
+        endpoint = "$base/api/v1/notifications?scope=$safeScope",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        res = executeIdempotentNotificationMutation(
+            endpoint = "$base/api/v1/notifications/clear",
+            method = "POST",
+            bearerToken = bearerToken,
+            jsonBody = KoJson.Obj(mapOf("scope" to KoJson.Str(safeScope))).toJsonText(),
+        )
+    }
+
+    if (res.code in 200..299) {
+        val parsed = parseNotificationMutationResult(res.body, res.code)
+            ?: return@withContext notifDecodeFailureFrom(
+                res = res,
+                fallback = "Could not clear notifications.",
+                parseError = "Unexpected server response body",
+            )
+        return@withContext KoApiResult.Success(parsed)
+    }
+
+    // Backwards-compatible fallback for servers that haven't deployed bulk clear yet:
+    // delete each loaded notification individually via DELETE /api/v1/notifications/{id}.
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        val realIds = fallbackItemIds
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("rt-") }
+            .distinct()
+        if (realIds.isNotEmpty()) {
+            var deletedCount = 0
+            var lastUnread: Int? = null
+            var lastTotal: Int? = null
+            var firstFailure: KoApiResult.Failure? = null
+
+            for (id in realIds) {
+                val single = executeIdempotentNotificationMutation(
+                    endpoint = "$base/api/v1/notifications/${encodeNotificationId(id)}",
+                    method = "DELETE",
+                    bearerToken = bearerToken,
+                )
+                when {
+                    single.code in 200..299 -> {
+                        val parsed = parseNotificationMutationResult(single.body, single.code)
+                        if (parsed != null) {
+                            deletedCount++
+                            if (parsed.unreadCount != null) lastUnread = parsed.unreadCount
+                            if (parsed.total != null) lastTotal = parsed.total
+                        } else if (firstFailure == null) {
+                            firstFailure = notifDecodeFailureFrom(
+                                res = single,
+                                fallback = "Could not clear notifications.",
+                                parseError = "Unexpected server response body",
+                            )
+                        }
+                    }
+
+                    single.code == 404 -> {
+                        // Already deleted on another session; treat as cleared.
+                        deletedCount++
+                    }
+
+                    else -> {
+                        if (firstFailure == null) {
+                            firstFailure = notifFailureFrom(
+                                res = single,
+                                fallback = "Could not clear notifications.",
+                                recordUnsupported = true,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (deletedCount > 0 && firstFailure == null) {
+                return@withContext KoApiResult.Success(
+                    KoNotificationMutationResult(
+                        unreadCount = lastUnread,
+                        total = lastTotal,
+                        deletedCount = deletedCount,
+                        message = if (safeScope == "read") "Read notifications cleared." else "Notifications cleared.",
+                    ),
+                )
+            }
+            if (firstFailure != null) {
+                return@withContext firstFailure
+            }
+        }
+    }
+
+    notifFailureFrom(res, "Could not clear notifications.", recordUnsupported = true)
 }
 
 actual suspend fun runPusherNotificationStream(

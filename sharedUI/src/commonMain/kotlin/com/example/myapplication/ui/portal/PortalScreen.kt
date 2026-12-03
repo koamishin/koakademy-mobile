@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import com.example.myapplication.ui.components.KoPortalHeader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,13 +83,13 @@ import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
-import com.example.myapplication.ui.KoNotificationItem
-import com.example.myapplication.ui.KoPusherRealtimeConfig
+import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.PusherConnectionState
 import com.example.myapplication.ui.ScheduledClassReminderSpec
+import com.example.myapplication.ui.clearNotifications
 import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.deleteNotificationItem
@@ -96,11 +97,16 @@ import com.example.myapplication.ui.fetchNotificationInbox
 import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.markAllNotificationsRead
 import com.example.myapplication.ui.markNotificationRead
+import com.example.myapplication.ui.markNotificationUnread
 import com.example.myapplication.ui.notifications.NotificationCenterSheet
+import com.example.myapplication.ui.notifications.NotificationClearScope
+import com.example.myapplication.ui.notifications.NotificationFilter
+import com.example.myapplication.ui.notifications.NotificationInboxState
 import com.example.myapplication.ui.registerPushDeviceToken
 import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.resolveNotificationActionUrl
 import com.example.myapplication.ui.runPusherNotificationStream
-import com.example.myapplication.ui.sampleNotifications
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
@@ -157,6 +163,7 @@ class PortalSessionState {
     var adminSelectedRecordCategory by mutableStateOf(AdminRecordCategory.Students)
     var adminScheduleDayFilter by mutableStateOf("All")
     var adminRecordInitialQuery by mutableStateOf("")
+    val notifications = NotificationInboxState()
 
     fun setUserSuspended(userId: String, suspended: Boolean) {
         adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
@@ -368,6 +375,7 @@ fun PortalScreen(
     lastSyncedAt: String? = null,
     onRetrySync: () -> Unit = {},
     onSignInAgain: (() -> Unit)? = null,
+    mutationScope: CoroutineScope? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -381,42 +389,56 @@ fun PortalScreen(
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
+    var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val scope = rememberCoroutineScope()
+    val actionScope = mutationScope ?: scope
     val snackbarHostState = remember { SnackbarHostState() }
-    val isLiveNotifications = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank() && !offlineOnlyMode
-    var notificationItems by remember(isLiveNotifications) {
-        mutableStateOf(if (isLiveNotifications) emptyList() else sampleNotifications().items)
-    }
-    var unreadNotificationCount by remember(isLiveNotifications) {
-        mutableIntStateOf(if (isLiveNotifications) 0 else sampleNotifications().unreadCount)
-    }
-    var notificationsLoading by remember { mutableStateOf(false) }
-    var notificationsError by remember { mutableStateOf<String?>(null) }
+    val notifState = portalState.notifications
+    val isLiveSession = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+    val isLiveNotifications = isLiveSession && !offlineOnlyMode
+    val notifSessionKey = if (isLiveSession) "${institution.serverUrl.trim().trimEnd('/')}|${authToken.hashCode()}" else null
+    notifState.ensureInitialized(isLiveSession = isLiveSession, currentSessionKey = notifSessionKey)
+
     var notifRefreshNonce by remember { mutableIntStateOf(0) }
-    var pusherConfig by remember { mutableStateOf(KoPusherRealtimeConfig()) }
-    var pusherState by remember { mutableStateOf(PusherConnectionState.Disabled) }
+    val fcmRefreshPulse by KoNotificationEvents.refreshPulse.collectAsState()
+
+    fun fetchNotificationsPage(
+        page: Int = 1,
+        append: Boolean = false,
+        targetFilter: NotificationFilter = notifState.filter,
+    ) {
+        val token = authToken?.takeIf { it.isNotBlank() } ?: return
+        if (!isLiveNotifications) return
+        val (myFetchGen, startMutationGen) = notifState.beginFetch(append = append)
+        actionScope.launch {
+            val res = fetchNotificationInbox(
+                serverUrl = institution.serverUrl,
+                bearerToken = token,
+                status = targetFilter.apiStatus,
+                perPage = 30,
+                page = page,
+            )
+            notifState.applyFetchResult(
+                result = res,
+                requestedFilter = targetFilter,
+                page = page,
+                append = append,
+                myFetchGen = myFetchGen,
+                startMutationGen = startMutationGen,
+            )
+        }
+    }
 
     LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifRefreshNonce) {
         if (!isLiveNotifications || authToken.isNullOrBlank()) return@LaunchedEffect
-        notificationsLoading = true
-        notificationsError = null
-        when (val res = fetchNotificationInbox(institution.serverUrl, authToken)) {
-            is KoApiResult.Success -> {
-                notificationItems = res.value.items
-                unreadNotificationCount = res.value.unreadCount
-                if (res.value.realtime.isUsable) {
-                    pusherConfig = res.value.realtime
-                }
-            }
+        fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+    }
 
-            is KoApiResult.Failure -> {
-                if (!res.unsupported) {
-                    notificationsError = res.message
-                }
-            }
+    LaunchedEffect(fcmRefreshPulse, isLiveNotifications) {
+        if (fcmRefreshPulse > 0 && isLiveNotifications) {
+            notifRefreshNonce++
         }
-        notificationsLoading = false
     }
 
     // Automatically register this device's Firebase push token when signed in to a live campus
@@ -481,20 +503,19 @@ fun PortalScreen(
         )
     }
 
-    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, pusherConfig) {
-        if (!isLiveNotifications || authToken.isNullOrBlank() || !pusherConfig.isUsable) {
-            pusherState = PusherConnectionState.Disabled
+    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifState.pusherConfig) {
+        if (!isLiveNotifications || authToken.isNullOrBlank() || !notifState.pusherConfig.isUsable) {
+            notifState.pusherState = PusherConnectionState.Disabled
             return@LaunchedEffect
         }
         runPusherNotificationStream(
             serverUrl = institution.serverUrl,
             bearerToken = authToken,
-            config = pusherConfig,
-            onStateChange = { state -> pusherState = state },
+            config = notifState.pusherConfig,
+            onStateChange = { state -> notifState.pusherState = state },
             onNotificationEvent = { incoming ->
                 if (incoming != null) {
-                    notificationItems = listOf(incoming) + notificationItems.filterNot { it.id == incoming.id }
-                    unreadNotificationCount += 1
+                    notifState.applyRealtimeIncoming(incoming)
                     val channel = when {
                         incoming.type.contains("ClassReminder", ignoreCase = true) ||
                             incoming.notificationType.equals("class_reminder", ignoreCase = true) -> "ko_classes"
@@ -661,8 +682,9 @@ fun PortalScreen(
                 onToggleOfflineMode = onToggleOfflineMode,
                 onRetrySync = onRetrySync,
                 onOpenCampusId = { showCampusId = true },
-                unreadNotificationCount = unreadNotificationCount,
+                unreadNotificationCount = notifState.unreadCount,
                 onOpenNotifications = {
+                    notifState.dismissStatus()
                     showNotificationsSheet = true
                     if (isLiveNotifications) notifRefreshNonce++
                 },
@@ -692,7 +714,10 @@ fun PortalScreen(
                     offlineOnlyMode = offlineOnlyMode,
                     fallbackSyncedAt = lastSyncedAt,
                     onRetry = onRetrySync,
-                    onInspectError = { inspectedSyncError = it },
+                    onInspectError = {
+                        inspectedErrorRetry = onRetrySync
+                        inspectedSyncError = it
+                    },
                     onSignInAgain = onSignInAgain,
                     modifier = Modifier.padding(
                         top = innerPadding.calculateTopPadding() + 4.dp,
@@ -765,54 +790,227 @@ fun PortalScreen(
     }
 
     if (showNotificationsSheet) {
-        NotificationCenterSheet(
-            items = notificationItems,
-            unreadCount = unreadNotificationCount,
-            loading = notificationsLoading,
-            errorMessage = notificationsError,
-            isLive = isLiveNotifications,
-            pusherState = pusherState,
-            onRefresh = { notifRefreshNonce++ },
-            onMarkRead = { item ->
-                notificationItems = notificationItems.map {
-                    if (it.id == item.id) it.copy(readAt = "Just now") else it
+        fun requireOnlineForMutation(): Boolean {
+            if (isLiveSession && offlineOnlyMode) {
+                notifState.errorMessage = "Offline mode is enabled. Go online to update server notifications."
+                notifState.errorApiDetail = null
+                return false
+            }
+            return true
+        }
+
+        fun handleMarkRead(item: com.example.myapplication.ui.KoNotificationItem) {
+            if (!requireOnlineForMutation()) return
+            if (isLiveNotifications && item.isSyntheticRealtimeId) {
+                notifState.statusMessage = "Syncing latest notification from server…"
+                fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+                return
+            }
+            val snap = notifState.beginMarkRead(item) ?: return
+            val token = authToken?.takeIf { it.isNotBlank() }
+            if (isLiveNotifications && token != null) {
+                actionScope.launch {
+                    val res = markNotificationRead(institution.serverUrl, token, item.id)
+                    notifState.completeMarkRead(snap, res)
                 }
-                unreadNotificationCount = (unreadNotificationCount - 1).coerceAtLeast(0)
-                if (isLiveNotifications && !authToken.isNullOrBlank()) {
-                    scope.launch {
-                        when (val res = markNotificationRead(institution.serverUrl, authToken, item.id)) {
-                            is KoApiResult.Success -> unreadNotificationCount = res.value
-                            is KoApiResult.Failure -> notificationsError = res.message
-                        }
-                    }
+            } else {
+                notifState.finishLocalMutation(clearItemId = item.id)
+            }
+        }
+
+        fun handleMarkUnread(item: com.example.myapplication.ui.KoNotificationItem) {
+            if (!requireOnlineForMutation()) return
+            if (isLiveNotifications && item.isSyntheticRealtimeId) {
+                notifState.statusMessage = "Syncing latest notification from server…"
+                fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+                return
+            }
+            val snap = notifState.beginMarkUnread(item) ?: return
+            val token = authToken?.takeIf { it.isNotBlank() }
+            if (isLiveNotifications && token != null) {
+                actionScope.launch {
+                    val res = markNotificationUnread(institution.serverUrl, token, item.id)
+                    notifState.completeMarkUnread(snap, res)
+                }
+            } else {
+                notifState.finishLocalMutation(message = "Marked as unread", clearItemId = item.id)
+            }
+        }
+
+        NotificationCenterSheet(
+            items = notifState.visibleItems,
+            unreadCount = notifState.unreadCount,
+            totalCount = notifState.totalCount,
+            selectedFilter = notifState.filter,
+            hasMore = isLiveNotifications && notifState.hasMore,
+            loading = notifState.loading,
+            loadingMore = notifState.loadingMore,
+            bulkActionInProgress = notifState.bulkActionInProgress,
+            busyItemIds = notifState.busyItemIds,
+            errorMessage = notifState.errorMessage,
+            errorApiDetail = notifState.errorApiDetail,
+            statusMessage = notifState.statusMessage,
+            isLiveSession = isLiveSession,
+            isOfflineMode = isLiveSession && offlineOnlyMode,
+            pusherState = notifState.pusherState,
+            serverUrl = institution.serverUrl,
+            onSelectFilter = { nextFilter ->
+                if (notifState.selectFilter(nextFilter) && isLiveNotifications) {
+                    fetchNotificationsPage(page = 1, append = false, targetFilter = nextFilter)
                 }
             },
+            onRefresh = {
+                if (isLiveNotifications) {
+                    fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+                }
+            },
+            onLoadMore = {
+                if (isLiveNotifications && notifState.hasMore && !notifState.loadingMore && !notifState.loading) {
+                    fetchNotificationsPage(
+                        page = notifState.currentPage + 1,
+                        append = true,
+                        targetFilter = notifState.filter,
+                    )
+                }
+            },
+            onMarkRead = ::handleMarkRead,
+            onMarkUnread = ::handleMarkUnread,
             onMarkAllRead = {
-                notificationItems = notificationItems.map { it.copy(readAt = it.readAt ?: "Just now") }
-                unreadNotificationCount = 0
-                if (isLiveNotifications && !authToken.isNullOrBlank()) {
-                    scope.launch {
-                        when (val res = markAllNotificationsRead(institution.serverUrl, authToken)) {
-                            is KoApiResult.Success -> unreadNotificationCount = res.value
-                            is KoApiResult.Failure -> notificationsError = res.message
-                        }
+                if (!requireOnlineForMutation()) return@NotificationCenterSheet
+                val snap = notifState.beginMarkAllRead() ?: return@NotificationCenterSheet
+                val token = authToken?.takeIf { it.isNotBlank() }
+                if (isLiveNotifications && token != null) {
+                    actionScope.launch {
+                        val res = markAllNotificationsRead(institution.serverUrl, token)
+                        notifState.completeMarkAllRead(snap, res)
                     }
+                } else {
+                    notifState.finishLocalMutation(message = "All notifications marked as read", clearBulk = true)
                 }
             },
             onDelete = { item ->
-                notificationItems = notificationItems.filterNot { it.id == item.id }
-                if (item.isUnread) {
-                    unreadNotificationCount = (unreadNotificationCount - 1).coerceAtLeast(0)
+                if (!requireOnlineForMutation()) return@NotificationCenterSheet
+                if (isLiveNotifications && item.isSyntheticRealtimeId) {
+                    notifState.statusMessage = "Syncing latest notification from server…"
+                    fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+                    return@NotificationCenterSheet
                 }
-                if (isLiveNotifications && !authToken.isNullOrBlank()) {
-                    scope.launch {
-                        when (val res = deleteNotificationItem(institution.serverUrl, authToken, item.id)) {
-                            is KoApiResult.Success -> unreadNotificationCount = res.value
-                            is KoApiResult.Failure -> notificationsError = res.message
+                val snap = notifState.beginDelete(item) ?: return@NotificationCenterSheet
+                val token = authToken?.takeIf { it.isNotBlank() }
+                if (isLiveNotifications && token != null) {
+                    actionScope.launch {
+                        val res = deleteNotificationItem(institution.serverUrl, token, item.id)
+                        notifState.completeDelete(snap, res)
+                    }
+                } else {
+                    notifState.finishLocalMutation(message = "Notification removed", clearItemId = item.id)
+                }
+            },
+            onClear = { clearScope ->
+                if (!requireOnlineForMutation()) return@NotificationCenterSheet
+                val snap = notifState.beginClear(clearScope) ?: return@NotificationCenterSheet
+                val token = authToken?.takeIf { it.isNotBlank() }
+                if (isLiveNotifications && token != null) {
+                    val fallbackIds = when (clearScope) {
+                        NotificationClearScope.Read -> snap.items.filter { !it.isUnread }.map { it.id }
+                        NotificationClearScope.All -> snap.items.map { it.id }
+                    }
+                    actionScope.launch {
+                        val res = clearNotifications(
+                            serverUrl = institution.serverUrl,
+                            bearerToken = token,
+                            scope = clearScope.apiValue,
+                            fallbackItemIds = fallbackIds,
+                        )
+                        notifState.completeClear(clearScope, snap, res)
+                    }
+                } else {
+                    notifState.finishLocalMutation(
+                        message = if (clearScope == NotificationClearScope.Read) {
+                            "Read notifications cleared"
+                        } else {
+                            "All notifications cleared"
+                        },
+                        clearBulk = true,
+                    )
+                }
+            },
+            onOpenAction = { item, rawUrl ->
+                if (item.isUnread) {
+                    handleMarkRead(item)
+                }
+                val lower = rawUrl.lowercase()
+                val handledInApp = when (account.role) {
+                    PortalRole.Student -> when {
+                        "/grades" in lower || "grade" in lower -> {
+                            openTab(PortalTab.StudentGrades)
+                            true
+                        }
+                        "/schedule" in lower || "timetable" in lower -> {
+                            openTab(PortalTab.StudentSchedule)
+                            true
+                        }
+                        "/finance" in lower || "/tuition" in lower || "/billing" in lower || "/assessment" in lower -> {
+                            openTab(PortalTab.StudentFinance)
+                            true
+                        }
+                        "/document" in lower && onOpenDocuments != null -> {
+                            onOpenDocuments()
+                            true
+                        }
+                        else -> false
+                    }
+
+                    PortalRole.Faculty -> when {
+                        "/grad" in lower -> {
+                            openTab(PortalTab.FacultyGrading)
+                            true
+                        }
+                        "/class" in lower || "/schedule" in lower -> {
+                            openTab(PortalTab.FacultyClasses)
+                            true
+                        }
+                        else -> false
+                    }
+
+                    PortalRole.Admin -> when {
+                        "/approval" in lower || "/tuition" in lower || "/ticket" in lower || "/help" in lower -> {
+                            openTab(PortalTab.AdminApprovals)
+                            true
+                        }
+                        "/schedule" in lower -> {
+                            openTab(PortalTab.AdminSchedules)
+                            true
+                        }
+                        "/record" in lower || "/student" in lower || "/enrollment" in lower -> {
+                            openTab(PortalTab.AdminRecords)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                if (handledInApp) {
+                    showNotificationsSheet = false
+                } else {
+                    val resolved = resolveNotificationActionUrl(institution.serverUrl, rawUrl)
+                    if (resolved != null) {
+                        if (!platformActions.openExternalUri(resolved)) {
+                            platformActions.openExternalAuthUrl(resolved)
                         }
                     }
                 }
             },
+            onInspectError = { err ->
+                inspectedErrorRetry = {
+                    if (isLiveNotifications) {
+                        fetchNotificationsPage(page = 1, append = false, targetFilter = notifState.filter)
+                    }
+                }
+                inspectedSyncError = err
+            },
+            onDismissError = notifState::dismissError,
+            onDismissStatus = notifState::dismissStatus,
+            onSignInAgain = onSignInAgain,
             onDismiss = { showNotificationsSheet = false },
         )
     }
@@ -831,8 +1029,11 @@ fun PortalScreen(
     inspectedSyncError?.let { err ->
         KoErrorDiagnosticsSheet(
             error = err,
-            onDismiss = { inspectedSyncError = null },
-            onRetry = onRetrySync,
+            onDismiss = {
+                inspectedSyncError = null
+                inspectedErrorRetry = null
+            },
+            onRetry = inspectedErrorRetry ?: onRetrySync,
             onSignInAgain = onSignInAgain,
         )
     }

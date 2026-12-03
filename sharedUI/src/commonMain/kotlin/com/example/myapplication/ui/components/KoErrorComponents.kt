@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -54,6 +55,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -115,6 +117,7 @@ fun KoErrorBanner(
     onInspectDetails: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     onSignInAgain: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val icon = apiError?.let { iconForCategory(it.category) } ?: Icons.Outlined.ErrorOutline
@@ -196,6 +199,19 @@ fun KoErrorBanner(
                             color = colors.onErrorContainer.copy(alpha = 0.76f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (onDismiss != null) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss error",
+                            tint = colors.onErrorContainer,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }

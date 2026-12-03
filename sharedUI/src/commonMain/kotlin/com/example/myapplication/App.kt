@@ -657,6 +657,7 @@ fun App(
                         lastSyncedAt = lastSyncedAt,
                         onRetrySync = { manualSyncNonce++ },
                         onSignInAgain = ::signOutCleanly,
+                        mutationScope = appScope,
                         userAvatarUrl = liveAvatarUrl,
                         localAvatarBytes = localDemoAvatarBytes,
                         onOpenProfile = { session.openProfile(destination.account) },
