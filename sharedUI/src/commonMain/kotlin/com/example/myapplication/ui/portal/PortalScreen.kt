@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
+import com.example.myapplication.ui.admin.AdminPushNotificationsScreen
 import com.example.myapplication.ui.admin.AdminRecordCategory
 import com.example.myapplication.ui.admin.AdminRecordsScreen
 import com.example.myapplication.ui.admin.AdminSchedulePlannerScreen
@@ -537,6 +538,33 @@ fun PortalScreen(
         openTab(PortalTab.FacultyClasses)
     }
 
+    var showAdminPushPage by rememberSaveable { mutableStateOf(false) }
+    var adminPushInitialCategory by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun openAdminPushStudio(initialCategory: String? = null) {
+        adminPushInitialCategory = initialCategory
+        showAdminPushPage = true
+    }
+
+    if (showAdminPushPage && account.role == PortalRole.Admin) {
+        val isLiveAdmin = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+        AdminPushNotificationsScreen(
+            institution = institution,
+            authToken = authToken,
+            isLive = isLiveAdmin,
+            initialCategory = adminPushInitialCategory,
+            onBack = {
+                showAdminPushPage = false
+                adminPushInitialCategory = null
+            },
+            onBroadcastDispatched = { created, summary ->
+                portalState.addAdminBroadcast(created)
+                scope.launch { snackbarHostState.showSnackbar(summary) }
+            },
+        )
+        return
+    }
+
     PlatformBackHandler(
         enabled = portalState.selectedTabIndex != 0 && portalState.selectedFacultySectionCode == null,
     ) {
@@ -678,6 +706,7 @@ fun PortalScreen(
                             onOpenTab = ::openTab,
                             onOpenFacultySection = ::openFacultySection,
                             onOpenDocuments = onOpenDocuments,
+                            onOpenAdminPushStudio = ::openAdminPushStudio,
                         )
                     }
                 }
@@ -884,6 +913,7 @@ private fun PortalSection(
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
     onOpenDocuments: (() -> Unit)? = null,
+    onOpenAdminPushStudio: (String?) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
         when (tab) {
@@ -958,6 +988,7 @@ private fun PortalSection(
                 portalState = portalState,
                 innerPadding = innerPadding,
                 onOpenTab = onOpenTab,
+                onOpenPushStudio = onOpenAdminPushStudio,
             )
 
             PortalTab.AdminScanner -> AdminScannerScreen(
@@ -1001,6 +1032,7 @@ private fun PortalSection(
                 portalState = portalState,
                 innerPadding = innerPadding,
                 onOpenTab = onOpenTab,
+                onOpenPushStudio = onOpenAdminPushStudio,
             )
         }
     }

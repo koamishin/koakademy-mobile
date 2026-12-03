@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.Grading
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Phone
@@ -192,6 +193,7 @@ fun AdminOverviewScreen(
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
+    onOpenPushStudio: (initialCategory: String?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -417,7 +419,7 @@ fun AdminOverviewScreen(
                     label = "Push Alerts",
                     icon = Icons.Outlined.Campaign,
                     selected = false,
-                    onClick = { showBroadcastSheet = true },
+                    onClick = { onOpenPushStudio(null) },
                 )
                 KoMorphChip(
                     label = "Campus AI",
@@ -483,7 +485,7 @@ fun AdminOverviewScreen(
                 alert = latest,
                 expanded = latestAlertExpanded,
                 onToggleExpand = { latestAlertExpanded = !latestAlertExpanded },
-                onComposeBroadcast = { showBroadcastSheet = true },
+                onComposeBroadcast = { onOpenPushStudio(null) },
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
         }
@@ -1844,6 +1846,7 @@ fun AdminOpsScreen(
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit = {},
+    onOpenPushStudio: (initialCategory: String?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -2148,7 +2151,120 @@ fun AdminOpsScreen(
             }
         }
 
-        // 2. Quick Maintenance Switch + Campus Feature Toggles
+        // 2. Push Notifications & Broadcasts Launcher (Opens Dedicated Full-Screen Push Studio)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(30.dp))
+                .clickable {
+                    platformActions.performHapticFeedback(HapticPattern.Tick)
+                    onOpenPushStudio(null)
+                },
+            shape = RoundedCornerShape(30.dp),
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = SquircleShape,
+                            color = colors.primary,
+                            contentColor = colors.onPrimary,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "PUSH NOTIFICATIONS",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Broadcasts & Templates",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "Send suspensions, announcements, events & reminders",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = "Open Push Studio",
+                                tint = colors.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+
+                // 1-Tap Category Shortcuts that open the dedicated Push Studio pre-selected
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ADMIN_PUSH_CATEGORIES.take(4), key = { it.key }) { cat ->
+                        Surface(
+                            onClick = {
+                                platformActions.performHapticFeedback(HapticPattern.Tick)
+                                onOpenPushStudio(cat.key)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.surface.copy(alpha = 0.85f),
+                            contentColor = colors.onSurface,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = cat.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = if (cat.defaultUrgent) colors.error else colors.primary,
+                                )
+                                Text(
+                                    text = cat.shortLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Quick Maintenance Switch + Campus Feature Toggles
         var maintenanceEnabled by remember(data.termContext.maintenanceMode) { mutableStateOf(data.termContext.maintenanceMode) }
         Surface(
             modifier = Modifier.fillMaxWidth(),
