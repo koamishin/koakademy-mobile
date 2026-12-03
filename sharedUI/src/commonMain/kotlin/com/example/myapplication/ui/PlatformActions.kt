@@ -185,6 +185,7 @@ interface PlatformActions {
         title: String,
         body: String,
         channelId: String = "ko_classes",
+        extras: Map<String, String> = emptyMap(),
     ) {}
     suspend fun prepareInstitutionBranding(config: InstitutionBrandConfig): InstitutionBrandConfig = config
     fun applyInstitutionAppIdentity(

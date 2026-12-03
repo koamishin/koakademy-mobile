@@ -23,6 +23,8 @@ import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.auth.ThemePreference
 import com.example.myapplication.auth.parseMagicLinkDeepLink
 import com.example.myapplication.auth.parseSocialCallbackDeepLink
+import com.example.myapplication.portal.PushDeepLinkTarget
+import com.example.myapplication.portal.parsePushDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
 import com.example.myapplication.ui.ensureKoNotificationChannels
@@ -33,12 +35,32 @@ class MainActivity : ComponentActivity() {
     private var pendingConnectServer by mutableStateOf<String?>(null)
     private var pendingMagicLink by mutableStateOf<MagicLinkTarget?>(null)
     private var pendingSocialCallback by mutableStateOf<SocialCallbackTarget?>(null)
+    private var pendingPushTarget by mutableStateOf<PushDeepLinkTarget?>(null)
 
     private fun routeDeepLink(intent: Intent?) {
-        val link = intent?.dataString ?: return
-        parseMagicLinkDeepLink(link)?.let { pendingMagicLink = it; return }
-        parseSocialCallbackDeepLink(link)?.let { pendingSocialCallback = it; return }
-        parseConnectDeepLink(link)?.let { pendingConnectServer = it }
+        val link = intent?.dataString
+        if (!link.isNullOrBlank()) {
+            parseMagicLinkDeepLink(link)?.let { pendingMagicLink = it; return }
+            parseSocialCallbackDeepLink(link)?.let { pendingSocialCallback = it; return }
+            parseConnectDeepLink(link)?.let { pendingConnectServer = it; return }
+        }
+        val bundle = intent?.extras ?: return
+        val pushExtras = buildMap<String, String> {
+            for (key in bundle.keySet()) {
+                @Suppress("DEPRECATION")
+                val raw = bundle.get(key)
+                val value = when (raw) {
+                    is String -> raw
+                    is CharSequence -> raw.toString()
+                    is Number -> raw.toString()
+                    else -> null
+                }
+                if (!value.isNullOrBlank()) {
+                    put(key, value)
+                }
+            }
+        }
+        parsePushDeepLink(pushExtras)?.let { pendingPushTarget = it }
     }
 
     override fun onResume() {
@@ -93,6 +115,8 @@ class MainActivity : ComponentActivity() {
                 onConsumeMagicLink = { pendingMagicLink = null },
                 pendingSocialCallback = pendingSocialCallback,
                 onConsumeSocialCallback = { pendingSocialCallback = null },
+                pendingPushTarget = pendingPushTarget,
+                onConsumePushTarget = { pendingPushTarget = null },
                 onDarkThemeChange = { currentDark = it },
                 onInstitutionChanged = {
                     lifecycleScope.launch {

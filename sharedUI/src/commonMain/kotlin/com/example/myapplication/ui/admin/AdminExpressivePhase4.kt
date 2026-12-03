@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.portal.AdminClassSnapshot
 import com.example.myapplication.portal.AdminCourseRecord
+import com.example.myapplication.portal.AdminPageMeta
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDossier
@@ -70,14 +71,21 @@ import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.buildDemoStudentDetail
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoRecordSkeletonList
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.fetchAdminCourses
 import com.example.myapplication.ui.fetchAdminStudentDetail
 import com.example.myapplication.ui.placeAdminStudentHold
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.searchAdminClasses
+import com.example.myapplication.ui.searchAdminClassesPaged
 import com.example.myapplication.ui.searchAdminStudents
+import com.example.myapplication.ui.searchAdminStudentsPaged
 import com.example.myapplication.ui.theme.CloverShape
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.NotchShape
@@ -86,6 +94,7 @@ import com.example.myapplication.ui.theme.SoftStarburstShape
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.updateAdminStudentRecord
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -104,6 +113,7 @@ fun AdminStudentsAndClassesSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
@@ -111,6 +121,9 @@ fun AdminStudentsAndClassesSection(
     var studentQuery by remember(initialStudentQuery) { mutableStateOf(initialStudentQuery) }
     var classQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var studentPageMeta by remember { mutableStateOf(AdminPageMeta()) }
+    var classPageMeta by remember { mutableStateOf(AdminPageMeta()) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     val fallbackStudents = remember(offlineRoster) {
@@ -173,31 +186,52 @@ fun AdminStudentsAndClassesSection(
         }
     }
 
-    fun runStudentSearch(query: String, prefixMessage: String? = null) {
+    fun runStudentSearch(query: String, prefixMessage: String? = null, page: Int = 1, append: Boolean = false) {
         if (!isLive) {
             if (!prefixMessage.isNullOrBlank()) feedback = prefixMessage
             return
         }
-        loading = true
+        if (append) loadingMore = true else loading = true
         scope.launch {
-            searchAdminStudents(institution.serverUrl, authToken.orEmpty(), query)
-                .onSuccess {
-                    students = it
-                    feedback = prefixMessage?.let { p -> "$p · Found ${it.size} student(s)." }
-                        ?: "Found ${it.size} student(s)."
+            searchAdminStudentsPaged(institution.serverUrl, authToken.orEmpty(), query, page = page, perPage = 40)
+                .onSuccess { res ->
+                    studentPageMeta = res.meta
+                    students = if (append) (students + res.items).distinctBy { it.id } else res.items
+                    if (prefixMessage != null) {
+                        feedback = "$prefixMessage · Found ${res.meta.total} student(s)."
+                    }
                 }
                 .onFailure { err -> feedback = "Search failed: ${err.message}" }
             loading = false
+            loadingMore = false
         }
     }
 
-    LaunchedEffect(isLive, initialStudentQuery) {
-        if (isLive) {
-            searchAdminStudents(institution.serverUrl, authToken.orEmpty(), initialStudentQuery)
-                .onSuccess { if (it.isNotEmpty() || initialStudentQuery.isNotBlank()) students = it }
-            searchAdminClasses(institution.serverUrl, authToken.orEmpty(), "")
-                .onSuccess { if (it.isNotEmpty()) classes = it }
+    fun runClassSearch(query: String, page: Int = 1, append: Boolean = false) {
+        if (!isLive) return
+        if (append) loadingMore = true else loading = true
+        scope.launch {
+            searchAdminClassesPaged(institution.serverUrl, authToken.orEmpty(), query, page = page, perPage = 30)
+                .onSuccess { res ->
+                    classPageMeta = res.meta
+                    classes = if (append) (classes + res.items).distinctBy { it.id } else res.items
+                }
+                .onFailure { err -> feedback = "Search failed: ${err.message}" }
+            loading = false
+            loadingMore = false
         }
+    }
+
+    LaunchedEffect(isLive, studentQuery) {
+        if (!isLive) return@LaunchedEffect
+        if (studentQuery.isNotBlank()) delay(300L)
+        runStudentSearch(studentQuery, page = 1, append = false)
+    }
+
+    LaunchedEffect(isLive, classQuery) {
+        if (!isLive) return@LaunchedEffect
+        if (classQuery.isNotBlank()) delay(300L)
+        runClassSearch(classQuery, page = 1, append = false)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -501,6 +535,19 @@ fun AdminStudentsAndClassesSection(
                             }
                         }
                     }
+
+                    if (loading && displayedStudents.isEmpty()) {
+                        KoRecordSkeletonList(count = 3)
+                    } else if (isLive && studentPageMeta.hasMore) {
+                        KoButton(
+                            text = if (loadingMore) "Loading more…" else "Load more (${students.size} of ${studentPageMeta.total})",
+                            variant = KoButtonVariant.Tonal,
+                            size = KoButtonSize.Medium,
+                            loading = loadingMore,
+                            onClick = { runStudentSearch(studentQuery, page = studentPageMeta.currentPage + 1, append = true) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
+                    }
                 }
             } else {
                 val displayedClasses = if (isLive || classQuery.isBlank()) {
@@ -531,21 +578,14 @@ fun AdminStudentsAndClassesSection(
                         }
                         if (isLive) {
                             FilledTonalButton(
-                                onClick = {
-                                    loading = true
-                                    scope.launch {
-                                        searchAdminClasses(institution.serverUrl, authToken.orEmpty(), classQuery)
-                                            .onSuccess {
-                                                classes = it
-                                                feedback = "Found ${it.size} class(es)."
-                                            }
-                                            .onFailure { err -> feedback = "Search failed: ${err.message}" }
-                                        loading = false
-                                    }
-                                },
+                                onClick = { runClassSearch(classQuery, page = 1, append = false) },
                                 enabled = !loading,
                             ) { Text(if (loading) "…" else "Find") }
                         }
+                    }
+
+                    if (loading && displayedClasses.isEmpty()) {
+                        KoRecordSkeletonList(count = 3)
                     }
 
                     displayedClasses.forEach { cls ->
@@ -619,6 +659,17 @@ fun AdminStudentsAndClassesSection(
                                 }
                             }
                         }
+                    }
+
+                    if (isLive && classPageMeta.hasMore) {
+                        KoButton(
+                            text = if (loadingMore) "Loading more…" else "Load more (${classes.size} of ${classPageMeta.total})",
+                            variant = KoButtonVariant.Tonal,
+                            size = KoButtonSize.Medium,
+                            loading = loadingMore,
+                            onClick = { runClassSearch(classQuery, page = classPageMeta.currentPage + 1, append = true) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
                     }
                 }
             }

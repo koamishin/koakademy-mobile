@@ -58,8 +58,11 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoDestructiveConfirmDialog
+import com.example.myapplication.ui.components.KoEmptyStateCard
 import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoProgressTrack
+import com.example.myapplication.ui.components.KoRecordSkeletonList
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
@@ -92,6 +95,7 @@ import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPageMeta
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
 import com.example.myapplication.portal.AdminTicketPriority
@@ -103,6 +107,7 @@ import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.archiveAdminUser
 import com.example.myapplication.ui.buildDemoUserDetail
 import com.example.myapplication.ui.buildDemoUserOptions
@@ -116,6 +121,7 @@ import com.example.myapplication.ui.resetAdminUserTwoFactor
 import com.example.myapplication.ui.restoreAdminUser
 import com.example.myapplication.ui.revokeAdminUserSessions
 import com.example.myapplication.ui.searchAdminUsers
+import com.example.myapplication.ui.searchAdminUsersPaged
 import com.example.myapplication.ui.sendAdminUserPasswordReset
 import com.example.myapplication.ui.theme.HeroOrbits
 import com.example.myapplication.ui.theme.KoMotion
@@ -130,6 +136,7 @@ import com.example.myapplication.ui.updateAdminFeatureToggle
 import com.example.myapplication.ui.updateAdminTicketStatus
 import com.example.myapplication.ui.updateAdminUser
 import com.example.myapplication.ui.verifyAdminUserEmail
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -810,6 +817,7 @@ fun AdminUsersSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
@@ -817,7 +825,11 @@ fun AdminUsersSection(
     var filterMode by remember { mutableStateOf("All") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var serverResults by remember { mutableStateOf<List<AdminManagedUser>?>(null) }
+    var usersPageMeta by remember { mutableStateOf(AdminPageMeta()) }
     var searchingServer by remember { mutableStateOf(false) }
+    var loadingMoreUsers by remember { mutableStateOf(false) }
+    var suspendConfirmUser by remember { mutableStateOf<AdminManagedUser?>(null) }
+    var suspendConfirmBio by remember { mutableStateOf(true) }
     var locallyVerifiedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var localOverrides by remember { mutableStateOf<Map<String, AdminManagedUser>>(emptyMap()) }
     var localCreated by remember { mutableStateOf<List<AdminManagedUser>>(emptyList()) }
@@ -867,24 +879,37 @@ fun AdminUsersSection(
         matchesQuery && matchesFilter
     }
 
-    fun runServerUserSearch(query: String, mode: String = filterMode, prefixMessage: String? = null) {
+    fun runServerUserSearch(
+        query: String,
+        mode: String = filterMode,
+        prefixMessage: String? = null,
+        page: Int = 1,
+        append: Boolean = false,
+    ) {
         if (!isLive) {
             if (!prefixMessage.isNullOrBlank()) feedback = prefixMessage
             return
         }
-        searchingServer = true
+        if (append) loadingMoreUsers = true else searchingServer = true
         scope.launch {
-            searchAdminUsers(institution.serverUrl, authToken.orEmpty(), query, mode)
-                .onSuccess { list ->
-                    serverResults = list
+            searchAdminUsersPaged(institution.serverUrl, authToken.orEmpty(), query, mode, page = page, perPage = 40)
+                .onSuccess { res ->
+                    usersPageMeta = res.meta
+                    serverResults = if (append) {
+                        val existing = serverResults.orEmpty()
+                        (existing + res.items).distinctBy { it.id }
+                    } else {
+                        res.items
+                    }
                     if (prefixMessage != null) {
-                        feedback = "$prefixMessage · Found ${list.size} account(s)."
+                        feedback = "$prefixMessage · Found ${res.meta.total} account(s)."
                     }
                 }
                 .onFailure { err ->
                     feedback = "Server search failed: ${err.message}"
                 }
             searchingServer = false
+            loadingMoreUsers = false
         }
     }
 
@@ -912,10 +937,11 @@ fun AdminUsersSection(
         }
     }
 
-    LaunchedEffect(isLive, initialQuery) {
-        if (isLive && initialQuery.isNotBlank()) {
-            runServerUserSearch(initialQuery, mode = "All")
-        }
+    // Debounced server-side search + filter pagination
+    LaunchedEffect(isLive, searchQuery, filterMode) {
+        if (!isLive) return@LaunchedEffect
+        if (searchQuery.isNotBlank()) delay(300L)
+        runServerUserSearch(searchQuery, mode = filterMode, page = 1, append = false)
     }
 
     // Header Row: Search + Scanner + New User CTA
@@ -1038,25 +1064,24 @@ fun AdminUsersSection(
         }
     }
 
-    if (filtered.isEmpty()) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surfaceContainerLow,
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "No matching accounts in \"$filterMode\".",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (filterMode == "Archived") "Archived (soft-deleted) user accounts will appear here so you can restore them." else "Try another search or tap + New User to add an account.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
+    if (searchingServer && filtered.isEmpty()) {
+        KoRecordSkeletonList(count = 4)
+    } else if (filtered.isEmpty()) {
+        KoEmptyStateCard(
+            icon = Icons.Outlined.Search,
+            title = "No matching accounts in \"$filterMode\"",
+            subtitle = if (filterMode == "Archived") {
+                "Archived (soft-deleted) user accounts will appear here so you can restore them."
+            } else {
+                "Try another search or tap + New User to add an account."
+            },
+            actionLabel = if (isLive) "Retry" else null,
+            onAction = if (isLive) {
+                { runServerUserSearch(searchQuery, filterMode, page = 1, append = false) }
+            } else {
+                null
+            },
+        )
     } else {
         filtered.forEach { user ->
             val initials = user.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
@@ -1210,27 +1235,8 @@ fun AdminUsersSection(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    val actionTitle = if (user.isSuspended) "Reactivate ${user.name}" else "Suspend ${user.name}"
-                                    platformActions.authenticateWithPasskeyOrDeviceLock(
-                                        title = actionTitle,
-                                        subtitle = "Confirm admin security action with biometrics",
-                                        onSuccess = {
-                                            val nextSuspended = !user.isSuspended
-                                            portalState.setUserSuspended(user.id, nextSuspended)
-                                            localOverrides = localOverrides + (user.id to user.copy(isSuspended = nextSuspended))
-                                            platformActions.performHapticFeedback(HapticPattern.Warning)
-                                            if (isLive) {
-                                                scope.launch {
-                                                    toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), user.id)
-                                                        .onSuccess { feedback = if (it) "${user.name} suspended." else "${user.name} reactivated." }
-                                                        .onFailure { feedback = "Updated locally (server: ${it.message})" }
-                                                }
-                                            } else {
-                                                feedback = if (nextSuspended) "${user.name} suspended." else "${user.name} reactivated."
-                                            }
-                                        },
-                                        onError = { err -> feedback = err },
-                                    )
+                                    suspendConfirmBio = true
+                                    suspendConfirmUser = user
                                 },
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = if (user.isSuspended) colors.primary else colors.error,
@@ -1285,6 +1291,77 @@ fun AdminUsersSection(
                 }
             }
         }
+
+        if (isLive && usersPageMeta.hasMore) {
+            KoButton(
+                text = if (loadingMoreUsers) "Loading more…" else "Load more (${serverResults?.size ?: filtered.size} of ${usersPageMeta.total})",
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Medium,
+                loading = loadingMoreUsers,
+                onClick = {
+                    runServerUserSearch(
+                        query = searchQuery,
+                        mode = filterMode,
+                        page = usersPageMeta.currentPage + 1,
+                        append = true,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        }
+    }
+
+    // Destructive confirmation dialog for suspending/reactivating a user from the card list
+    suspendConfirmUser?.let { targetUser ->
+        val willSuspend = !targetUser.isSuspended
+        KoDestructiveConfirmDialog(
+            eyebrow = if (willSuspend) "Suspend Account" else "Reactivate Account",
+            title = if (willSuspend) "Suspend ${targetUser.name}?" else "Reactivate ${targetUser.name}?",
+            body = if (willSuspend) {
+                "Suspending immediately revokes all active mobile/web sessions and blocks ${targetUser.email} from signing in until reactivated."
+            } else {
+                "This restores portal sign-in access for ${targetUser.email}."
+            },
+            confirmText = if (willSuspend) "Suspend User" else "Reactivate",
+            requireBiometricOption = true,
+            biometricEnabled = suspendConfirmBio,
+            onBiometricEnabledChange = { suspendConfirmBio = it },
+            onDismiss = { suspendConfirmUser = null },
+            onConfirm = {
+                val applyToggle: () -> Unit = {
+                    suspendConfirmUser = null
+                    val nextSuspended = !targetUser.isSuspended
+                    portalState.setUserSuspended(targetUser.id, nextSuspended)
+                    localOverrides = localOverrides + (targetUser.id to targetUser.copy(isSuspended = nextSuspended))
+                    platformActions.performHapticFeedback(HapticPattern.Warning)
+                    if (isLive) {
+                        scope.launch {
+                            toggleAdminUserSuspension(institution.serverUrl, authToken.orEmpty(), targetUser.id)
+                                .onSuccess {
+                                    feedback = if (it) "${targetUser.name} suspended." else "${targetUser.name} reactivated."
+                                    silentPortalRefresh()
+                                }
+                                .onFailure { feedback = "Updated locally (server: ${it.message})" }
+                        }
+                    } else {
+                        feedback = if (nextSuspended) "${targetUser.name} suspended." else "${targetUser.name} reactivated."
+                    }
+                }
+                if (suspendConfirmBio) {
+                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                        title = if (willSuspend) "Suspend ${targetUser.name}" else "Reactivate ${targetUser.name}",
+                        subtitle = "Confirm admin security action with biometrics",
+                        onSuccess = applyToggle,
+                        onError = { err ->
+                            suspendConfirmUser = null
+                            feedback = err
+                        },
+                    )
+                } else {
+                    applyToggle()
+                }
+            },
+        )
     }
 
     // Full User Detail & Management Modal Sheet
@@ -1321,6 +1398,7 @@ fun AdminUsersSection(
                                         val msg = if (suspended) "${detail.name} suspended and tokens revoked." else "${detail.name} reactivated."
                                         userDetailMessage = msg
                                         feedback = msg
+                                        silentPortalRefresh()
                                     }
                                     .onFailure { err -> userDetailMessage = err.message }
                                 userDetailBusy = false
@@ -1421,6 +1499,7 @@ fun AdminUsersSection(
                                 localOverrides = localOverrides + (detail.id to detail.toManagedUser().copy(isDeleted = true))
                                 activeUserDetail = null
                                 feedback = msg
+                                silentPortalRefresh()
                             }
                             .onFailure { err -> userDetailMessage = "Archive failed: ${err.message}" }
                         userDetailBusy = false
@@ -1444,6 +1523,7 @@ fun AdminUsersSection(
                                 activeUserDetail = restored
                                 userDetailMessage = "Restored ${restored.name}'s account."
                                 feedback = "Restored ${restored.name}'s account."
+                                silentPortalRefresh()
                             }
                             .onFailure { err -> userDetailMessage = "Restore failed: ${err.message}" }
                         userDetailBusy = false
@@ -1488,6 +1568,7 @@ fun AdminUsersSection(
                                 feedback = "Created user account for ${created.name}."
                                 showCreateUserSheet = false
                                 activeUserDetail = created
+                                silentPortalRefresh()
                             }
                             .onFailure { err -> userFormError = err.message ?: "Failed to create user." }
                         savingUserForm = false
@@ -1544,6 +1625,7 @@ fun AdminUsersSection(
                                 userDetailMessage = "Updated ${updated.name}'s account."
                                 feedback = "Updated ${updated.name}'s account."
                                 editingUserDetail = null
+                                silentPortalRefresh()
                             }
                             .onFailure { err -> userFormError = err.message ?: "Failed to update user." }
                         savingUserForm = false
@@ -1590,6 +1672,7 @@ fun AdminTicketsSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
 
     var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
@@ -1937,6 +2020,7 @@ fun AdminFeatureTogglesCard(
     if (toggles.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     var statusNote by remember { mutableStateOf<String?>(null) }
     val effectiveToggles = portalState.applyFeatureToggleOverrides(toggles)
@@ -2005,6 +2089,7 @@ fun AdminFeatureTogglesCard(
                     }
                     KoSwitch(
                         checked = toggle.enabled,
+                        contentDescription = toggle.label,
                         onCheckedChange = { next ->
                             platformActions.authenticateWithPasskeyOrDeviceLock(
                                 title = "${if (next) "Enable" else "Disable"} ${toggle.label}",
@@ -2015,7 +2100,10 @@ fun AdminFeatureTogglesCard(
                                     if (isLive) {
                                         scope.launch {
                                             updateAdminFeatureToggle(institution.serverUrl, authToken.orEmpty(), toggle.key, next)
-                                                .onSuccess { statusNote = "${toggle.label} ${if (next) "enabled" else "disabled"} on server." }
+                                                .onSuccess {
+                                                    statusNote = "${toggle.label} ${if (next) "enabled" else "disabled"} on server."
+                                                    silentPortalRefresh()
+                                                }
                                                 .onFailure { err -> statusNote = "Updated locally (server: ${err.message})" }
                                         }
                                     } else {

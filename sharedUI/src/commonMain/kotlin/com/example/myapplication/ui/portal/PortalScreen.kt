@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,11 +21,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -59,6 +63,7 @@ import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketReply
@@ -72,6 +77,7 @@ import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.PushDeepLinkTarget
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
@@ -84,7 +90,11 @@ import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoNotificationEvents
+import com.example.myapplication.ui.KoPusherRealtimeConfig
+import com.example.myapplication.ui.LocalOfflineMutationQueue
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.NotificationSyncConfig
+import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.PusherConnectionState
@@ -164,6 +174,8 @@ class PortalSessionState {
     var adminScheduleDayFilter by mutableStateOf("All")
     var adminRecordInitialQuery by mutableStateOf("")
     val notifications = NotificationInboxState()
+    var adminFocusedInboxKey by mutableStateOf<String?>(null)
+    var studentFinanceOpenRequests by mutableStateOf(false)
 
     fun setUserSuspended(userId: String, suspended: Boolean) {
         adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
@@ -374,12 +386,54 @@ fun PortalScreen(
     onToggleOfflineMode: (Boolean) -> Unit = {},
     lastSyncedAt: String? = null,
     onRetrySync: () -> Unit = {},
+    onSilentPortalRefresh: () -> Unit = {},
+    mutationQueue: OfflineMutationQueueController? = null,
+    pendingPushTarget: PushDeepLinkTarget? = null,
+    onConsumePushTarget: () -> Unit = {},
     onSignInAgain: (() -> Unit)? = null,
     mutationScope: CoroutineScope? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
-    val tabs = remember(account.role, institution.capabilities) { tabsFor(account.role, institution) }
+    val facultyData = portalState.applyTo(facultyDataOverride ?: SampleFacultyPortal)
+    val adminData = adminDataOverride ?: SampleAdminPortal
+    val tabs = remember(account.role, institution.capabilities, adminData.permissions) {
+        val base = tabsFor(account.role, institution)
+        if (account.role != PortalRole.Admin) {
+            base
+        } else {
+            base.filter { tab ->
+                when (tab) {
+                    PortalTab.AdminOverview -> true
+                    PortalTab.AdminApprovals -> adminData.hasAnyPermission(
+                        AdminPermission.MANAGE_APPROVALS,
+                        AdminPermission.MANAGE_TICKETS,
+                        AdminPermission.MANAGE_TUITION_REQUESTS,
+                    )
+                    PortalTab.AdminSchedules -> adminData.hasAnyPermission(
+                        AdminPermission.MANAGE_SCHEDULES,
+                        AdminPermission.MANAGE_CLASSES,
+                    )
+                    PortalTab.AdminRecords -> adminData.hasAnyPermission(
+                        AdminPermission.MANAGE_STUDENTS,
+                        AdminPermission.MANAGE_CLASSES,
+                        AdminPermission.MANAGE_SCHEDULES,
+                        AdminPermission.MANAGE_DOCUMENTS,
+                        AdminPermission.MANAGE_HOLDS,
+                        AdminPermission.VIEW_FINANCE,
+                        AdminPermission.RECORD_PAYMENTS,
+                        AdminPermission.MANAGE_FACULTY,
+                        AdminPermission.MANAGE_DEPARTMENTS,
+                        AdminPermission.MANAGE_ROOMS,
+                        AdminPermission.MANAGE_EVENTS,
+                        AdminPermission.MANAGE_USERS,
+                    )
+                    PortalTab.AdminOps -> true
+                    else -> true
+                }
+            }.ifEmpty { listOf(PortalTab.AdminOverview) }
+        }
+    }
     val selectedTab = tabs[portalState.selectedTabIndex.coerceIn(0, tabs.lastIndex)]
     val isSensitiveTab = selectedTab == PortalTab.StudentGrades ||
         selectedTab == PortalTab.StudentFinance ||
@@ -526,6 +580,12 @@ fun PortalScreen(
                         title = incoming.title,
                         body = incoming.message.ifBlank { "Open KoAkademy to view details." },
                         channelId = channel,
+                        extras = buildMap {
+                            put("channel_id", channel)
+                            val nType = incoming.notificationType.ifBlank { incoming.type }
+                            if (nType.isNotBlank()) put("type", nType)
+                            if (incoming.id.isNotBlank()) put("notification_id", incoming.id)
+                        },
                     )
                     if (!showNotificationsSheet) {
                         scope.launch {
@@ -549,8 +609,6 @@ fun PortalScreen(
         platformActions.setSecureWindow(secure)
         onDispose { platformActions.setSecureWindow(false) }
     }
-    val facultyData = portalState.applyTo(facultyDataOverride ?: SampleFacultyPortal)
-    val adminData = adminDataOverride ?: SampleAdminPortal
     val pendingAdminApprovals = portalState.applyAdminApprovals(adminData.approvals)
         .count { it.status == AdminApprovalStatus.Pending }
     val openAdminTickets = portalState.applyAdminTicketOverrides(adminData.tickets)
@@ -584,11 +642,13 @@ fun PortalScreen(
     var activeAdminToolPageName by rememberSaveable { mutableStateOf<String?>(null) }
     var adminToolInitialCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var adminToolInitialQuery by rememberSaveable { mutableStateOf("") }
+    var adminToolInitialRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     fun openAdminToolPage(request: AdminToolRouteRequest) {
         activeAdminToolPageName = request.page.name
         adminToolInitialCategory = request.initialCategory
         adminToolInitialQuery = request.initialQuery
+        adminToolInitialRequestId = request.initialRequestId
     }
 
     fun openAdminPushStudio(initialCategory: String? = null) {
@@ -600,38 +660,113 @@ fun PortalScreen(
         )
     }
 
+    fun openAdminTuitionQueue(requestId: Long? = null) {
+        openAdminToolPage(
+            AdminToolRouteRequest(
+                page = AdminToolPageId.TuitionQueue,
+                initialRequestId = requestId,
+            ),
+        )
+    }
+
+    // Push Notification Deep Linking: route directly to Inbox item, Tuition Queue, Finance, or Notification Center
+    LaunchedEffect(pendingPushTarget, account.role, tabs) {
+        val target = pendingPushTarget ?: return@LaunchedEffect
+        when (target) {
+            is PushDeepLinkTarget.NotificationCenter -> {
+                notifState.dismissStatus()
+                showNotificationsSheet = true
+                if (isLiveNotifications) notifRefreshNonce++
+            }
+            is PushDeepLinkTarget.StudentFinance -> {
+                if (account.role == PortalRole.Student) {
+                    portalState.studentFinanceOpenRequests = target.openRequestsTab
+                    openTab(PortalTab.StudentFinance)
+                } else if (account.role == PortalRole.Admin && adminData.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)) {
+                    openAdminTuitionQueue()
+                } else {
+                    showNotificationsSheet = true
+                }
+            }
+            PushDeepLinkTarget.StudentGrades -> {
+                if (account.role == PortalRole.Student) {
+                    openTab(PortalTab.StudentGrades)
+                } else {
+                    showNotificationsSheet = true
+                }
+            }
+            PushDeepLinkTarget.StudentSchedule -> {
+                when (account.role) {
+                    PortalRole.Student -> openTab(PortalTab.StudentSchedule)
+                    PortalRole.Faculty -> openTab(PortalTab.FacultyClasses)
+                    PortalRole.Admin -> openTab(PortalTab.AdminSchedules)
+                }
+            }
+            is PushDeepLinkTarget.AdminInbox -> {
+                if (account.role == PortalRole.Admin) {
+                    activeAdminToolPageName = null
+                    portalState.adminFocusedInboxKey = target.approvalId?.let { "A:$it" }
+                        ?: target.ticketId?.let { "T:$it" }
+                    openTab(PortalTab.AdminApprovals)
+                } else {
+                    showNotificationsSheet = true
+                }
+            }
+            is PushDeepLinkTarget.AdminTuitionQueue -> {
+                if (account.role == PortalRole.Admin && adminData.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)) {
+                    openAdminTuitionQueue(target.requestId)
+                } else if (account.role == PortalRole.Student) {
+                    portalState.studentFinanceOpenRequests = true
+                    openTab(PortalTab.StudentFinance)
+                } else {
+                    showNotificationsSheet = true
+                }
+            }
+        }
+        onConsumePushTarget()
+    }
+
     val activeAdminToolPage = activeAdminToolPageName?.let { name ->
         AdminToolPageId.entries.firstOrNull { it.name == name }
     }
     if (activeAdminToolPage != null && account.role == PortalRole.Admin) {
-        AdminToolDetailPageHost(
-            route = AdminToolRouteRequest(
-                page = activeAdminToolPage,
-                initialCategory = adminToolInitialCategory,
-                initialQuery = adminToolInitialQuery,
-            ),
-            account = account,
-            data = adminData,
-            institution = institution,
-            authToken = authToken,
-            portalState = portalState,
-            onBack = {
-                activeAdminToolPageName = null
-                adminToolInitialCategory = null
-                adminToolInitialQuery = ""
-            },
-            onNavigateToTool = ::openAdminToolPage,
-            onOpenTab = { targetTab ->
-                activeAdminToolPageName = null
-                adminToolInitialCategory = null
-                adminToolInitialQuery = ""
-                openTab(targetTab)
-            },
-            onBroadcastDispatched = { created, summary ->
-                portalState.addAdminBroadcast(created)
-                scope.launch { snackbarHostState.showSnackbar(summary) }
-            },
-        )
+        CompositionLocalProvider(
+            LocalOfflineMutationQueue provides mutationQueue,
+            LocalSilentPortalRefresh provides onSilentPortalRefresh,
+        ) {
+            AdminToolDetailPageHost(
+                route = AdminToolRouteRequest(
+                    page = activeAdminToolPage,
+                    initialCategory = adminToolInitialCategory,
+                    initialQuery = adminToolInitialQuery,
+                    initialRequestId = adminToolInitialRequestId,
+                ),
+                account = account,
+                data = adminData,
+                institution = institution,
+                authToken = authToken,
+                portalState = portalState,
+                onBack = {
+                    activeAdminToolPageName = null
+                    adminToolInitialCategory = null
+                    adminToolInitialQuery = ""
+                    adminToolInitialRequestId = null
+                },
+                onNavigateToTool = ::openAdminToolPage,
+                onOpenTab = { targetTab ->
+                    activeAdminToolPageName = null
+                    adminToolInitialCategory = null
+                    adminToolInitialQuery = ""
+                    adminToolInitialRequestId = null
+                    openTab(targetTab)
+                },
+                onBroadcastDispatched = { created, summary ->
+                    portalState.addAdminBroadcast(created)
+                    onSilentPortalRefresh()
+                    scope.launch { snackbarHostState.showSnackbar(summary) }
+                },
+            )
+        }
         return
     }
 
@@ -641,148 +776,205 @@ fun PortalScreen(
         portalState.selectedTabIndex = 0
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            val subtitle = when {
-                !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
-                    PortalRole.Student -> "${studentData.program} · ${studentData.section}"
-                    PortalRole.Faculty -> "Faculty · ${facultyData.department}"
-                    PortalRole.Admin -> "Admin · ${adminData.office}"
-                }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 700.dp
 
-                account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
-                    account.id.equals("ada.santos@school.edu", ignoreCase = true)
-                ) {
-                    "Student · ${studentData.section}"
-                } else {
-                    account.role.portalName
-                }
-
-                account.role == PortalRole.Admin -> "Admin · ${adminData.office}"
-
-                else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
-                    account.id.equals("m.cruz@school.edu", ignoreCase = true)
-                ) {
-                    "Faculty · ${facultyData.department}"
-                } else {
-                    account.role.portalName
-                }
-            }
-            KoPortalHeader(
-                institution = institution,
-                subtitle = subtitle,
-                avatarLabel = account.avatarLabel(),
-                avatarUrl = userAvatarUrl,
-                localAvatarBytes = localAvatarBytes,
-                onOpenProfile = onOpenProfile,
-                syncState = syncState,
-                offlineOnlyMode = offlineOnlyMode,
-                onToggleOfflineMode = onToggleOfflineMode,
-                onRetrySync = onRetrySync,
-                onOpenCampusId = { showCampusId = true },
-                unreadNotificationCount = notifState.unreadCount,
-                onOpenNotifications = {
-                    notifState.dismissStatus()
-                    showNotificationsSheet = true
-                    if (isLiveNotifications) notifRefreshNonce++
-                },
-            )
-        },
-        bottomBar = {
-            FloatingDock(
-                tabs = tabs,
-                selected = selectedTab,
-                onSelect = ::openTab,
-                badges = badges,
-            )
-        },
-    ) { innerPadding ->
-        val showSyncBanner = syncState is PortalSyncState.OfflineCached ||
-            syncState is PortalSyncState.Error ||
-            syncState is PortalSyncState.Syncing
-        val contentPadding = if (showSyncBanner) {
-            PaddingValues(bottom = innerPadding.calculateBottomPadding())
-        } else {
-            innerPadding
-        }
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (showSyncBanner) {
-                SyncStatusBanner(
-                    syncState = syncState,
-                    offlineOnlyMode = offlineOnlyMode,
-                    fallbackSyncedAt = lastSyncedAt,
-                    onRetry = onRetrySync,
-                    onInspectError = {
-                        inspectedErrorRetry = onRetrySync
-                        inspectedSyncError = it
-                    },
-                    onSignInAgain = onSignInAgain,
-                    modifier = Modifier.padding(
-                        top = innerPadding.calculateTopPadding() + 4.dp,
-                        start = 20.dp,
-                        end = 20.dp,
-                        bottom = 4.dp,
-                    ),
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useNavigationRail) {
+                PortalNavigationRail(
+                    tabs = tabs,
+                    selected = selectedTab,
+                    onSelect = ::openTab,
+                    badges = badges,
                 )
             }
-            AnimatedContent(
-                targetState = selectedTab,
-                modifier = Modifier.weight(1f),
-                transitionSpec = {
-                    (
-                        fadeIn(tween(durationMillis = 260)) +
-                            slideInVertically(animationSpec = KoMotion.offset) { height -> height / 24 }
-                        ) togetherWith fadeOut(tween(durationMillis = 140))
-                },
-                label = "portalSection",
-            ) { tab ->
-                val tabLocked = biometricLockEnabled &&
-                    !portalState.sensitiveAreaUnlocked &&
-                    (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading || tab == PortalTab.AdminApprovals)
 
-                if (tabLocked) {
-                    val authCapability = rememberDeviceAuthCapability(platformActions)
-                    PrivacyGateView(
-                        sectionName = tab.label,
-                        capability = authCapability,
-                        statusMessage = biometricStatus,
-                        onUnlock = {
-                            biometricStatus = null
-                            platformActions.authenticateWithPasskeyOrDeviceLock(
-                                title = "Unlock ${tab.label}",
-                                subtitle = "Confirm with biometrics or device screen lock",
-                                onSuccess = { portalState.sensitiveAreaUnlocked = true },
-                                onError = { message -> biometricStatus = message },
-                            )
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = colors.background,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    val subtitle = when {
+                        !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
+                            PortalRole.Student -> "${studentData.program} · ${studentData.section}"
+                            PortalRole.Faculty -> "Faculty · ${facultyData.department}"
+                            PortalRole.Admin -> "Admin · ${adminData.office}"
+                        }
+
+                        account.role == PortalRole.Student -> if (account.id == "2024-00123" ||
+                            account.id.equals("ada.santos@school.edu", ignoreCase = true)
+                        ) {
+                            "Student · ${studentData.section}"
+                        } else {
+                            account.role.portalName
+                        }
+
+                        account.role == PortalRole.Admin -> "Admin · ${adminData.office}"
+
+                        else -> if (account.id.equals("F-2019-004", ignoreCase = true) ||
+                            account.id.equals("m.cruz@school.edu", ignoreCase = true)
+                        ) {
+                            "Faculty · ${facultyData.department}"
+                        } else {
+                            account.role.portalName
+                        }
+                    }
+                    KoPortalHeader(
+                        institution = institution,
+                        subtitle = subtitle,
+                        avatarLabel = account.avatarLabel(),
+                        avatarUrl = userAvatarUrl,
+                        localAvatarBytes = localAvatarBytes,
+                        onOpenProfile = onOpenProfile,
+                        syncState = syncState,
+                        offlineOnlyMode = offlineOnlyMode,
+                        onToggleOfflineMode = onToggleOfflineMode,
+                        onRetrySync = onRetrySync,
+                        onOpenCampusId = { showCampusId = true },
+                        unreadNotificationCount = notifState.unreadCount,
+                        onOpenNotifications = {
+                            notifState.dismissStatus()
+                            showNotificationsSheet = true
+                            if (isLiveNotifications) notifRefreshNonce++
                         },
-                        onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
-                        onDisableLock = { onBiometricLockChange(false) },
-                        modifier = Modifier.fillMaxSize().padding(contentPadding),
                     )
-                } else {
-                    CompositionLocalProvider(
-                        LocalPortalRefreshHandler provides onRetrySync,
-                        LocalPortalSyncing provides (syncState is PortalSyncState.Syncing),
-                        LocalPortalSyncFailed provides syncState.hasSyncFailure,
-                    ) {
-                        PortalSection(
-                            tab = tab,
-                            account = account,
-                            studentData = studentData,
-                            facultyData = facultyData,
-                            adminData = adminData,
-                            authToken = authToken,
-                            institution = institution,
-                            portalState = portalState,
-                            innerPadding = contentPadding,
-                            onOpenTab = ::openTab,
-                            onOpenFacultySection = ::openFacultySection,
-                            onOpenDocuments = onOpenDocuments,
-                            onOpenAdminPushStudio = ::openAdminPushStudio,
-                            onOpenAdminToolPage = ::openAdminToolPage,
+                },
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        FloatingDock(
+                            tabs = tabs,
+                            selected = selectedTab,
+                            onSelect = ::openTab,
+                            badges = badges,
                         )
+                    }
+                },
+            ) { innerPadding ->
+                val showSyncBanner = syncState is PortalSyncState.OfflineCached ||
+                    syncState is PortalSyncState.Error ||
+                    syncState is PortalSyncState.Syncing
+                val pendingMutationsCount = mutationQueue?.pending?.size ?: 0
+                val mutationSummary = mutationQueue?.lastFlushSummary
+                val showPendingMutationBanner = pendingMutationsCount > 0 || !mutationSummary.isNullOrBlank()
+                val hasTopBanner = showSyncBanner || showPendingMutationBanner
+                val contentPadding = if (hasTopBanner) {
+                    PaddingValues(bottom = innerPadding.calculateBottomPadding())
+                } else {
+                    innerPadding
+                }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (showSyncBanner) {
+                        SyncStatusBanner(
+                            syncState = syncState,
+                            offlineOnlyMode = offlineOnlyMode,
+                            fallbackSyncedAt = lastSyncedAt,
+                            onRetry = onRetrySync,
+                            onInspectError = {
+                                inspectedErrorRetry = onRetrySync
+                                inspectedSyncError = it
+                            },
+                            onSignInAgain = onSignInAgain,
+                            modifier = Modifier.padding(
+                                top = innerPadding.calculateTopPadding() + 4.dp,
+                                start = 20.dp,
+                                end = 20.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
+                    }
+                    if (showPendingMutationBanner && mutationQueue != null) {
+                        PendingOfflineSyncBanner(
+                            pendingCount = pendingMutationsCount,
+                            isFlushing = mutationQueue.isFlushing,
+                            lastSummary = mutationSummary,
+                            canSyncNow = isLiveSession && !offlineOnlyMode,
+                            onSyncNow = {
+                                if (isLiveSession && !authToken.isNullOrBlank()) {
+                                    scope.launch {
+                                        mutationQueue.flush(
+                                            serverUrl = institution.serverUrl,
+                                            token = authToken,
+                                            isNetworkAvailable = { platformActions.isNetworkAvailable() },
+                                            onAnySynced = onSilentPortalRefresh,
+                                        )
+                                    }
+                                }
+                            },
+                            onDismissSummary = { mutationQueue.dismissSummary() },
+                            modifier = Modifier.padding(
+                                top = if (showSyncBanner) 4.dp else innerPadding.calculateTopPadding() + 4.dp,
+                                start = 20.dp,
+                                end = 20.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
+                    }
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            (
+                                fadeIn(tween(durationMillis = 260)) +
+                                    slideInVertically(animationSpec = KoMotion.offset) { height -> height / 24 }
+                                ) togetherWith fadeOut(tween(durationMillis = 140))
+                        },
+                        label = "portalSection",
+                    ) { tab ->
+                        val tabLocked = biometricLockEnabled &&
+                            !portalState.sensitiveAreaUnlocked &&
+                            (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading || tab == PortalTab.AdminApprovals)
+
+                        if (tabLocked) {
+                            val authCapability = rememberDeviceAuthCapability(platformActions)
+                            PrivacyGateView(
+                                sectionName = tab.label,
+                                capability = authCapability,
+                                statusMessage = biometricStatus,
+                                onUnlock = {
+                                    biometricStatus = null
+                                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                                        title = "Unlock ${tab.label}",
+                                        subtitle = "Confirm with biometrics or device screen lock",
+                                        onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                                        onError = { message -> biometricStatus = message },
+                                    )
+                                },
+                                onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                                onDisableLock = { onBiometricLockChange(false) },
+                                modifier = Modifier.fillMaxSize().padding(contentPadding),
+                            )
+                        } else {
+                            CompositionLocalProvider(
+                                LocalPortalRefreshHandler provides onRetrySync,
+                                LocalPortalSyncing provides (syncState is PortalSyncState.Syncing),
+                                LocalPortalSyncFailed provides syncState.hasSyncFailure,
+                                LocalOfflineMutationQueue provides mutationQueue,
+                                LocalSilentPortalRefresh provides onSilentPortalRefresh,
+                            ) {
+                                PortalSection(
+                                    tab = tab,
+                                    account = account,
+                                    studentData = studentData,
+                                    facultyData = facultyData,
+                                    adminData = adminData,
+                                    authToken = authToken,
+                                    institution = institution,
+                                    portalState = portalState,
+                                    innerPadding = contentPadding,
+                                    onOpenTab = ::openTab,
+                                    onOpenFacultySection = ::openFacultySection,
+                                    onOpenDocuments = onOpenDocuments,
+                                    onOpenAdminPushStudio = ::openAdminPushStudio,
+                                    onOpenAdminToolPage = ::openAdminToolPage,
+                                    onOpenAdminTuitionQueue = { openAdminTuitionQueue() },
+                                    onBroadcastDispatched = { created, summary ->
+                                        portalState.addAdminBroadcast(created)
+                                        onSilentPortalRefresh()
+                                        scope.launch { snackbarHostState.showSnackbar(summary) }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1151,6 +1343,63 @@ private fun SyncStatusBanner(
 }
 
 @Composable
+private fun PendingOfflineSyncBanner(
+    pendingCount: Int,
+    isFlushing: Boolean,
+    lastSummary: String?,
+    canSyncNow: Boolean,
+    onSyncNow: () -> Unit,
+    onDismissSummary: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val hasPending = pendingCount > 0
+    val bg = if (hasPending) colors.secondaryContainer else colors.primaryContainer
+    val fg = if (hasPending) colors.onSecondaryContainer else colors.onPrimaryContainer
+    val text = when {
+        isFlushing -> "Syncing $pendingCount offline action${if (pendingCount == 1) "" else "s"}…"
+        hasPending -> "$pendingCount offline action${if (pendingCount == 1) "" else "s"} queued · Auto-syncs when online"
+        !lastSummary.isNullOrBlank() -> lastSummary
+        else -> return
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        contentColor = fg,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (hasPending) Icons.Outlined.CloudUpload else Icons.Outlined.CloudDone,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (hasPending && canSyncNow && !isFlushing) {
+                TextButton(onClick = onSyncNow) {
+                    Text("Sync now")
+                }
+            } else if (!hasPending) {
+                IconButton(onClick = onDismissSummary, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss sync summary", modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PortalSection(
     tab: PortalTab,
     account: PortalAccount,
@@ -1167,6 +1416,10 @@ private fun PortalSection(
     onOpenAdminPushStudio: (String?) -> Unit = {},
     onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
+    },
+    onOpenAdminTuitionQueue: () -> Unit = {},
+    onBroadcastDispatched: (AdminBroadcastItem, String) -> Unit = { created, _ ->
+        portalState.addAdminBroadcast(created)
     },
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -1197,6 +1450,8 @@ private fun PortalSection(
                 account = account,
                 institution = institution,
                 authToken = authToken,
+                openRequestsSignal = portalState.studentFinanceOpenRequests,
+                onConsumeOpenRequestsSignal = { portalState.studentFinanceOpenRequests = false },
             )
 
             PortalTab.FacultyHome -> FacultyHomeScreen(
@@ -1243,6 +1498,7 @@ private fun PortalSection(
                 innerPadding = innerPadding,
                 onOpenTab = onOpenTab,
                 onOpenPushStudio = onOpenAdminPushStudio,
+                onOpenTuitionQueue = onOpenAdminTuitionQueue,
             )
 
             PortalTab.AdminScanner -> AdminScannerScreen(
@@ -1260,6 +1516,7 @@ private fun PortalSection(
                 authToken = authToken,
                 portalState = portalState,
                 innerPadding = innerPadding,
+                onOpenTuitionQueue = onOpenAdminTuitionQueue,
             )
 
             PortalTab.AdminSchedules -> AdminSchedulePlannerScreen(
@@ -1288,6 +1545,7 @@ private fun PortalSection(
                 onOpenTab = onOpenTab,
                 onOpenPushStudio = onOpenAdminPushStudio,
                 onOpenToolPage = onOpenAdminToolPage,
+                onBroadcastDispatched = onBroadcastDispatched,
             )
         }
     }

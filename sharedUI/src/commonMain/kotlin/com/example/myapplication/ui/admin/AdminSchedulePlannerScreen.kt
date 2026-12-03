@@ -94,6 +94,7 @@ import com.example.myapplication.portal.normalizeScheduleDay
 import com.example.myapplication.portal.parseScheduleTimeMinutes
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.SampleAdminClassesList
 import com.example.myapplication.ui.SampleAdminRoomScheduleSummaries
 import com.example.myapplication.ui.SampleAdminScheduleRecords
@@ -101,7 +102,9 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoDestructiveConfirmDialog
 import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoRecordSkeletonList
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.createAdminSchedule
@@ -176,6 +179,7 @@ fun AdminSchedulePlannerScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
@@ -398,7 +402,9 @@ fun AdminSchedulePlannerScreen(
             singleLine = true,
         )
 
-        if (loading) {
+        if (loading && schedules.isEmpty()) {
+            KoRecordSkeletonList(count = 4)
+        } else if (loading) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -445,64 +451,139 @@ fun AdminSchedulePlannerScreen(
                             s.dayShort.equals(activeDayFilter, true)
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val twoPane = maxWidth >= 760.dp
                         if (visibleRooms.isEmpty()) {
                             EmptyTimetableCard(
                                 title = "No matching rooms",
                                 subtitle = "Try another room name, building, or switch to By Subject view.",
                             )
-                        } else {
-                            // Horizontal Room Selector Strip
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(visibleRooms, key = { it.id }) { room ->
-                                    RoomSelectorChipCard(
-                                        room = room,
-                                        selected = activeRoom?.id == room.id,
-                                        onClick = {
+                        } else if (twoPane) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                // Left Pane: Vertical Room Picker List
+                                Column(
+                                    modifier = Modifier.width(248.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "ROOMS (${visibleRooms.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                        color = colors.primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    visibleRooms.forEach { room ->
+                                        RoomSelectorChipCard(
+                                            room = room,
+                                            selected = activeRoom?.id == room.id,
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedRoomId = room.id
+                                            },
+                                        )
+                                    }
+                                }
+                                // Right Pane: Day filter + Weekly Timetable / Slots
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    DayFilterChipRow(
+                                        activeDay = activeDayFilter,
+                                        onSelectDay = { day ->
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            selectedRoomId = room.id
+                                            portalState.adminScheduleDayFilter = day
                                         },
                                     )
+                                    if (layout == TimetableDisplayLayout.Grid) {
+                                        val totalHours = roomAllSlots.sumOf { slotDurationHours(it) }
+                                        WeeklyTimetableGridCard(
+                                            title = activeRoom?.name ?: "Room Timetable",
+                                            subtitle = activeRoom?.let { "${it.building} · ${it.capacity} seats · ${formatHoursLabel(totalHours)}/wk" }.orEmpty(),
+                                            slots = dayFilteredSlots,
+                                            focusedDay = activeDayFilter,
+                                            showRoomInsideBlock = false,
+                                            onTapSlot = { editingSchedule = it },
+                                        )
+                                    } else if (dayFilteredSlots.isEmpty()) {
+                                        EmptyTimetableCard(
+                                            title = "Room is open",
+                                            subtitle = if (activeDayFilter == "All") {
+                                                "No classes are scheduled in ${activeRoom?.name ?: "this room"} right now."
+                                            } else {
+                                                "${activeRoom?.name ?: "This room"} has no scheduled classes on $activeDayFilter."
+                                            },
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            dayFilteredSlots.forEach { slot ->
+                                                EditableScheduleSlotCard(
+                                                    schedule = slot,
+                                                    showRoomName = false,
+                                                    onEdit = { editingSchedule = slot },
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                // Horizontal Room Selector Strip
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(visibleRooms, key = { it.id }) { room ->
+                                        RoomSelectorChipCard(
+                                            room = room,
+                                            selected = activeRoom?.id == room.id,
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedRoomId = room.id
+                                            },
+                                        )
+                                    }
+                                }
 
-                            // Day Filter Strip
-                            DayFilterChipRow(
-                                activeDay = activeDayFilter,
-                                onSelectDay = { day ->
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    portalState.adminScheduleDayFilter = day
-                                },
-                            )
-
-                            if (layout == TimetableDisplayLayout.Grid) {
-                                val totalHours = roomAllSlots.sumOf { slotDurationHours(it) }
-                                WeeklyTimetableGridCard(
-                                    title = activeRoom?.name ?: "Room Timetable",
-                                    subtitle = activeRoom?.let { "${it.building} · ${it.capacity} seats · ${formatHoursLabel(totalHours)}/wk" }.orEmpty(),
-                                    slots = dayFilteredSlots,
-                                    focusedDay = activeDayFilter,
-                                    showRoomInsideBlock = false,
-                                    onTapSlot = { editingSchedule = it },
+                                // Day Filter Strip
+                                DayFilterChipRow(
+                                    activeDay = activeDayFilter,
+                                    onSelectDay = { day ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        portalState.adminScheduleDayFilter = day
+                                    },
                                 )
-                            } else {
-                                if (dayFilteredSlots.isEmpty()) {
-                                    EmptyTimetableCard(
-                                        title = "Room is open",
-                                        subtitle = if (activeDayFilter == "All") {
-                                            "No classes are scheduled in ${activeRoom?.name ?: "this room"} right now."
-                                        } else {
-                                            "${activeRoom?.name ?: "This room"} has no scheduled classes on $activeDayFilter."
-                                        },
+
+                                if (layout == TimetableDisplayLayout.Grid) {
+                                    val totalHours = roomAllSlots.sumOf { slotDurationHours(it) }
+                                    WeeklyTimetableGridCard(
+                                        title = activeRoom?.name ?: "Room Timetable",
+                                        subtitle = activeRoom?.let { "${it.building} · ${it.capacity} seats · ${formatHoursLabel(totalHours)}/wk" }.orEmpty(),
+                                        slots = dayFilteredSlots,
+                                        focusedDay = activeDayFilter,
+                                        showRoomInsideBlock = false,
+                                        onTapSlot = { editingSchedule = it },
                                     )
                                 } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        dayFilteredSlots.forEach { slot ->
-                                            EditableScheduleSlotCard(
-                                                schedule = slot,
-                                                showRoomName = false,
-                                                onEdit = { editingSchedule = slot },
-                                            )
+                                    if (dayFilteredSlots.isEmpty()) {
+                                        EmptyTimetableCard(
+                                            title = "Room is open",
+                                            subtitle = if (activeDayFilter == "All") {
+                                                "No classes are scheduled in ${activeRoom?.name ?: "this room"} right now."
+                                            } else {
+                                                "${activeRoom?.name ?: "This room"} has no scheduled classes on $activeDayFilter."
+                                            },
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            dayFilteredSlots.forEach { slot ->
+                                                EditableScheduleSlotCard(
+                                                    schedule = slot,
+                                                    showRoomName = false,
+                                                    onEdit = { editingSchedule = slot },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -609,12 +690,14 @@ fun AdminSchedulePlannerScreen(
                 editingSchedule = null
                 platformActions.performHapticFeedback(HapticPattern.Success)
                 banner = "Updated ${updated.subjectCode} (${updated.section}) → ${updated.dayShort} ${updated.timeRange} · ${updated.roomName}."
+                silentPortalRefresh()
             },
             onDeleted = { deletedId ->
                 schedules = schedules.filterNot { it.id == deletedId }
                 editingSchedule = null
                 platformActions.performHapticFeedback(HapticPattern.Warning)
                 banner = "Removed schedule slot for ${target.subjectCode} (${target.section})."
+                silentPortalRefresh()
             },
         )
     }
@@ -638,6 +721,7 @@ fun AdminSchedulePlannerScreen(
                 showAddSlotSheet = false
                 platformActions.performHapticFeedback(HapticPattern.Success)
                 banner = "Added ${created.subjectCode} (${created.section}) → ${created.dayShort} ${created.timeRange} · ${created.roomName}."
+                silentPortalRefresh()
             },
         )
     }
@@ -1418,6 +1502,7 @@ internal fun AdminEditScheduleSheet(
     onDeleted: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -1446,6 +1531,7 @@ internal fun AdminEditScheduleSheet(
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var confirmDelete by remember(schedule.id) { mutableStateOf(false) }
+    var deleteUseBiometric by remember(schedule.id) { mutableStateOf(false) }
     var serverConflict by remember { mutableStateOf<Pair<String, String>?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -1804,39 +1890,51 @@ internal fun AdminEditScheduleSheet(
                 )
             }
 
-            // Optional Remove Slot with two-tap confirmation
+            // Optional Remove Slot with consistent destructive safeguard modal
             if (onDeleted != null) {
-                if (confirmDelete) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        KoButton(
-                            text = "Cancel",
-                            variant = KoButtonVariant.Tonal,
-                            enabled = !deleting,
-                            modifier = Modifier.weight(1f),
-                            onClick = { confirmDelete = false },
-                        )
-                        KoButton(
-                            text = if (deleting) "Removing…" else "Confirm Remove",
-                            leadingIcon = Icons.Outlined.DeleteOutline,
-                            variant = KoButtonVariant.Danger,
-                            enabled = !deleting && !saving,
-                            loading = deleting,
-                            modifier = Modifier.weight(1f),
-                            onClick = { deleteSlot() },
-                        )
-                    }
-                } else {
-                    KoButton(
-                        text = "Remove Schedule Slot",
-                        leadingIcon = Icons.Outlined.DeleteOutline,
-                        variant = KoButtonVariant.Subtle,
-                        enabled = !saving && !deleting,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { confirmDelete = true },
-                    )
-                }
+                KoButton(
+                    text = "Remove Schedule Slot",
+                    leadingIcon = Icons.Outlined.DeleteOutline,
+                    variant = KoButtonVariant.Subtle,
+                    enabled = !saving && !deleting,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { confirmDelete = true },
+                )
             }
         }
+    }
+
+    if (confirmDelete && onDeleted != null) {
+        KoDestructiveConfirmDialog(
+            eyebrow = "Delete Schedule Slot",
+            title = "Remove ${schedule.subjectCode} (${schedule.section})?",
+            body = "This removes the ${schedule.dayShort} ${schedule.timeRange} meeting in ${schedule.roomName} from the campus timetable.",
+            confirmText = if (deleting) "Removing…" else "Remove Slot",
+            confirmLoading = deleting,
+            requireBiometricOption = true,
+            biometricEnabled = deleteUseBiometric,
+            onBiometricEnabledChange = { deleteUseBiometric = it },
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                if (deleteUseBiometric) {
+                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                        title = "Remove ${schedule.subjectCode} slot",
+                        subtitle = "Confirm timetable slot deletion",
+                        onSuccess = {
+                            confirmDelete = false
+                            deleteSlot()
+                        },
+                        onError = { err ->
+                            confirmDelete = false
+                            errorMsg = err
+                        },
+                    )
+                } else {
+                    confirmDelete = false
+                    deleteSlot()
+                }
+            },
+        )
     }
 }
 
@@ -1854,6 +1952,7 @@ private fun AdminAddScheduleSheet(
     onCreated: (AdminScheduleRecord) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 

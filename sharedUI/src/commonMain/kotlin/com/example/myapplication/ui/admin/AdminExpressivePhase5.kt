@@ -57,8 +57,11 @@ import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.askAdminAssistant
+import com.example.myapplication.ui.components.KoEmptyStateCard
 import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoRecordSkeletonList
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.fetchAdminGradeReleases
 import com.example.myapplication.ui.publishAdminClassGrades
@@ -299,6 +302,7 @@ fun AdminGradeReleasesSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
@@ -310,13 +314,20 @@ fun AdminGradeReleasesSection(
         )
     }
 
-    var items by remember { mutableStateOf(demoItems) }
+    var items by remember(isLive) { mutableStateOf(if (isLive) emptyList() else demoItems) }
+    var loading by remember(isLive) { mutableStateOf(isLive) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableStateOf(0) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isLive) {
+    LaunchedEffect(isLive, reloadNonce) {
         if (isLive) {
+            loading = true
+            loadError = null
             fetchAdminGradeReleases(institution.serverUrl, authToken.orEmpty())
-                .onSuccess { if (it.isNotEmpty()) items = it }
+                .onSuccess { items = it }
+                .onFailure { err -> loadError = err.message ?: "Could not load grade release classes." }
+            loading = false
         }
     }
 
@@ -340,6 +351,22 @@ fun AdminGradeReleasesSection(
                     )
                 }
             }
+        }
+
+        if (loading && items.isEmpty()) {
+            KoRecordSkeletonList(count = 3)
+            return@Column
+        }
+
+        if (!loading && items.isEmpty()) {
+            KoEmptyStateCard(
+                title = if (loadError != null) "Unable to load grade releases" else "No classes awaiting release",
+                subtitle = loadError ?: "All active classes for this term are already published or have no pending grade sheets.",
+                icon = Icons.Outlined.Grading,
+                actionLabel = if (isLive) "Retry" else null,
+                onAction = if (isLive) ({ reloadNonce++ }) else null,
+            )
+            return@Column
         }
 
         items.forEach { item ->
@@ -428,6 +455,7 @@ fun AdminGradeReleasesSection(
                                                         .onSuccess { msg ->
                                                             items = items.map { if (it.id == item.id) it.copy(isPublished = true) else it }
                                                             feedback = msg
+                                                            silentPortalRefresh()
                                                         }
                                                         .onFailure { err -> feedback = "Publish failed: ${err.message}" }
                                                 }

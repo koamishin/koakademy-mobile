@@ -1,10 +1,20 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.OfflineMutationKind
+import com.example.myapplication.portal.OfflinePendingMutation
+import com.example.myapplication.portal.PushDeepLinkTarget
+import com.example.myapplication.portal.parsePendingMutations
+import com.example.myapplication.portal.parsePushDeepLink
+import com.example.myapplication.portal.serializePendingMutations
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AdminPortalParserTest {
@@ -172,5 +182,93 @@ class AdminPortalParserTest {
         assertEquals("Lab 301", parsed.rooms.first().name)
         assertEquals(1, parsed.upcomingEvents.size)
         assertEquals("04", parsed.upcomingEvents.first().dayBadge)
+    }
+
+    @Test
+    fun parsesStaffRoleAndPermissionsForRoleGuards() {
+        val json = """
+            {
+              "data": {
+                "term": "1st Sem · 2026-2027",
+                "staff_role": "cashier",
+                "permissions": [
+                  "view_dashboard",
+                  "view_finance",
+                  "manage_tuition_requests",
+                  "record_payments"
+                ],
+                "stats": {
+                  "active_students": 100
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = assertNotNull(parseCachedAdminPortal(json))
+        assertEquals("cashier", parsed.staffRole)
+        assertTrue(parsed.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS))
+        assertTrue(parsed.hasPermission(AdminPermission.RECORD_PAYMENTS))
+        assertFalse(parsed.hasPermission(AdminPermission.MANAGE_MAINTENANCE_MODE))
+        assertFalse(parsed.hasPermission(AdminPermission.PUBLISH_GRADE_RELEASES))
+    }
+
+    @Test
+    fun resolvesPushNotificationDeepLinksAcrossRoles() {
+        assertNull(parsePushDeepLink(emptyMap()))
+        assertNull(parsePushDeepLink(mapOf("profile" to "default")))
+
+        val announcement = assertIs<PushDeepLinkTarget.NotificationCenter>(
+            parsePushDeepLink(mapOf("channel_id" to "ko_announcements", "notification_id" to "N-9")),
+        )
+        assertEquals("N-9", announcement.notificationId)
+
+        val ticket = assertIs<PushDeepLinkTarget.AdminInbox>(
+            parsePushDeepLink(mapOf("type" to "ticket_reply", "ticket_id" to "408")),
+        )
+        assertEquals("408", ticket.ticketId)
+
+        val tuitionApproval = assertIs<PushDeepLinkTarget.AdminTuitionQueue>(
+            parsePushDeepLink(mapOf("approval_id" to "TUR-204")),
+        )
+        assertEquals(204L, tuitionApproval.requestId)
+
+        val adminTuition = assertIs<PushDeepLinkTarget.AdminTuitionQueue>(
+            parsePushDeepLink(mapOf("type" to "tuition_request_submitted", "tuition_request_id" to "512")),
+        )
+        assertEquals(512L, adminTuition.requestId)
+
+        val studentFinance = assertIs<PushDeepLinkTarget.StudentFinance>(
+            parsePushDeepLink(mapOf("channel_id" to "ko_finance", "type" to "tuition_approved")),
+        )
+        assertTrue(studentFinance.openRequestsTab)
+
+        assertIs<PushDeepLinkTarget.StudentSchedule>(
+            parsePushDeepLink(mapOf("channel_id" to "ko_classes")),
+        )
+    }
+
+    @Test
+    fun roundTripsPersistedOfflineMutationQueue() {
+        val original = listOf(
+            OfflinePendingMutation(
+                id = "MQ-Gat-1",
+                kind = OfflineMutationKind.GateScan,
+                summary = "Gate scan: Ada Santos",
+                createdAtLabel = "Pending sync",
+                payload = mapOf("student_id" to "2024-00123", "checkpoint" to "Main Gate"),
+                attempts = 1,
+                lastError = "No internet",
+            ),
+            OfflinePendingMutation(
+                id = "MQ-Tui-2",
+                kind = OfflineMutationKind.TuitionApprove,
+                summary = "Approve TUR-204",
+                createdAtLabel = "Pending sync",
+                payload = mapOf("request_id" to "204", "approved_amount" to "4500.0"),
+            ),
+        )
+        val serialized = serializePendingMutations(original)
+        val restored = parsePendingMutations(serialized)
+        assertEquals(original, restored)
     }
 }

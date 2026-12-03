@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -184,12 +185,15 @@ internal fun AdminTuitionDeductionSheet(
     meta: AdminTuitionRequestMeta,
     requireBiometric: Boolean,
     currency: String = "₱",
+    serverUrl: String = "",
+    authToken: String? = null,
     onApproveAndDeduct: (approvedAmount: Double, paymentMethod: String, referenceNumber: String?, note: String?) -> Unit,
     onReturn: (note: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    var viewingReceiptIdx by remember(item.id) { mutableStateOf<Int?>(null) }
 
     var amountText by remember(item.id) {
         mutableStateOf(
@@ -355,9 +359,13 @@ internal fun AdminTuitionDeductionSheet(
                     )
                     if (meta.receipts.isNotEmpty()) {
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
-                        meta.receipts.forEach { receipt ->
+                        meta.receipts.forEachIndexed { idx, receipt ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { viewingReceiptIdx = idx }
+                                    .padding(vertical = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -388,25 +396,34 @@ internal fun AdminTuitionDeductionSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        receipt.fileName?.let { fn ->
-                                            Text(
-                                                text = fn,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Text(
+                                            text = receipt.fileName ?: "Tap to inspect & zoom",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
-                                receipt.amount?.let { rAmt ->
-                                    Text(
-                                        text = formatTuitionAmount(rAmt, currency),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = colors.primary,
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    receipt.amount?.let { rAmt ->
+                                        Text(
+                                            text = formatTuitionAmount(rAmt, currency),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = colors.primary,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Outlined.ZoomIn,
+                                        contentDescription = "Zoom receipt",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -648,6 +665,17 @@ internal fun AdminTuitionDeductionSheet(
                 }
             }
         }
+    }
+
+    viewingReceiptIdx?.let { idx ->
+        AdminReceiptZoomViewerDialog(
+            receipts = meta.receipts,
+            initialIndex = idx,
+            serverUrl = serverUrl,
+            authToken = authToken,
+            currency = currency,
+            onDismiss = { viewingReceiptIdx = null },
+        )
     }
 }
 

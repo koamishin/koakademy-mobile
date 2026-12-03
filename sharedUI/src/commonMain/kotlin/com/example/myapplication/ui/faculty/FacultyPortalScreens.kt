@@ -84,7 +84,9 @@ import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.GradingItem
 import com.example.myapplication.portal.GradingStatus
+import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.ui.LocalOfflineMutationQueue
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
@@ -637,6 +639,7 @@ internal fun QuickRollCallSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val mutationQueue = LocalOfflineMutationQueue.current
     val haptics = LocalHapticFeedback.current
     val present = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Present" }
     val late = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Late" }
@@ -691,6 +694,18 @@ internal fun QuickRollCallSheet(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         portalState.markAllPresent(section)
+                        if (!platformActions.isNetworkAvailable()) {
+                            mutationQueue?.enqueue(
+                                kind = OfflineMutationKind.FacultyAttendance,
+                                summary = "Attendance (${section.code}): ${section.roster.size} marked Present",
+                                payload = mapOf(
+                                    "section_code" to section.code,
+                                    "bulk_status" to "Present",
+                                    "count" to section.roster.size.toString(),
+                                ),
+                                dedupeKey = "${section.code}|bulk",
+                            )
+                        }
                     },
                 ) {
                     Text("Mark all", maxLines = 1)
@@ -723,7 +738,22 @@ internal fun QuickRollCallSheet(
                         else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
                     }
                     Surface(
-                        onClick = { portalState.cycleAttendance(section.code, student.id) },
+                        onClick = {
+                            portalState.cycleAttendance(section.code, student.id)
+                            val updatedStatus = portalState.attendanceFor(section.code, student.id)
+                            if (!platformActions.isNetworkAvailable()) {
+                                mutationQueue?.enqueue(
+                                    kind = OfflineMutationKind.FacultyAttendance,
+                                    summary = "${section.code} · ${student.name}: $updatedStatus",
+                                    payload = mapOf(
+                                        "section_code" to section.code,
+                                        "student_id" to student.id,
+                                        "status" to updatedStatus,
+                                    ),
+                                    dedupeKey = "${section.code}|${student.id}",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = colors.surfaceContainer,

@@ -12,6 +12,7 @@ import com.example.myapplication.portal.AdminEnrollmentRecord
 import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPageResult
 import com.example.myapplication.portal.AdminPaymentRecord
 import com.example.myapplication.portal.AdminRoomScheduleSummary
 import com.example.myapplication.portal.AdminRoomSchedulesPayload
@@ -25,6 +26,10 @@ import com.example.myapplication.portal.AdminStudentEnrolledClass
 import com.example.myapplication.portal.AdminStudentLinkedUser
 import com.example.myapplication.portal.AdminStudentPaymentMini
 import com.example.myapplication.portal.AdminStudentUpdatePayload
+import com.example.myapplication.portal.AdminTuitionReceiptAttachment
+import com.example.myapplication.portal.AdminTuitionUpdateQueueItem
+import com.example.myapplication.portal.AdminTuitionUpdateQueuePage
+import com.example.myapplication.portal.AdminTuitionUpdateQueueSummary
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.AdminUserDepartmentOption
 import com.example.myapplication.portal.AdminUserDetail
@@ -246,6 +251,192 @@ expect suspend fun resetAdminUserTwoFactor(
     token: String,
     userId: String,
 ): Result<String>
+
+// ── Paginated Admin Records APIs ─────────────────────────────────────────────
+
+expect suspend fun fetchAdminFacultyRecordsPaged(
+    serverUrl: String,
+    token: String,
+    query: String = "",
+    status: String = "all",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminFacultyRecord>>
+
+expect suspend fun fetchAdminDepartmentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminDepartmentRecord>>
+
+expect suspend fun fetchAdminCoursesPaged(
+    serverUrl: String,
+    token: String,
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminCourseRecord>>
+
+expect suspend fun fetchAdminEnrollmentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String = "",
+    status: String = "all",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminEnrollmentRecord>>
+
+expect suspend fun fetchAdminStudentDocumentsPaged(
+    serverUrl: String,
+    token: String,
+    status: String = "all",
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminDocumentRecord>>
+
+expect suspend fun fetchAdminHoldsPaged(
+    serverUrl: String,
+    token: String,
+    office: String = "all",
+    status: String = "active",
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminHoldRecord>>
+
+expect suspend fun fetchAdminPaymentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminPaymentRecord>>
+
+// ── Dedicated Admin Tuition Update Requests Queue APIs ──────────────────────
+
+data class AdminTuitionApproveResult(
+    val message: String,
+    val request: AdminTuitionUpdateQueueItem?,
+    val deductedAmount: Double = 0.0,
+    val balanceAfter: Double? = null,
+    val transactionNumber: String? = null,
+)
+
+expect suspend fun fetchAdminTuitionUpdateRequests(
+    serverUrl: String,
+    token: String,
+    status: String = "open",
+    query: String = "",
+    page: Int = 1,
+    perPage: Int = 30,
+): Result<AdminTuitionUpdateQueuePage>
+
+expect suspend fun approveAdminTuitionUpdateRequest(
+    serverUrl: String,
+    token: String,
+    requestId: Long,
+    approvedAmount: Double? = null,
+    paymentMethod: String? = null,
+    referenceNumber: String? = null,
+    note: String? = null,
+): Result<AdminTuitionApproveResult>
+
+expect suspend fun rejectAdminTuitionUpdateRequest(
+    serverUrl: String,
+    token: String,
+    requestId: Long,
+    note: String,
+): Result<AdminTuitionUpdateQueueItem>
+
+internal val SampleAdminTuitionUpdateQueue = listOf(
+    AdminTuitionUpdateQueueItem(
+        id = 101L,
+        approvalId = "TUR-101",
+        studentName = "Ada Santos",
+        studentId = "2024-00123",
+        schoolYear = "2026–2027",
+        semester = 2,
+        concernType = "missing_payment",
+        amount = 6_500.0,
+        receiptNumber = "GCASH-883410",
+        details = "Paid prelim installment via GCash yesterday afternoon; uploaded screenshot receipt.",
+        status = "pending",
+        submittedAt = "25m ago",
+        overallTuition = 28_500.0,
+        paidBefore = 14_650.0,
+        balanceBefore = 13_850.0,
+        receipts = listOf(
+            AdminTuitionReceiptAttachment(
+                id = 501L,
+                receiptNumber = "GCASH-883410",
+                amount = 6_500.0,
+                fileName = "gcash_receipt_ada.jpg",
+                mimeType = "image/jpeg",
+                imageUrl = null,
+            ),
+        ),
+    ),
+    AdminTuitionUpdateQueueItem(
+        id = 102L,
+        approvalId = "TUR-102",
+        studentName = "Marco Villanueva",
+        studentId = "2023-00819",
+        schoolYear = "2026–2027",
+        semester = 2,
+        concernType = "discount",
+        amount = 4_500.0,
+        receiptNumber = "SCH-2026-441",
+        details = "Dean's Lister 25% academic scholarship grant approved by Student Affairs; attaching PDF endorsement.",
+        status = "in_review",
+        reviewerName = "Elena Reyes",
+        submittedAt = "2h ago",
+        overallTuition = 26_000.0,
+        paidBefore = 12_000.0,
+        balanceBefore = 14_000.0,
+        receipts = listOf(
+            AdminTuitionReceiptAttachment(
+                id = 502L,
+                receiptNumber = "SCH-2026-441",
+                amount = 4_500.0,
+                fileName = "scholarship_endorsement_marco.pdf",
+                mimeType = "application/pdf",
+                imageUrl = null,
+            ),
+        ),
+    ),
+    AdminTuitionUpdateQueueItem(
+        id = 103L,
+        approvalId = "TUR-103",
+        studentName = "Clarisse Mendoza",
+        studentId = "2022-00412",
+        schoolYear = "2026–2027",
+        semester = 2,
+        concernType = "missing_payment",
+        amount = 9_950.0,
+        receiptNumber = "BPI-904215",
+        details = "Bank transfer for midterm tuition fee.",
+        status = "resolved",
+        resolutionNote = "Verified against BPI statement and posted OR-2026-9109.",
+        reviewerName = "Elena Reyes",
+        submittedAt = "Yesterday",
+        overallTuition = 29_850.0,
+        paidBefore = 19_900.0,
+        balanceBefore = 9_950.0,
+        receipts = listOf(
+            AdminTuitionReceiptAttachment(
+                id = 503L,
+                receiptNumber = "BPI-904215",
+                amount = 9_950.0,
+                fileName = "bpi_transfer_clarisse.png",
+                mimeType = "image/png",
+                imageUrl = null,
+            ),
+        ),
+    ),
+)
 
 /** Rich offline/demo seed data for the Admin Records Hub. */
 internal val SampleAdminFacultyRecords = listOf(

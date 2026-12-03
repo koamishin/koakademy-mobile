@@ -27,6 +27,7 @@ import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.PushDeepLinkTarget
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
@@ -37,6 +38,7 @@ import com.example.myapplication.server.saveInstitutionConfig
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.KoPortalSyncResult
+import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
@@ -138,10 +140,13 @@ fun App(
     onConsumeMagicLink: () -> Unit = {},
     pendingSocialCallback: SocialCallbackTarget? = null,
     onConsumeSocialCallback: () -> Unit = {},
+    pendingPushTarget: PushDeepLinkTarget? = null,
+    onConsumePushTarget: () -> Unit = {},
     onDarkThemeChange: (Boolean) -> Unit = {},
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
     val platformActions = rememberPlatformActions()
+    val mutationQueue = remember(preferences) { OfflineMutationQueueController(preferences) }
     var updateCheckNonce by remember { mutableIntStateOf(0) }
     var themePreference by remember { mutableStateOf(preferences.themePreference) }
     var appTheme by remember { mutableStateOf(preferences.appTheme) }
@@ -174,6 +179,7 @@ fun App(
     var liveAvatarUrl by remember { mutableStateOf<String?>(null) }
     var localDemoAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
     var manualSyncNonce by remember { mutableIntStateOf(0) }
+    var silentSyncNonce by remember { mutableIntStateOf(0) }
     var syncState by remember {
         mutableStateOf<PortalSyncState>(
             when {
@@ -253,6 +259,7 @@ fun App(
             preferences.cachedAdminPortalJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
+            mutationQueue.clearAll()
             authToken = null
             liveAccount = null
             liveStudentData = null
@@ -464,6 +471,94 @@ fun App(
             }
         }
 
+        // Silent post-mutation background portal refresh so Pulse KPIs and tab badges stay synced
+        // without flashing a loading banner or requiring manual pull-to-refresh.
+        LaunchedEffect(silentSyncNonce) {
+            if (silentSyncNonce <= 0) return@LaunchedEffect
+            val currentServer = institution.serverUrl
+            val token = authToken
+            val signedIn = activeAccountId
+            if (signedIn == null || institution.isDemo || currentServer.isBlank() || token.isNullOrBlank()) return@LaunchedEffect
+            if (offlineOnlyMode || !platformActions.isNetworkAvailable()) return@LaunchedEffect
+
+            val fallback = liveAccount ?: PortalDirectory.resolve(signedIn)
+            when (fallback.role) {
+                PortalRole.Admin -> {
+                    when (val res = fetchAdminPortalFromServer(currentServer, token, fallback, ifNoneMatch = null)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveAdminData = res.data
+                            liveAccount = res.account
+                            preferences.cachedAdminPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        else -> Unit
+                    }
+                }
+                PortalRole.Student -> {
+                    when (val res = fetchStudentPortalFromServer(currentServer, token, fallback, ifNoneMatch = null)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveStudentData = res.data
+                            liveAccount = res.account
+                            preferences.cachedStudentPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        else -> Unit
+                    }
+                }
+                PortalRole.Faculty -> {
+                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback)) {
+                        is KoPortalSyncResult.Success -> {
+                            liveFacultyData = res.data
+                            liveAccount = res.account
+                            preferences.cachedFacultyPortalJson = res.rawJson
+                            preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.lastSyncedAt = res.syncedAt
+                            lastSyncedAt = res.syncedAt
+                            syncState = PortalSyncState.Synced(res.syncedAt)
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+
+        // Auto-drain persisted offline mutation queue when campus connectivity returns.
+        LaunchedEffect(
+            mutationQueue.pending.size,
+            institution.serverUrl,
+            institution.isDemo,
+            authToken,
+            offlineOnlyMode,
+            manualSyncNonce,
+        ) {
+            val currentServer = institution.serverUrl
+            val token = authToken
+            if (mutationQueue.pending.isEmpty()) return@LaunchedEffect
+            if (institution.isDemo || currentServer.isBlank() || token.isNullOrBlank() || offlineOnlyMode) {
+                return@LaunchedEffect
+            }
+            while (mutationQueue.pending.isNotEmpty() && !offlineOnlyMode) {
+                if (platformActions.isNetworkAvailable()) {
+                    val synced = mutationQueue.flush(
+                        serverUrl = currentServer,
+                        token = token,
+                        isNetworkAvailable = { platformActions.isNetworkAvailable() },
+                        onAnySynced = { silentSyncNonce++ },
+                    )
+                    if (synced > 0 && mutationQueue.pending.isEmpty()) break
+                }
+                delay(12_000L)
+            }
+        }
+
         fun signOutCleanly() {
             val tokenToRevoke = authToken
             val serverToRevoke = institution.serverUrl
@@ -493,6 +588,7 @@ fun App(
             preferences.cachedAdminPortalJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
+            mutationQueue.clearAll()
             authToken = null
             liveAccount = null
             liveStudentData = null
@@ -656,6 +752,10 @@ fun App(
                         },
                         lastSyncedAt = lastSyncedAt,
                         onRetrySync = { manualSyncNonce++ },
+                        onSilentPortalRefresh = { silentSyncNonce++ },
+                        mutationQueue = mutationQueue,
+                        pendingPushTarget = pendingPushTarget,
+                        onConsumePushTarget = onConsumePushTarget,
                         onSignInAgain = ::signOutCleanly,
                         mutationScope = appScope,
                         userAvatarUrl = liveAvatarUrl,

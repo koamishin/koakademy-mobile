@@ -524,6 +524,7 @@ private class AndroidPlatformActions(
         title: String,
         body: String,
         channelId: String,
+        extras: Map<String, String>,
     ) {
         if (!hasNotificationPermission(context)) return
         postLocalNotification(
@@ -532,6 +533,7 @@ private class AndroidPlatformActions(
             channelId = channelId,
             title = title,
             body = body,
+            extras = extras,
         )
     }
 

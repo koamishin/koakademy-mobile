@@ -238,9 +238,16 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_CACHED_PORTAL_ETAG, value).apply()
         }
 
+    override var pendingMutationsJson: String?
+        get() = readProtected(KEY_PENDING_MUTATIONS_JSON)
+        set(value) {
+            writeProtected(KEY_PENDING_MUTATIONS_JSON, value)
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val SECURE_FILE_NAME = "koakademy_secure_prefs"
+        const val KEY_PENDING_MUTATIONS_JSON = "pending_mutations_json"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         const val KEY_SIGNED_IN_USER = "signed_in_user_email"
         const val KEY_THEME = "theme_preference"

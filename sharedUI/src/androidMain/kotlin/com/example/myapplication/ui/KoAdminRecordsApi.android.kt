@@ -10,6 +10,7 @@ import com.example.myapplication.portal.AdminDocumentRecord
 import com.example.myapplication.portal.AdminEnrollmentRecord
 import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
+import com.example.myapplication.portal.AdminPageResult
 import com.example.myapplication.portal.AdminPaymentRecord
 import com.example.myapplication.portal.AdminRoomScheduleSummary
 import com.example.myapplication.portal.AdminRoomSchedulesPayload
@@ -23,6 +24,10 @@ import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.AdminStudentLinkedUser
 import com.example.myapplication.portal.AdminStudentPaymentMini
 import com.example.myapplication.portal.AdminStudentUpdatePayload
+import com.example.myapplication.portal.AdminTuitionReceiptAttachment
+import com.example.myapplication.portal.AdminTuitionUpdateQueueItem
+import com.example.myapplication.portal.AdminTuitionUpdateQueuePage
+import com.example.myapplication.portal.AdminTuitionUpdateQueueSummary
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.AdminUserDepartmentOption
 import com.example.myapplication.portal.AdminUserDetail
@@ -42,15 +47,26 @@ actual suspend fun fetchAdminFacultyRecords(
     token: String,
     query: String,
     status: String,
-): Result<List<AdminFacultyRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminFacultyRecord>> =
+    fetchAdminFacultyRecordsPaged(serverUrl, token, query, status, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminFacultyRecordsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    status: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminFacultyRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/faculty?q=${enc(query.trim())}&status=${enc(status)}",
+        endpoint = "$cleanBase/api/v1/admin/records/faculty?q=${enc(query.trim())}&status=${enc(status)}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load faculty directory")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { f ->
             AdminFacultyRecord(
@@ -65,7 +81,7 @@ actual suspend fun fetchAdminFacultyRecords(
                 classesCount = f.int("classes_count", 0),
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun updateAdminFacultyStatus(
@@ -90,15 +106,25 @@ actual suspend fun fetchAdminDepartments(
     serverUrl: String,
     token: String,
     query: String,
-): Result<List<AdminDepartmentRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminDepartmentRecord>> =
+    fetchAdminDepartmentsPaged(serverUrl, token, query, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminDepartmentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminDepartmentRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/departments?q=${enc(query.trim())}",
+        endpoint = "$cleanBase/api/v1/admin/records/departments?q=${enc(query.trim())}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load departments")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { d ->
             AdminDepartmentRecord(
@@ -114,7 +140,7 @@ actual suspend fun fetchAdminDepartments(
                 usersCount = d.int("users_count", 0),
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun createAdminDepartment(
@@ -173,15 +199,25 @@ actual suspend fun fetchAdminCourses(
     serverUrl: String,
     token: String,
     query: String,
-): Result<List<AdminCourseRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminCourseRecord>> =
+    fetchAdminCoursesPaged(serverUrl, token, query, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminCoursesPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminCourseRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/courses?q=${enc(query.trim())}",
+        endpoint = "$cleanBase/api/v1/admin/records/courses?q=${enc(query.trim())}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load courses")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { c ->
             AdminCourseRecord(
@@ -195,7 +231,7 @@ actual suspend fun fetchAdminCourses(
                 subjectsCount = c.int("subjects_count", 0),
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun createAdminRoom(
@@ -281,15 +317,26 @@ actual suspend fun fetchAdminEnrollments(
     token: String,
     query: String,
     status: String,
-): Result<List<AdminEnrollmentRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminEnrollmentRecord>> =
+    fetchAdminEnrollmentsPaged(serverUrl, token, query, status, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminEnrollmentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    status: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminEnrollmentRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/enrollments?q=${enc(query.trim())}&status=${enc(status)}",
+        endpoint = "$cleanBase/api/v1/admin/records/enrollments?q=${enc(query.trim())}&status=${enc(status)}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load enrollments")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { e ->
             AdminEnrollmentRecord(
@@ -304,7 +351,7 @@ actual suspend fun fetchAdminEnrollments(
                 createdAt = e.str("created_at").orEmpty().ifBlank { "Recently" },
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun fetchAdminStudentDocuments(
@@ -312,15 +359,26 @@ actual suspend fun fetchAdminStudentDocuments(
     token: String,
     status: String,
     query: String,
-): Result<List<AdminDocumentRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminDocumentRecord>> =
+    fetchAdminStudentDocumentsPaged(serverUrl, token, status, query, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminStudentDocumentsPaged(
+    serverUrl: String,
+    token: String,
+    status: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminDocumentRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/documents?status=${enc(status)}&q=${enc(query.trim())}",
+        endpoint = "$cleanBase/api/v1/admin/records/documents?status=${enc(status)}&q=${enc(query.trim())}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load student documents")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { d ->
             AdminDocumentRecord(
@@ -336,7 +394,7 @@ actual suspend fun fetchAdminStudentDocuments(
                 uploadedAt = d.str("uploaded_at").orEmpty().ifBlank { "Recently" },
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun decideAdminStudentDocument(
@@ -365,15 +423,27 @@ actual suspend fun fetchAdminHolds(
     token: String,
     office: String,
     status: String,
-): Result<List<AdminHoldRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminHoldRecord>> =
+    fetchAdminHoldsPaged(serverUrl, token, office, status, query = "", page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminHoldsPaged(
+    serverUrl: String,
+    token: String,
+    office: String,
+    status: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminHoldRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/holds?office=${enc(office)}&status=${enc(status)}",
+        endpoint = "$cleanBase/api/v1/admin/records/holds?office=${enc(office)}&status=${enc(status)}&q=${enc(query.trim())}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load student holds")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { h ->
             AdminHoldRecord(
@@ -389,7 +459,7 @@ actual suspend fun fetchAdminHolds(
                 placedAt = h.str("placed_at").orEmpty().ifBlank { "Recently" },
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun releaseAdminHold(
@@ -416,15 +486,25 @@ actual suspend fun fetchAdminPayments(
     serverUrl: String,
     token: String,
     query: String,
-): Result<List<AdminPaymentRecord>> = withContext(Dispatchers.IO) {
+): Result<List<AdminPaymentRecord>> =
+    fetchAdminPaymentsPaged(serverUrl, token, query, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun fetchAdminPaymentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminPaymentRecord>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/records/payments?q=${enc(query.trim())}",
+        endpoint = "$cleanBase/api/v1/admin/records/payments?q=${enc(query.trim())}&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load payments")
-    val list = (parseKoJson(res.body) as? KoJson.Obj)?.arr("data").orEmpty()
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val list = root?.arr("data").orEmpty()
         .filterIsInstance<KoJson.Obj>()
         .map { p ->
             AdminPaymentRecord(
@@ -438,7 +518,7 @@ actual suspend fun fetchAdminPayments(
                 paidAt = p.str("paid_at").orEmpty().ifBlank { "Recent" },
             )
         }
-    Result.success(list)
+    Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))
 }
 
 actual suspend fun recordAdminTuitionPayment(
@@ -1141,4 +1221,137 @@ actual suspend fun resetAdminUserTwoFactor(
     if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to reset two-factor authentication")
     val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Two-factor authentication reset."
     Result.success(msg)
+}
+
+internal fun parseAdminTuitionQueueItem(obj: KoJson.Obj): AdminTuitionUpdateQueueItem {
+    val receipts = obj.arr("receipts").filterIsInstance<KoJson.Obj>().mapIndexed { idx, r ->
+        AdminTuitionReceiptAttachment(
+            id = r.str("id")?.toLongOrNull() ?: (idx + 1L),
+            receiptNumber = r.str("receipt_number")?.trim().orEmpty(),
+            amount = r.str("amount")?.toDoubleOrNull(),
+            fileName = r.str("file_name")?.trim()?.takeIf { it.isNotEmpty() },
+            mimeType = r.str("mime_type")?.trim()?.takeIf { it.isNotEmpty() },
+            imageUrl = r.str("image_url")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+    val reqId = obj.str("id")?.toLongOrNull() ?: 0L
+    return AdminTuitionUpdateQueueItem(
+        id = reqId,
+        approvalId = obj.str("approval_id")?.trim()?.ifEmpty { "TUR-$reqId" } ?: "TUR-$reqId",
+        studentName = obj.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
+        studentId = obj.str("student_id")?.trim()?.ifEmpty { "—" } ?: "—",
+        schoolYear = obj.str("school_year")?.trim().orEmpty(),
+        semester = obj.int("semester", 1),
+        concernType = obj.str("concern_type")?.trim()?.ifEmpty { "missing_payment" } ?: "missing_payment",
+        amount = obj.str("amount")?.toDoubleOrNull(),
+        receiptNumber = obj.str("receipt_number")?.trim()?.takeIf { it.isNotEmpty() },
+        details = obj.str("details")?.trim().orEmpty(),
+        status = obj.str("status")?.trim()?.ifEmpty { "pending" } ?: "pending",
+        resolutionNote = obj.str("resolution_note")?.trim()?.takeIf { it.isNotEmpty() },
+        reviewerName = obj.str("reviewer_name")?.trim()?.takeIf { it.isNotEmpty() },
+        submittedAt = obj.str("submitted_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+        overallTuition = obj.str("overall_tuition")?.toDoubleOrNull(),
+        paidBefore = obj.str("paid_before")?.toDoubleOrNull(),
+        balanceBefore = obj.str("balance_before")?.toDoubleOrNull(),
+        receipts = receipts,
+    )
+}
+
+internal fun parseAdminTuitionQueuePage(root: KoJson.Obj, page: Int = 1, perPage: Int = 30): AdminTuitionUpdateQueuePage {
+    val data = root.obj("data") ?: root
+    val sum = data.obj("summary")
+    val requests = data.arr("requests").filterIsInstance<KoJson.Obj>().map(::parseAdminTuitionQueueItem)
+    return AdminTuitionUpdateQueuePage(
+        currency = data.str("currency")?.trim()?.ifEmpty { "₱" } ?: "₱",
+        summary = AdminTuitionUpdateQueueSummary(
+            total = sum?.int("total", requests.size) ?: requests.size,
+            open = sum?.int("open", requests.count { it.isOpen }) ?: requests.count { it.isOpen },
+            pending = sum?.int("pending", requests.count { it.status == "pending" }) ?: requests.count { it.status == "pending" },
+            inReview = sum?.int("in_review", requests.count { it.status == "in_review" }) ?: requests.count { it.status == "in_review" },
+            resolved = sum?.int("resolved", requests.count { it.status == "resolved" }) ?: requests.count { it.status == "resolved" },
+            rejected = sum?.int("rejected", requests.count { it.status == "rejected" }) ?: requests.count { it.status == "rejected" },
+        ),
+        requests = requests,
+        meta = parseAdminPageMeta(root, requests.size, page, perPage),
+    )
+}
+
+actual suspend fun fetchAdminTuitionUpdateRequests(
+    serverUrl: String,
+    token: String,
+    status: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminTuitionUpdateQueuePage> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/tuition-update-requests?status=${enc(status)}&q=${enc(query.trim())}&page=$page&per_page=$perPage",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to load tuition update requests")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext Result.failure(IllegalStateException("Invalid tuition queue payload"))
+    Result.success(parseAdminTuitionQueuePage(root, page, perPage))
+}
+
+actual suspend fun approveAdminTuitionUpdateRequest(
+    serverUrl: String,
+    token: String,
+    requestId: Long,
+    approvedAmount: Double?,
+    paymentMethod: String?,
+    referenceNumber: String?,
+    note: String?,
+): Result<AdminTuitionApproveResult> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>()
+    if (approvedAmount != null && approvedAmount > 0.0) {
+        fields["approved_amount"] = KoJson.Num(approvedAmount.toString())
+    }
+    if (!paymentMethod.isNullOrBlank()) fields["payment_method"] = KoJson.Str(paymentMethod.trim())
+    if (!referenceNumber.isNullOrBlank()) fields["reference_number"] = KoJson.Str(referenceNumber.trim())
+    if (!note.isNullOrBlank()) fields["note"] = KoJson.Str(note.trim())
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/tuition-update-requests/$requestId/approve",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to approve tuition update request")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val data = root?.obj("data")
+    val updatedReq = data?.obj("request")?.let(::parseAdminTuitionQueueItem)
+    Result.success(
+        AdminTuitionApproveResult(
+            message = root?.str("message")?.ifBlank { "Tuition update request approved." } ?: "Tuition update request approved.",
+            request = updatedReq,
+            deductedAmount = data?.str("deducted_amount")?.toDoubleOrNull() ?: (approvedAmount ?: 0.0),
+            balanceAfter = data?.str("balance_after")?.toDoubleOrNull(),
+            transactionNumber = data?.str("transaction_number")?.takeIf { it.isNotBlank() },
+        ),
+    )
+}
+
+actual suspend fun rejectAdminTuitionUpdateRequest(
+    serverUrl: String,
+    token: String,
+    requestId: Long,
+    note: String,
+): Result<AdminTuitionUpdateQueueItem> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val body = KoJson.Obj(mapOf("note" to KoJson.Str(note.trim()))).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/tuition-update-requests/$requestId/reject",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = body,
+    )
+    if (res.code !in 200..299) return@withContext apiFailureResult(res, "Failed to return tuition update request")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val reqObj = root?.obj("data")?.obj("request")
+        ?: return@withContext Result.failure(IllegalStateException("Missing returned tuition request payload"))
+    Result.success(parseAdminTuitionQueueItem(reqObj))
 }

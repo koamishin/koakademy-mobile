@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -73,12 +74,13 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.portal.AdminUserDetail
 import com.example.myapplication.portal.AdminUserManagementOptions
 import com.example.myapplication.portal.AdminUserSavePayload
-import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoDestructiveConfirmDialog
+import com.example.myapplication.ui.components.KoFullScreenPageDialog
 import com.example.myapplication.ui.components.KoMorphChip
-import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
@@ -115,14 +117,29 @@ internal fun AdminUserDetailSheet(
         .joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
 
     var confirmArchive by remember(detail.id) { mutableStateOf(false) }
+    var archiveUseBiometric by remember(detail.id) { mutableStateOf(true) }
+    var confirmSuspend by remember(detail.id) { mutableStateOf(false) }
+    var localBioError by remember(detail.id) { mutableStateOf<String?>(null) }
 
-    KoBottomSheet(onDismissRequest = onDismiss) {
+    KoFullScreenPageDialog(
+        title = detail.name,
+        subtitle = "${detail.roleLabel} · ${detail.email}",
+        onDismiss = onDismiss,
+        actions = {
+            if (!detail.isDeleted && detail.canEdit) {
+                IconButton(onClick = onEdit, enabled = !actionBusy) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Edit account")
+                }
+            }
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 24.dp)
                 .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 340f)),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -211,16 +228,17 @@ internal fun AdminUserDetailSheet(
                 }
             }
 
-            if (!statusMessage.isNullOrBlank()) {
+            val effectiveStatusMessage = localBioError ?: statusMessage
+            if (!effectiveStatusMessage.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = colors.tertiaryContainer,
+                    color = if (localBioError != null) colors.errorContainer else colors.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = statusMessage,
+                        text = effectiveStatusMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onTertiaryContainer,
+                        color = if (localBioError != null) colors.onErrorContainer else colors.onTertiaryContainer,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
@@ -260,7 +278,7 @@ internal fun AdminUserDetailSheet(
                             size = KoButtonSize.Small,
                             enabled = !actionBusy,
                             modifier = Modifier.weight(1f),
-                            onClick = onToggleSuspend,
+                            onClick = { confirmSuspend = true },
                         )
                     }
                 }
@@ -448,71 +466,78 @@ internal fun AdminUserDetailSheet(
                     }
                 }
 
-                // Archive User (Soft Delete with 2-step confirmation)
+                // Archive User (Soft Delete with safeguard confirmation modal)
                 if (detail.canDelete) {
-                    AnimatedVisibility(
-                        visible = !confirmArchive,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        KoButton(
-                            text = "Archive User Account",
-                            leadingIcon = Icons.Outlined.Archive,
-                            variant = KoButtonVariant.Subtle,
-                            size = KoButtonSize.Small,
-                            enabled = !actionBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { confirmArchive = true },
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = confirmArchive,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = colors.errorContainer.copy(alpha = 0.6f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = "Archive ${detail.name}?",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onErrorContainer,
-                                )
-                                Text(
-                                    text = "All active sessions will be revoked immediately. You can restore archived users anytime from the Archived filter.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onErrorContainer,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    KoButton(
-                                        text = "Cancel",
-                                        variant = KoButtonVariant.Tonal,
-                                        size = KoButtonSize.Small,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { confirmArchive = false },
-                                    )
-                                    KoButton(
-                                        text = "Confirm Archive",
-                                        variant = KoButtonVariant.Danger,
-                                        size = KoButtonSize.Small,
-                                        loading = actionBusy,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            confirmArchive = false
-                                            onArchive()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    KoButton(
+                        text = "Archive User Account",
+                        leadingIcon = Icons.Outlined.Archive,
+                        variant = KoButtonVariant.Subtle,
+                        size = KoButtonSize.Small,
+                        enabled = !actionBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            localBioError = null
+                            confirmArchive = true
+                        },
+                    )
                 }
             }
         }
+    }
+
+    if (confirmSuspend) {
+        val willSuspend = !detail.isSuspended
+        KoDestructiveConfirmDialog(
+            eyebrow = "Access Control",
+            title = if (willSuspend) "Suspend ${detail.name}?" else "Reactivate ${detail.name}?",
+            body = if (willSuspend) {
+                "Suspending immediately revokes all active sessions and blocks campus portal sign-in for ${detail.email}."
+            } else {
+                "Restoring access allows ${detail.email} to sign back in to the campus portal."
+            },
+            confirmText = if (willSuspend) "Suspend Account" else "Reactivate",
+            confirmLoading = actionBusy,
+            onDismiss = { confirmSuspend = false },
+            onConfirm = {
+                confirmSuspend = false
+                onToggleSuspend()
+            },
+        )
+    }
+
+    if (confirmArchive) {
+        KoDestructiveConfirmDialog(
+            eyebrow = "Archive User",
+            title = "Archive ${detail.name}?",
+            body = "All active sessions will be revoked immediately. You can restore archived users anytime from the Archived filter.",
+            confirmText = "Confirm Archive",
+            confirmLoading = actionBusy,
+            requireBiometricOption = true,
+            biometricEnabled = archiveUseBiometric,
+            onBiometricEnabledChange = { archiveUseBiometric = it },
+            onDismiss = { confirmArchive = false },
+            onConfirm = {
+                if (archiveUseBiometric) {
+                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                        title = "Archive ${detail.name}",
+                        subtitle = "Confirm high-impact account archival",
+                        onSuccess = {
+                            localBioError = null
+                            confirmArchive = false
+                            onArchive()
+                        },
+                        onError = { err ->
+                            confirmArchive = false
+                            localBioError = err
+                        },
+                    )
+                } else {
+                    localBioError = null
+                    confirmArchive = false
+                    onArchive()
+                }
+            },
+        )
     }
 }
 
@@ -566,13 +591,18 @@ internal fun AdminUserFormSheet(
     val passwordValid = if (isEdit) (password.isBlank() || password.length >= 8) else password.length >= 8
     val canSubmit = name.trim().length >= 2 && email.trim().contains('@') && selectedRole.isNotBlank() && passwordValid && !saving
 
-    KoBottomSheet(onDismissRequest = onDismiss) {
+    KoFullScreenPageDialog(
+        title = if (isEdit) "Edit Account" else "New User Account",
+        subtitle = existing?.email ?: "Campus user directory",
+        onDismiss = onDismiss,
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -694,31 +724,24 @@ internal fun AdminUserFormSheet(
 
             // Account Switches
             Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Email verified", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Allow immediate portal sign-in", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        }
-                        KoSwitch(checked = emailVerified, onCheckedChange = { emailVerified = it })
-                    }
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    KoSwitchRow(
+                        title = "Email verified",
+                        subtitle = "Allow immediate portal sign-in",
+                        checked = emailVerified,
+                        onCheckedChange = { emailVerified = it },
+                    )
                     if (isEdit) {
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Two-factor login challenges", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text("Require 2FA verification on sign-in", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            }
-                            KoSwitch(checked = twoFactorEnabled, onCheckedChange = { twoFactorEnabled = it })
-                        }
+                        HorizontalDivider(
+                            color = colors.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                        KoSwitchRow(
+                            title = "Two-factor login challenges",
+                            subtitle = "Require 2FA verification on sign-in",
+                            checked = twoFactorEnabled,
+                            onCheckedChange = { twoFactorEnabled = it },
+                        )
                     }
                 }
             }

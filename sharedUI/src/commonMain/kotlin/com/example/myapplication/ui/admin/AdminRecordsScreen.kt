@@ -82,7 +82,9 @@ import com.example.myapplication.portal.AdminDocumentRecord
 import com.example.myapplication.portal.AdminEnrollmentRecord
 import com.example.myapplication.portal.AdminFacultyRecord
 import com.example.myapplication.portal.AdminHoldRecord
+import com.example.myapplication.portal.AdminPageMeta
 import com.example.myapplication.portal.AdminPaymentRecord
+import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminRoomScheduleSummary
 import com.example.myapplication.portal.AdminScheduleRecord
@@ -108,23 +110,33 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoEmptyStateCard
 import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoRecordSkeletonList
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.createAdminDepartment
 import com.example.myapplication.ui.createAdminEvent
 import com.example.myapplication.ui.createAdminRoom
 import com.example.myapplication.ui.decideAdminStudentDocument
 import com.example.myapplication.ui.fetchAdminClassDetail
 import com.example.myapplication.ui.fetchAdminCourses
+import com.example.myapplication.ui.fetchAdminCoursesPaged
 import com.example.myapplication.ui.fetchAdminDepartments
+import com.example.myapplication.ui.fetchAdminDepartmentsPaged
 import com.example.myapplication.ui.fetchAdminEnrollments
+import com.example.myapplication.ui.fetchAdminEnrollmentsPaged
 import com.example.myapplication.ui.fetchAdminFacultyRecords
+import com.example.myapplication.ui.fetchAdminFacultyRecordsPaged
 import com.example.myapplication.ui.fetchAdminHolds
+import com.example.myapplication.ui.fetchAdminHoldsPaged
 import com.example.myapplication.ui.fetchAdminPayments
+import com.example.myapplication.ui.fetchAdminPaymentsPaged
 import com.example.myapplication.ui.fetchAdminSchedules
 import com.example.myapplication.ui.fetchAdminStudentDetail
 import com.example.myapplication.ui.fetchAdminStudentDocuments
+import com.example.myapplication.ui.fetchAdminStudentDocumentsPaged
 import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.placeAdminStudentHold
 import com.example.myapplication.ui.portal.PortalPage
@@ -135,7 +147,9 @@ import com.example.myapplication.ui.recordAdminTuitionPayment
 import com.example.myapplication.ui.releaseAdminHold
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.searchAdminClasses
+import com.example.myapplication.ui.searchAdminClassesPaged
 import com.example.myapplication.ui.searchAdminStudents
+import com.example.myapplication.ui.searchAdminStudentsPaged
 import com.example.myapplication.ui.theme.CloverShape
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.ScheduleBlockShape
@@ -145,6 +159,7 @@ import com.example.myapplication.ui.toggleAdminRoomActive
 import com.example.myapplication.ui.updateAdminDepartmentActive
 import com.example.myapplication.ui.updateAdminFacultyStatus
 import com.example.myapplication.ui.updateAdminStudentRecord
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Categories surfaced in the minimalist Admin Records Hub. */
@@ -183,14 +198,79 @@ fun AdminRecordsScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
-    val activeCategory = portalState.adminSelectedRecordCategory
+    val allowedCategories = remember(data.permissions) {
+        AdminRecordCategory.entries.filter { cat ->
+            when (cat) {
+                AdminRecordCategory.Students -> data.hasAnyPermission(
+                    AdminPermission.MANAGE_STUDENTS,
+                    AdminPermission.VIEW_FINANCE,
+                    AdminPermission.MANAGE_HOLDS,
+                    AdminPermission.MANAGE_DOCUMENTS,
+                )
+                AdminRecordCategory.Classes -> data.hasPermission(AdminPermission.MANAGE_CLASSES)
+                AdminRecordCategory.Schedules -> data.hasAnyPermission(
+                    AdminPermission.MANAGE_SCHEDULES,
+                    AdminPermission.MANAGE_CLASSES,
+                )
+                AdminRecordCategory.Documents -> data.hasPermission(AdminPermission.MANAGE_DOCUMENTS)
+                AdminRecordCategory.Holds -> data.hasPermission(AdminPermission.MANAGE_HOLDS)
+                AdminRecordCategory.Payments -> data.hasAnyPermission(
+                    AdminPermission.VIEW_FINANCE,
+                    AdminPermission.RECORD_PAYMENTS,
+                )
+                AdminRecordCategory.Faculty -> data.hasPermission(AdminPermission.MANAGE_FACULTY)
+                AdminRecordCategory.Enrollments -> data.hasAnyPermission(
+                    AdminPermission.MANAGE_STUDENTS,
+                    AdminPermission.MANAGE_APPROVALS,
+                )
+                AdminRecordCategory.Departments -> data.hasPermission(AdminPermission.MANAGE_DEPARTMENTS)
+                AdminRecordCategory.Rooms -> data.hasPermission(AdminPermission.MANAGE_ROOMS)
+                AdminRecordCategory.Courses -> data.hasAnyPermission(
+                    AdminPermission.MANAGE_CLASSES,
+                    AdminPermission.MANAGE_DEPARTMENTS,
+                )
+                AdminRecordCategory.Events -> data.hasPermission(AdminPermission.MANAGE_EVENTS)
+                AdminRecordCategory.Users -> data.hasPermission(AdminPermission.MANAGE_USERS)
+            }
+        }.ifEmpty { listOf(AdminRecordCategory.Students) }
+    }
+
+    val activeCategory = if (portalState.adminSelectedRecordCategory in allowedCategories) {
+        portalState.adminSelectedRecordCategory
+    } else {
+        allowedCategories.first()
+    }
+    LaunchedEffect(allowedCategories, portalState.adminSelectedRecordCategory) {
+        if (portalState.adminSelectedRecordCategory !in allowedCategories) {
+            portalState.adminSelectedRecordCategory = allowedCategories.first()
+        }
+    }
+
+    val canQuickAddActive = when (activeCategory) {
+        AdminRecordCategory.Payments -> data.hasPermission(AdminPermission.RECORD_PAYMENTS)
+        AdminRecordCategory.Departments -> data.hasPermission(AdminPermission.MANAGE_DEPARTMENTS)
+        AdminRecordCategory.Rooms -> data.hasPermission(AdminPermission.MANAGE_ROOMS)
+        AdminRecordCategory.Events -> data.hasPermission(AdminPermission.MANAGE_EVENTS)
+        else -> false
+    }
+
     val scheduleDayFilter = portalState.adminScheduleDayFilter
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(portalState.adminRecordInitialQuery) }
+    LaunchedEffect(portalState.adminRecordInitialQuery) {
+        if (portalState.adminRecordInitialQuery.isNotBlank()) {
+            query = portalState.adminRecordInitialQuery
+            portalState.adminRecordInitialQuery = ""
+        }
+    }
     var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var pageMetaByCategory by remember { mutableStateOf<Map<AdminRecordCategory, AdminPageMeta>>(emptyMap()) }
     var banner by remember { mutableStateOf<String?>(null) }
 
     val fallbackStudents = remember(data.offlineRoster) {
@@ -296,49 +376,87 @@ fun AdminRecordsScreen(
         openClassDetail(matched)
     }
 
-    fun loadCategory(cat: AdminRecordCategory, q: String = query, day: String = scheduleDayFilter) {
+    fun loadCategory(
+        cat: AdminRecordCategory,
+        q: String = query,
+        day: String = scheduleDayFilter,
+        page: Int = 1,
+        append: Boolean = false,
+    ) {
         if (!isLive) return
         scope.launch {
-            loading = true
+            if (append) loadingMore = true else loading = true
+            loadError = null
             when (cat) {
-                AdminRecordCategory.Students -> searchAdminStudents(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { studentList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Classes -> searchAdminClasses(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { classList = it }
-                    .onFailure { banner = it.message }
+                AdminRecordCategory.Students -> searchAdminStudentsPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        studentList = if (append) (studentList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Classes -> searchAdminClassesPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        classList = if (append) (classList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
                 AdminRecordCategory.Schedules -> fetchAdminSchedules(institution.serverUrl, authToken.orEmpty(), q, day)
                     .onSuccess { scheduleList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Faculty -> fetchAdminFacultyRecords(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { facultyList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Departments -> fetchAdminDepartments(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { departmentList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Courses -> fetchAdminCourses(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { courseList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Enrollments -> fetchAdminEnrollments(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { enrollmentList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Documents -> fetchAdminStudentDocuments(institution.serverUrl, authToken.orEmpty(), "all", q)
-                    .onSuccess { documentList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Holds -> fetchAdminHolds(institution.serverUrl, authToken.orEmpty(), "all", "active")
-                    .onSuccess { holdList = it }
-                    .onFailure { banner = it.message }
-                AdminRecordCategory.Payments -> fetchAdminPayments(institution.serverUrl, authToken.orEmpty(), q)
-                    .onSuccess { paymentList = it }
-                    .onFailure { banner = it.message }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Faculty -> fetchAdminFacultyRecordsPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        facultyList = if (append) (facultyList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Departments -> fetchAdminDepartmentsPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        departmentList = if (append) (departmentList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Courses -> fetchAdminCoursesPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        courseList = if (append) (courseList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Enrollments -> fetchAdminEnrollmentsPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        enrollmentList = if (append) (enrollmentList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Documents -> fetchAdminStudentDocumentsPaged(institution.serverUrl, authToken.orEmpty(), "all", q, page = page)
+                    .onSuccess { res ->
+                        documentList = if (append) (documentList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Holds -> fetchAdminHoldsPaged(institution.serverUrl, authToken.orEmpty(), "all", "active", query = q, page = page)
+                    .onSuccess { res ->
+                        holdList = if (append) (holdList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
+                AdminRecordCategory.Payments -> fetchAdminPaymentsPaged(institution.serverUrl, authToken.orEmpty(), q, page = page)
+                    .onSuccess { res ->
+                        paymentList = if (append) (paymentList + res.items).distinctBy { it.id } else res.items
+                        pageMetaByCategory = pageMetaByCategory + (cat to res.meta)
+                    }
+                    .onFailure { loadError = it.message }
                 else -> Unit
             }
             loading = false
+            loadingMore = false
         }
     }
 
-    LaunchedEffect(activeCategory, scheduleDayFilter, isLive) {
-        loadCategory(activeCategory, query, scheduleDayFilter)
+    // Debounced server-side search & category switch fetch
+    LaunchedEffect(activeCategory, query, scheduleDayFilter, isLive) {
+        if (!isLive || activeCategory == AdminRecordCategory.Users) return@LaunchedEffect
+        if (query.isNotBlank()) delay(300L)
+        loadCategory(activeCategory, query, scheduleDayFilter, page = 1, append = false)
     }
 
     fun openQuickAdd() {
@@ -433,7 +551,7 @@ fun AdminRecordsScreen(
                         Text("Scan", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (activeCategory.supportsQuickAdd) {
+                if (activeCategory.supportsQuickAdd && canQuickAddActive) {
                     Surface(
                         shape = CircleShape,
                         color = colors.primaryContainer,
@@ -455,21 +573,22 @@ fun AdminRecordsScreen(
             }
         }
 
-        // 2. Horizontal Morphing Category Chips
+        // 2. Horizontal Morphing Category Chips (filtered by staff permissions)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AdminRecordCategory.entries.forEach { category ->
+            allowedCategories.forEach { category ->
                 val badgeCount = when (category) {
                     AdminRecordCategory.Documents -> documentList.count { it.status == "pending_review" }
                     AdminRecordCategory.Holds -> holdList.count { it.status == "active" }
                     else -> 0
                 }
                 KoMorphChip(
-                    label = if (badgeCount > 0) "${category.label} · $badgeCount" else category.label,
+                    label = category.label,
+                    count = badgeCount.takeIf { it > 0 },
                     selected = activeCategory == category,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -507,16 +626,11 @@ fun AdminRecordsScreen(
             }
         }
 
-        // 4. Unified Search Bar (works across Students, Classes, Schedules & all records)
+        // 4. Unified Search Bar (debounced server search across Students, Classes, Schedules & all records)
         if (activeCategory != AdminRecordCategory.Users) {
             KoTextField(
                 value = query,
-                onValueChange = { next ->
-                    query = next
-                    if (isLive && (next.isBlank() || next.length >= 2)) {
-                        loadCategory(activeCategory, next)
-                    }
-                },
+                onValueChange = { next -> query = next },
                 placeholder = when (activeCategory) {
                     AdminRecordCategory.Students -> "Search student name, ID, email, or program…"
                     AdminRecordCategory.Classes -> "Search subject, section, instructor, or room…"
@@ -549,19 +663,34 @@ fun AdminRecordsScreen(
             }
         }
 
-        if (loading) {
+        val activeListEmpty = when (activeCategory) {
+            AdminRecordCategory.Students -> studentList.isEmpty()
+            AdminRecordCategory.Classes -> classList.isEmpty()
+            AdminRecordCategory.Schedules -> scheduleList.isEmpty()
+            AdminRecordCategory.Faculty -> facultyList.isEmpty()
+            AdminRecordCategory.Departments -> departmentList.isEmpty()
+            AdminRecordCategory.Courses -> courseList.isEmpty()
+            AdminRecordCategory.Enrollments -> enrollmentList.isEmpty()
+            AdminRecordCategory.Documents -> documentList.isEmpty()
+            AdminRecordCategory.Holds -> holdList.isEmpty()
+            AdminRecordCategory.Payments -> paymentList.isEmpty()
+            else -> false
+        }
+        val activePageMeta = pageMetaByCategory[activeCategory]
+
+        if (loading && !activeListEmpty) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("Loading ${activeCategory.label.lowercase()}…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text("Updating ${activeCategory.label.lowercase()}…", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
 
-        // 5. Category Content with Spring AnimatedContent
+        // 5. Category Content with Shimmer Skeletons, Retry Empty States & Pagination
         AnimatedContent(
             targetState = activeCategory,
             transitionSpec = {
@@ -571,7 +700,33 @@ fun AdminRecordsScreen(
             label = "adminRecordsContent",
         ) { cat ->
             val needle = query.trim().lowercase()
-            when (cat) {
+            val catMeta = pageMetaByCategory[cat]
+
+            @Composable
+            fun LoadMoreRow(loadedCount: Int) {
+                if (isLive && catMeta != null && catMeta.hasMore) {
+                    KoButton(
+                        text = if (loadingMore) "Loading more…" else "Load more ($loadedCount of ${catMeta.total})",
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Medium,
+                        loading = loadingMore,
+                        onClick = { loadCategory(cat, query, scheduleDayFilter, page = catMeta.currentPage + 1, append = true) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                }
+            }
+
+            if (loading && activeListEmpty && cat != AdminRecordCategory.Users) {
+                KoRecordSkeletonList(count = 4)
+            } else if (loadError != null && activeListEmpty && cat != AdminRecordCategory.Users) {
+                KoEmptyStateCard(
+                    icon = Icons.Outlined.WarningAmber,
+                    title = "Couldn't load ${cat.label.lowercase()}",
+                    subtitle = loadError.orEmpty(),
+                    actionLabel = "Retry",
+                    onAction = { loadCategory(cat, query, scheduleDayFilter, page = 1, append = false) },
+                )
+            } else when (cat) {
                 AdminRecordCategory.Students -> {
                     val filtered = studentList.filter {
                         needle.isEmpty() ||
@@ -594,6 +749,7 @@ fun AdminRecordsScreen(
                                     onClick = { openStudentDetail(st) },
                                 )
                             }
+                            LoadMoreRow(studentList.size)
                         }
                     }
                 }
@@ -617,6 +773,7 @@ fun AdminRecordsScreen(
                                     onClick = { openClassDetail(cls) },
                                 )
                             }
+                            LoadMoreRow(classList.size)
                         }
                     }
                 }
@@ -694,7 +851,10 @@ fun AdminRecordsScreen(
                                         if (isLive) {
                                             scope.launch {
                                                 decideAdminStudentDocument(institution.serverUrl, authToken.orEmpty(), doc.id, "verified")
-                                                    .onSuccess { banner = it }
+                                                    .onSuccess {
+                                                        banner = it
+                                                        silentPortalRefresh()
+                                                    }
                                                     .onFailure { banner = it.message }
                                             }
                                         } else {
@@ -707,6 +867,7 @@ fun AdminRecordsScreen(
                                     },
                                 )
                             }
+                            LoadMoreRow(documentList.size)
                         }
                     }
                 }
@@ -732,7 +893,10 @@ fun AdminRecordsScreen(
                                         if (isLive) {
                                             scope.launch {
                                                 releaseAdminHold(institution.serverUrl, authToken.orEmpty(), hold.id)
-                                                    .onSuccess { banner = it }
+                                                    .onSuccess {
+                                                        banner = it
+                                                        silentPortalRefresh()
+                                                    }
                                                     .onFailure { banner = it.message }
                                             }
                                         } else {
@@ -741,6 +905,7 @@ fun AdminRecordsScreen(
                                     },
                                 )
                             }
+                            LoadMoreRow(holdList.size)
                         }
                     }
                 }
@@ -759,6 +924,7 @@ fun AdminRecordsScreen(
                             filtered.forEach { pay ->
                                 PaymentRecordCard(pay = pay)
                             }
+                            LoadMoreRow(paymentList.size)
                         }
                     }
                 }
@@ -790,7 +956,10 @@ fun AdminRecordsScreen(
                                         if (isLive) {
                                             scope.launch {
                                                 updateAdminFacultyStatus(institution.serverUrl, authToken.orEmpty(), fac.id, nextStatus)
-                                                    .onSuccess { banner = it }
+                                                    .onSuccess {
+                                                        banner = it
+                                                        silentPortalRefresh()
+                                                    }
                                                     .onFailure { banner = it.message }
                                             }
                                         } else {
@@ -799,6 +968,7 @@ fun AdminRecordsScreen(
                                     },
                                 )
                             }
+                            LoadMoreRow(facultyList.size)
                         }
                     }
                 }
@@ -818,6 +988,7 @@ fun AdminRecordsScreen(
                             filtered.forEach { enr ->
                                 EnrollmentRecordCard(enr = enr)
                             }
+                            LoadMoreRow(enrollmentList.size)
                         }
                     }
                 }
@@ -841,7 +1012,10 @@ fun AdminRecordsScreen(
                                         if (isLive) {
                                             scope.launch {
                                                 updateAdminDepartmentActive(institution.serverUrl, authToken.orEmpty(), dept.id, enabled)
-                                                    .onSuccess { banner = "${dept.code} ${if (enabled) "activated" else "paused"}." }
+                                                    .onSuccess {
+                                                        banner = "${dept.code} ${if (enabled) "activated" else "paused"}."
+                                                        silentPortalRefresh()
+                                                    }
                                                     .onFailure { banner = it.message }
                                             }
                                         } else {
@@ -850,6 +1024,7 @@ fun AdminRecordsScreen(
                                     },
                                 )
                             }
+                            LoadMoreRow(departmentList.size)
                         }
                     }
                 }
@@ -873,7 +1048,10 @@ fun AdminRecordsScreen(
                                         if (isLive) {
                                             scope.launch {
                                                 toggleAdminRoomActive(institution.serverUrl, authToken.orEmpty(), room.id)
-                                                    .onSuccess { banner = "${room.name} ${if (it) "active" else "inactive"}." }
+                                                    .onSuccess {
+                                                        banner = "${room.name} ${if (it) "active" else "inactive"}."
+                                                        silentPortalRefresh()
+                                                    }
                                                     .onFailure { banner = it.message }
                                             }
                                         } else {
@@ -899,6 +1077,7 @@ fun AdminRecordsScreen(
                             filtered.forEach { course ->
                                 CourseRecordCard(course = course)
                             }
+                            LoadMoreRow(courseList.size)
                         }
                     }
                 }
@@ -948,6 +1127,7 @@ fun AdminRecordsScreen(
                                 studentList = studentList.map { s -> if (s.id == updated.id) updated.toDossier() else s }
                                 platformActions.performHapticFeedback(HapticPattern.Success)
                                 banner = "Updated student record for ${updated.fullName}."
+                                silentPortalRefresh()
                                 onSaved()
                             }
                             .onFailure { err ->
@@ -1057,7 +1237,10 @@ fun AdminRecordsScreen(
                 if (isLive) {
                     scope.launch {
                         placeAdminStudentHold(institution.serverUrl, authToken.orEmpty(), detail.id, office, title, reason, "blocking")
-                            .onSuccess { banner = "Hold placed on ${detail.fullName}." }
+                            .onSuccess {
+                                banner = "Hold placed on ${detail.fullName}."
+                                silentPortalRefresh()
+                            }
                             .onFailure { banner = it.message }
                     }
                 } else {
@@ -1107,12 +1290,14 @@ fun AdminRecordsScreen(
                 editingScheduleRecord = null
                 platformActions.performHapticFeedback(HapticPattern.Success)
                 banner = "Updated ${updated.subjectCode} (${updated.section}) → ${updated.dayShort} ${updated.timeRange} · ${updated.roomName}."
+                silentPortalRefresh()
             },
             onDeleted = { deletedId ->
                 scheduleList = scheduleList.filterNot { it.id == deletedId }
                 editingScheduleRecord = null
                 platformActions.performHapticFeedback(HapticPattern.Warning)
                 banner = "Removed schedule slot for ${target.subjectCode} (${target.section})."
+                silentPortalRefresh()
             },
         )
     }
@@ -1203,6 +1388,7 @@ fun AdminRecordsScreen(
                                         banner = msg
                                         portalState.adminDeductedTotal += amt
                                         loadCategory(AdminRecordCategory.Payments)
+                                        silentPortalRefresh()
                                     }
                                     .onFailure { banner = it.message }
                             }
@@ -1259,6 +1445,7 @@ fun AdminRecordsScreen(
                                     .onSuccess { created ->
                                         departmentList = listOf(created) + departmentList
                                         banner = "Department ${created.code} created."
+                                        silentPortalRefresh()
                                     }
                                     .onFailure { banner = it.message }
                             }
@@ -1319,6 +1506,7 @@ fun AdminRecordsScreen(
                                     .onSuccess { created ->
                                         roomList = listOf(created) + roomList
                                         banner = "Room ${created.name} added."
+                                        silentPortalRefresh()
                                     }
                                     .onFailure { banner = it.message }
                             }
@@ -1377,6 +1565,7 @@ fun AdminRecordsScreen(
                                     .onSuccess { created ->
                                         eventList = listOf(created) + eventList
                                         banner = "Event \"${created.title}\" published."
+                                        silentPortalRefresh()
                                     }
                                     .onFailure { banner = it.message }
                             }
@@ -1419,7 +1608,10 @@ fun AdminRecordsScreen(
                         if (isLive) {
                             scope.launch {
                                 decideAdminStudentDocument(institution.serverUrl, authToken.orEmpty(), doc.id, "rejected", reason)
-                                    .onSuccess { banner = it }
+                                    .onSuccess {
+                                        banner = it
+                                        silentPortalRefresh()
+                                    }
                                     .onFailure { banner = it.message }
                             }
                         } else {
@@ -1436,22 +1628,19 @@ fun AdminRecordsScreen(
 }
 
 @Composable
-private fun EmptyRecordCard(title: String, subtitle: String) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-    }
+private fun EmptyRecordCard(
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    KoEmptyStateCard(
+        icon = Icons.Outlined.Search,
+        title = title,
+        subtitle = subtitle,
+        actionLabel = actionLabel,
+        onAction = onAction,
+    )
 }
 
 @Composable

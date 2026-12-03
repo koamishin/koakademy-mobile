@@ -242,7 +242,7 @@ class KoApiErrorHandlingTest {
         val ex = assertIs<KoApiException>(result.exceptionOrNull())
         assertEquals(KoErrorCategory.ConnectionRefused, ex.apiError.category)
         assertFalse(ex.message.orEmpty().contains("HTTP -1"))
-        assertEquals("/api/v1/admin/users?q=ada&filter=all", ex.apiError.endpoint)
+        assertEquals("/api/v1/admin/users?q=ada&filter=all&page=1&per_page=40", ex.apiError.endpoint)
         assertEquals(1, KoErrorDiagnosticsStore.entries.value.size)
     }
 

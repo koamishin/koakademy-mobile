@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,6 +53,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -74,10 +76,10 @@ import com.example.myapplication.portal.AdminClassDetail
 import com.example.myapplication.portal.AdminCourseRecord
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentUpdatePayload
-import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoFullScreenPageDialog
 import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.portal.StatusPill
@@ -163,13 +165,23 @@ internal fun AdminStudentDetailSheet(
         else -> StatusTone.Neutral
     }
 
-    KoBottomSheet(onDismissRequest = onDismiss) {
+    KoFullScreenPageDialog(
+        title = detail.fullName,
+        subtitle = listOf(detail.studentId, detail.program, detail.yearLevel).filter { it.isNotBlank() }.joinToString(" · "),
+        onDismiss = onDismiss,
+        actions = {
+            IconButton(onClick = { showEditSheet = true }) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Edit student record")
+            }
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 24.dp)
                 .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 340f)),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -763,13 +775,18 @@ internal fun AdminEditStudentSheet(
 
     val canSave = firstName.trim().isNotEmpty() && lastName.trim().isNotEmpty() && !saving
 
-    KoBottomSheet(onDismissRequest = onDismiss) {
+    KoFullScreenPageDialog(
+        title = "Edit Student Record",
+        subtitle = detail.fullName,
+        onDismiss = onDismiss,
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1040,13 +1057,18 @@ internal fun AdminClassDetailSheet(
         label = "classCapacityWave",
     )
 
-    KoBottomSheet(onDismissRequest = onDismiss) {
+    KoFullScreenPageDialog(
+        title = "${detail.subjectCode} · ${detail.section}",
+        subtitle = detail.subjectTitle,
+        onDismiss = onDismiss,
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Class Header

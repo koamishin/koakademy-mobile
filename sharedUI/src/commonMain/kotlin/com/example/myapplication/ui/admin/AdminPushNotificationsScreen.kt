@@ -87,12 +87,15 @@ import com.example.myapplication.ui.AdminPushSendPayload
 import com.example.myapplication.ui.AdminPushTemplate
 import com.example.myapplication.ui.AdminPushTemplateSavePayload
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.PlatformBackHandler
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoRecordSkeletonList
+import com.example.myapplication.ui.components.KoShimmerBox
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.createAdminPushTemplate
@@ -168,6 +171,7 @@ fun AdminPushNotificationsScreen(
     val colors = MaterialTheme.colorScheme
     val heroFg = colors.onHero()
     val platformActions = rememberPlatformActions()
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
 
     val initialCatSpec = initialCategory?.let(::pushCategorySpec)
@@ -341,6 +345,7 @@ fun AdminPushNotificationsScreen(
                         selectedTemplateId = null
                         showFeedback(res.message, isError = false)
                         activeSection = PushPageSection.History
+                        silentPortalRefresh()
                     }
                     .onFailure { err ->
                         busy = false
@@ -508,6 +513,15 @@ fun AdminPushNotificationsScreen(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (loading && overview.templates.isEmpty() && overview.recentCampaigns.isEmpty()) {
+                KoShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp),
+                    shape = RoundedCornerShape(30.dp),
+                )
+                KoRecordSkeletonList(count = 3)
+            } else {
             if (loading || busy) {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -1209,6 +1223,7 @@ fun AdminPushNotificationsScreen(
                         Spacer(Modifier.height(24.dp))
                     }
                 }
+            }
             }
         }
     }

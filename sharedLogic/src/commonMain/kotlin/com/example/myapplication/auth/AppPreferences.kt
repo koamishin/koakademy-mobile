@@ -118,6 +118,9 @@ interface AppPreferences {
 
     /** App update versionName the user chose to skip (so the prompt does not repeat). */
     var skippedUpdateVersion: String?
+
+    /** Serialized JSON array of pending offline mutations queued for automatic retry on reconnect. */
+    var pendingMutationsJson: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -152,4 +155,5 @@ class InMemoryAppPreferences(
     override var offlineOnlyMode: Boolean = false,
     override var cachedPortalEtag: String? = null,
     override var skippedUpdateVersion: String? = null,
+    override var pendingMutationsJson: String? = null,
 ) : AppPreferences

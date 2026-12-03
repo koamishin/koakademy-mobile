@@ -142,6 +142,7 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
             channelId = channelId,
             title = title,
             body = body,
+            extras = data + ("channel_id" to channelId),
         )
         KoNotificationEvents.notifyInboxChanged()
     }

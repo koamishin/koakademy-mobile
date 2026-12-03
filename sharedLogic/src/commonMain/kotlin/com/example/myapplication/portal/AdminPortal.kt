@@ -987,6 +987,154 @@ data class AdminPaymentRecord(
     val paidAt: String = "Today",
 )
 
+/** Coarse-grained mobile admin permission keys returned by `GET /api/v1/admin/portal`. */
+object AdminPermission {
+    const val VIEW_DASHBOARD = "view_dashboard"
+    const val GATE_VERIFICATION = "gate_verification"
+    const val REPORT_FIELD_ISSUES = "report_field_issues"
+    const val USE_CAMPUS_AI = "use_campus_ai"
+    const val VIEW_REPORTS = "view_reports"
+    const val MANAGE_APPROVALS = "manage_approvals"
+    const val MANAGE_TUITION_REQUESTS = "manage_tuition_requests"
+    const val RECORD_PAYMENTS = "record_payments"
+    const val VIEW_FINANCE = "view_finance"
+    const val MANAGE_STUDENTS = "manage_students"
+    const val MANAGE_EVENTS = "manage_events"
+    const val MANAGE_CLASSES = "manage_classes"
+    const val MANAGE_SCHEDULES = "manage_schedules"
+    const val MANAGE_DOCUMENTS = "manage_documents"
+    const val MANAGE_DEPARTMENTS = "manage_departments"
+    const val PUBLISH_GRADE_RELEASES = "publish_grade_releases"
+    const val MANAGE_HOLDS = "manage_holds"
+    const val MANAGE_FACULTY = "manage_faculty"
+    const val MANAGE_ROOMS = "manage_rooms"
+    const val MANAGE_USERS = "manage_users"
+    const val SEND_PUSH_NOTIFICATIONS = "send_push_notifications"
+    const val MANAGE_SYSTEM_OPERATIONS = "manage_system_operations"
+    const val MANAGE_MAINTENANCE_MODE = "manage_maintenance_mode"
+    const val MANAGE_FEATURE_TOGGLES = "manage_feature_toggles"
+    const val MANAGE_ACADEMIC_TERM = "manage_academic_term"
+    const val RETRY_FAILED_JOBS = "retry_failed_jobs"
+    const val VIEW_AUDIT_LOGS = "view_audit_logs"
+    const val MANAGE_TICKETS = "manage_tickets"
+
+    /** Full permission set used in demo/preview mode and as backward-compatible default for legacy servers. */
+    val ALL: Set<String> = setOf(
+        VIEW_DASHBOARD,
+        GATE_VERIFICATION,
+        REPORT_FIELD_ISSUES,
+        USE_CAMPUS_AI,
+        VIEW_REPORTS,
+        MANAGE_APPROVALS,
+        MANAGE_TUITION_REQUESTS,
+        RECORD_PAYMENTS,
+        VIEW_FINANCE,
+        MANAGE_STUDENTS,
+        MANAGE_EVENTS,
+        MANAGE_CLASSES,
+        MANAGE_SCHEDULES,
+        MANAGE_DOCUMENTS,
+        MANAGE_DEPARTMENTS,
+        PUBLISH_GRADE_RELEASES,
+        MANAGE_HOLDS,
+        MANAGE_FACULTY,
+        MANAGE_ROOMS,
+        MANAGE_USERS,
+        SEND_PUSH_NOTIFICATIONS,
+        MANAGE_SYSTEM_OPERATIONS,
+        MANAGE_MAINTENANCE_MODE,
+        MANAGE_FEATURE_TOGGLES,
+        MANAGE_ACADEMIC_TERM,
+        RETRY_FAILED_JOBS,
+        VIEW_AUDIT_LOGS,
+        MANAGE_TICKETS,
+    )
+}
+
+/** Standard pagination envelope returned by paginated Admin V1 endpoints. */
+data class AdminPageMeta(
+    val currentPage: Int = 1,
+    val perPage: Int = 40,
+    val total: Int = 0,
+    val lastPage: Int = 1,
+    val hasMore: Boolean = false,
+)
+
+/** Generic paginated slice of Admin records. */
+data class AdminPageResult<T>(
+    val items: List<T>,
+    val meta: AdminPageMeta = AdminPageMeta(total = items.size),
+)
+
+/** Summary counts returned by `GET /api/v1/admin/tuition-update-requests`. */
+data class AdminTuitionUpdateQueueSummary(
+    val total: Int = 0,
+    val open: Int = 0,
+    val pending: Int = 0,
+    val inReview: Int = 0,
+    val resolved: Int = 0,
+    val rejected: Int = 0,
+)
+
+/** Individual student tuition update request inside the dedicated Admin Finance queue. */
+data class AdminTuitionUpdateQueueItem(
+    val id: Long,
+    val approvalId: String,
+    val studentName: String,
+    val studentId: String,
+    val schoolYear: String,
+    val semester: Int,
+    val concernType: String,
+    val amount: Double? = null,
+    val receiptNumber: String? = null,
+    val details: String = "",
+    val status: String = "pending",
+    val resolutionNote: String? = null,
+    val reviewerName: String? = null,
+    val submittedAt: String = "Recently",
+    val overallTuition: Double? = null,
+    val paidBefore: Double? = null,
+    val balanceBefore: Double? = null,
+    val receipts: List<AdminTuitionReceiptAttachment> = emptyList(),
+) {
+    val isOpen: Boolean
+        get() = status.equals("pending", ignoreCase = true) || status.equals("in_review", ignoreCase = true)
+
+    val isMissingPayment: Boolean
+        get() = concernType.equals("missing_payment", ignoreCase = true)
+
+    val concernLabel: String
+        get() = when (concernType.lowercase()) {
+            "missing_payment" -> "Missing Payment"
+            "discount" -> "Scholarship / Discount"
+            "subject_change" -> "Added / Dropped Subject"
+            else -> "Tuition Concern"
+        }
+
+    fun toTuitionMeta(): AdminTuitionRequestMeta = AdminTuitionRequestMeta(
+        requestId = id,
+        concernType = concernType,
+        amount = amount,
+        receiptNumber = receiptNumber,
+        schoolYear = schoolYear,
+        semester = semester,
+        requestStatus = status,
+        reviewerName = reviewerName,
+        overallTuition = overallTuition,
+        paidBefore = paidBefore,
+        balanceBefore = balanceBefore,
+        receipts = receipts,
+    )
+}
+
+/** Paginated response from `GET /api/v1/admin/tuition-update-requests`. */
+data class AdminTuitionUpdateQueuePage(
+    val currency: String = "₱",
+    val summary: AdminTuitionUpdateQueueSummary = AdminTuitionUpdateQueueSummary(),
+    val requests: List<AdminTuitionUpdateQueueItem> = emptyList(),
+    val meta: AdminPageMeta = AdminPageMeta(total = requests.size),
+)
+
 /** Snapshot of the Admin mobile command center. */
 data class AdminPortalData(
     val term: String,
@@ -1017,7 +1165,13 @@ data class AdminPortalData(
     val rooms: List<AdminCampusRoom> = emptyList(),
     val upcomingEvents: List<AdminUpcomingEvent> = emptyList(),
     val analytics: AdminPulseAnalytics = AdminPulseAnalytics(),
+    val staffRole: String = "admin",
+    val permissions: Set<String> = AdminPermission.ALL,
 ) {
+    fun hasPermission(permission: String): Boolean = permission in permissions
+
+    fun hasAnyPermission(vararg required: String): Boolean = required.any { it in permissions }
+
     val pendingApprovalsCount: Int
         get() = approvals.count { it.status == AdminApprovalStatus.Pending }
 

@@ -29,6 +29,9 @@ import com.example.myapplication.portal.AdminFinanceSummary
 import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPageMeta
+import com.example.myapplication.portal.AdminPageResult
+import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPlatformTrendPoint
 import com.example.myapplication.portal.AdminPlatformUsage
 import com.example.myapplication.portal.AdminPortalData
@@ -1420,6 +1423,17 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         )
     }
 
+    val staffRole = data.str("staff_role")?.trim()?.ifEmpty { null }
+        ?: data.obj("admin")?.str("role")?.trim()?.ifEmpty { null }
+        ?: "admin"
+    val rawPermsField = data.fields["permissions"] ?: data.obj("admin")?.fields?.get("permissions")
+    val parsedPermissions: Set<String> = when (rawPermsField) {
+        is KoJson.Arr -> rawPermsField.items
+            .mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .toSet()
+        else -> AdminPermission.ALL
+    }
+
     return AdminPortalData(
         term = data.str("term")?.trim()?.ifEmpty { SampleAdminPortal.term } ?: SampleAdminPortal.term,
         office = data.obj("admin")?.str("office")?.trim()?.ifEmpty { SampleAdminPortal.office } ?: SampleAdminPortal.office,
@@ -1449,6 +1463,24 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         rooms = rooms,
         upcomingEvents = upcomingEvents,
         analytics = parsedAnalytics,
+        staffRole = staffRole,
+        permissions = parsedPermissions,
+    )
+}
+
+internal fun parseAdminPageMeta(root: KoJson.Obj?, fallbackCount: Int, fallbackPage: Int = 1, fallbackPerPage: Int = 40): AdminPageMeta {
+    val meta = root?.obj("meta")
+    val currentPage = meta?.int("current_page", fallbackPage) ?: fallbackPage
+    val perPage = meta?.int("per_page", fallbackPerPage) ?: fallbackPerPage
+    val total = meta?.int("total", fallbackCount) ?: fallbackCount
+    val lastPage = meta?.int("last_page", 1) ?: 1
+    val hasMore = meta?.bool("has_more", currentPage < lastPage) ?: (currentPage < lastPage)
+    return AdminPageMeta(
+        currentPage = currentPage,
+        perPage = perPage,
+        total = total,
+        lastPage = lastPage,
+        hasMore = hasMore,
     )
 }
 
@@ -1654,12 +1686,21 @@ actual suspend fun searchAdminUsers(
     token: String,
     query: String,
     filter: String,
-): Result<List<AdminManagedUser>> = withContext(Dispatchers.IO) {
+): Result<List<AdminManagedUser>> = searchAdminUsersPaged(serverUrl, token, query, filter, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun searchAdminUsersPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    filter: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminManagedUser>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
     val encodedFilter = URLEncoder.encode(filter.trim().lowercase(), "UTF-8")
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/users?q=$encodedQ&filter=$encodedFilter",
+        endpoint = "$cleanBase/api/v1/admin/users?q=$encodedQ&filter=$encodedFilter&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
@@ -1668,7 +1709,7 @@ actual suspend fun searchAdminUsers(
     }
     val root = parseKoJson(res.body) as? KoJson.Obj
     val users = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.map { parseManagedUserFromObj(it) }.orEmpty()
-    Result.success(users)
+    Result.success(AdminPageResult(users, parseAdminPageMeta(root, users.size, page, perPage)))
 }
 
 actual suspend fun sendAdminUserPasswordReset(
@@ -1769,11 +1810,19 @@ actual suspend fun searchAdminStudents(
     serverUrl: String,
     token: String,
     query: String,
-): Result<List<AdminStudentDossier>> = withContext(Dispatchers.IO) {
+): Result<List<AdminStudentDossier>> = searchAdminStudentsPaged(serverUrl, token, query, page = 1, perPage = 40).map { it.items }
+
+actual suspend fun searchAdminStudentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminStudentDossier>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/students?q=$encodedQ",
+        endpoint = "$cleanBase/api/v1/admin/students?q=$encodedQ&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
@@ -1811,7 +1860,7 @@ actual suspend fun searchAdminStudents(
             programTitle = s.str("program_title")?.trim()?.ifEmpty { s.str("program")?.trim().orEmpty() } ?: "",
         )
     }.orEmpty()
-    Result.success(students)
+    Result.success(AdminPageResult(students, parseAdminPageMeta(root, students.size, page, perPage)))
 }
 
 actual suspend fun placeAdminStudentHold(
@@ -1856,11 +1905,19 @@ actual suspend fun searchAdminClasses(
     serverUrl: String,
     token: String,
     query: String,
-): Result<List<AdminClassSnapshot>> = withContext(Dispatchers.IO) {
+): Result<List<AdminClassSnapshot>> = searchAdminClassesPaged(serverUrl, token, query, page = 1, perPage = 30).map { it.items }
+
+actual suspend fun searchAdminClassesPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminClassSnapshot>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
     val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/classes?q=$encodedQ",
+        endpoint = "$cleanBase/api/v1/admin/classes?q=$encodedQ&page=$page&per_page=$perPage",
         method = "GET",
         bearerToken = token,
     )
@@ -1881,7 +1938,7 @@ actual suspend fun searchAdminClasses(
             capacity = c.int("capacity", 40),
         )
     }.orEmpty()
-    Result.success(classes)
+    Result.success(AdminPageResult(classes, parseAdminPageMeta(root, classes.size, page, perPage)))
 }
 
 actual suspend fun submitAdminIncidentReport(

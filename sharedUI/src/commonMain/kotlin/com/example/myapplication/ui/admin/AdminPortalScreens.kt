@@ -23,12 +23,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -88,6 +90,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.toShape
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
@@ -119,6 +122,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,6 +139,7 @@ import com.example.myapplication.portal.AdminApprovalStatus
 import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketPriority
@@ -137,6 +148,7 @@ import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanRecord
 import com.example.myapplication.portal.GateScanStatus
+import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.buildApprovalAuditCsv
 import com.example.myapplication.portal.buildGateScanLogCsv
@@ -144,6 +156,8 @@ import com.example.myapplication.portal.greetingName
 import com.example.myapplication.portal.parseCampusQrScan
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalOfflineMutationQueue
+import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
 import com.example.myapplication.ui.decideAdminApproval
@@ -194,11 +208,30 @@ fun AdminOverviewScreen(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenPushStudio: (initialCategory: String?) -> Unit = {},
+    onOpenTuitionQueue: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val mutationQueue = LocalOfflineMutationQueue.current
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    val canScanGate = data.hasPermission(AdminPermission.GATE_VERIFICATION)
+    val canSchedules = data.hasAnyPermission(AdminPermission.MANAGE_SCHEDULES, AdminPermission.MANAGE_CLASSES)
+    val canTuitionQueue = data.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)
+    val canFinance = data.hasAnyPermission(AdminPermission.VIEW_FINANCE, AdminPermission.MANAGE_TUITION_REQUESTS, AdminPermission.RECORD_PAYMENTS)
+    val canPush = data.hasPermission(AdminPermission.SEND_PUSH_NOTIFICATIONS)
+    val canCampusAi = data.hasPermission(AdminPermission.USE_CAMPUS_AI)
+    val canClasses = data.hasPermission(AdminPermission.MANAGE_CLASSES)
+    val canRooms = data.hasAnyPermission(AdminPermission.MANAGE_ROOMS, AdminPermission.MANAGE_EVENTS)
+    val canTerm = data.hasPermission(AdminPermission.MANAGE_ACADEMIC_TERM)
+    val canServer = data.hasAnyPermission(
+        AdminPermission.MANAGE_SYSTEM_OPERATIONS,
+        AdminPermission.VIEW_AUDIT_LOGS,
+        AdminPermission.RETRY_FAILED_JOBS,
+    )
+    val canRetryJobs = data.hasPermission(AdminPermission.RETRY_FAILED_JOBS)
 
     val approvals = portalState.applyAdminApprovals(data.approvals)
     val tickets = portalState.applyAdminTicketOverrides(data.tickets)
@@ -300,16 +333,23 @@ fun AdminOverviewScreen(
             inboxTotal = inboxTotal,
             urgentCount = urgentCount,
             entranceProgress = entrance,
-            onOpenServer = { showServerSheet = true },
-            onOpenTerm = { showTermSheet = true },
-            onOpenFinance = { showFinanceSheet = true },
+            onOpenServer = { if (canServer) showServerSheet = true },
+            onOpenTerm = { if (canTerm) showTermSheet = true },
+            onOpenFinance = {
+                when {
+                    canTuitionQueue -> onOpenTuitionQueue()
+                    canFinance -> showFinanceSheet = true
+                }
+            },
             onOpenStudents = {
                 portalState.adminSelectedRecordCategory = AdminRecordCategory.Students
                 onOpenTab(PortalTab.AdminRecords)
             },
             onOpenClasses = {
-                portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
-                onOpenTab(PortalTab.AdminRecords)
+                if (canClasses) {
+                    portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
+                    onOpenTab(PortalTab.AdminRecords)
+                }
             },
             onOpenInbox = { onOpenTab(PortalTab.AdminApprovals) },
         )
@@ -371,18 +411,20 @@ fun AdminOverviewScreen(
                     .padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                KoButton(
-                    text = "Scan ID",
-                    leadingIcon = Icons.Outlined.QrCodeScanner,
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    modifier = Modifier.weight(1f),
-                    onClick = ::launchUniversalStudentScan,
-                )
+                if (canScanGate) {
+                    KoButton(
+                        text = "Scan ID",
+                        leadingIcon = Icons.Outlined.QrCodeScanner,
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        modifier = Modifier.weight(1f),
+                        onClick = ::launchUniversalStudentScan,
+                    )
+                }
                 KoButton(
                     text = "Find Records",
                     leadingIcon = Icons.Outlined.Search,
-                    variant = KoButtonVariant.Tonal,
+                    variant = if (canScanGate) KoButtonVariant.Tonal else KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -399,52 +441,72 @@ fun AdminOverviewScreen(
                     .padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                KoMorphChip(
-                    label = "Timetable",
-                    icon = Icons.Outlined.Schedule,
-                    selected = false,
-                    onClick = {
-                        portalState.adminScheduleDayFilter = "All"
-                        onOpenTab(PortalTab.AdminSchedules)
-                    },
-                )
-                KoMorphChip(
-                    label = "Finance",
-                    icon = Icons.Outlined.Payments,
-                    count = effectiveFinance.openTuitionRequests.takeIf { it > 0 },
-                    selected = false,
-                    onClick = { showFinanceSheet = true },
-                )
-                KoMorphChip(
-                    label = "Push Alerts",
-                    icon = Icons.Outlined.Campaign,
-                    selected = false,
-                    onClick = { onOpenPushStudio(null) },
-                )
-                KoMorphChip(
-                    label = "Campus AI",
-                    icon = Icons.Outlined.AutoAwesome,
-                    selected = false,
-                    onClick = {
-                        aiInitialPrompt = ""
-                        showAiSheet = true
-                    },
-                )
-                KoMorphChip(
-                    label = "Classes",
-                    icon = Icons.Outlined.Class,
-                    selected = false,
-                    onClick = {
-                        portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
-                        onOpenTab(PortalTab.AdminRecords)
-                    },
-                )
-                KoMorphChip(
-                    label = "Rooms",
-                    icon = Icons.Outlined.MeetingRoom,
-                    selected = false,
-                    onClick = { showCampusSheet = true },
-                )
+                if (canTuitionQueue) {
+                    KoMorphChip(
+                        label = "Tuition Queue",
+                        icon = Icons.Outlined.Payments,
+                        count = effectiveFinance.openTuitionRequests.takeIf { it > 0 },
+                        selected = false,
+                        onClick = onOpenTuitionQueue,
+                    )
+                }
+                if (canSchedules) {
+                    KoMorphChip(
+                        label = "Timetable",
+                        icon = Icons.Outlined.Schedule,
+                        selected = false,
+                        onClick = {
+                            portalState.adminScheduleDayFilter = "All"
+                            onOpenTab(PortalTab.AdminSchedules)
+                        },
+                    )
+                }
+                if (canFinance) {
+                    KoMorphChip(
+                        label = "Finance",
+                        icon = Icons.Outlined.Payments,
+                        selected = false,
+                        onClick = { showFinanceSheet = true },
+                    )
+                }
+                if (canPush) {
+                    KoMorphChip(
+                        label = "Push Alerts",
+                        icon = Icons.Outlined.Campaign,
+                        selected = false,
+                        onClick = { onOpenPushStudio(null) },
+                    )
+                }
+                if (canCampusAi) {
+                    KoMorphChip(
+                        label = "Campus AI",
+                        icon = Icons.Outlined.AutoAwesome,
+                        selected = false,
+                        onClick = {
+                            aiInitialPrompt = ""
+                            showAiSheet = true
+                        },
+                    )
+                }
+                if (canClasses) {
+                    KoMorphChip(
+                        label = "Classes",
+                        icon = Icons.Outlined.Class,
+                        selected = false,
+                        onClick = {
+                            portalState.adminSelectedRecordCategory = AdminRecordCategory.Classes
+                            onOpenTab(PortalTab.AdminRecords)
+                        },
+                    )
+                }
+                if (canRooms) {
+                    KoMorphChip(
+                        label = "Rooms",
+                        icon = Icons.Outlined.MeetingRoom,
+                        selected = false,
+                        onClick = { showCampusSheet = true },
+                    )
+                }
             }
         }
 
@@ -513,11 +575,15 @@ fun AdminOverviewScreen(
                 AdminServerTelemetryCard(
                     metrics = data.serverMetrics,
                     suspendedUsers = data.suspendedUsers,
-                    onRetryFailedJobs = if (isLive) {
+                    onRetryFailedJobs = if (isLive && canRetryJobs) {
                         {
                             scope.launch {
                                 retryAdminFailedJobs(institution.serverUrl, authToken.orEmpty())
-                                    .onSuccess { msg -> statusBanner = msg; showServerSheet = false }
+                                    .onSuccess { msg ->
+                                        statusBanner = msg
+                                        showServerSheet = false
+                                        silentPortalRefresh()
+                                    }
                                     .onFailure { err -> statusBanner = "Retry failed: ${err.message}"; showServerSheet = false }
                             }
                         }
@@ -638,8 +704,21 @@ fun AdminOverviewScreen(
                     syncedToServer = scanned.syncedToServer,
                 )
                 portalState.addGateScan(record)
+                if (isLive && !scanned.syncedToServer && mutationQueue != null) {
+                    mutationQueue.enqueue(
+                        kind = OfflineMutationKind.GateScan,
+                        summary = "Gate scan: ${scanned.fullName} (${scanned.studentId}) · ${checkpoint.shortLabel}",
+                        payload = mapOf(
+                            "student_id" to scanned.studentId,
+                            "email" to scanned.email,
+                            "checkpoint" to checkpoint.gateLabel,
+                        ),
+                    )
+                    statusBanner = "Logged offline & queued ${scanned.fullName} at ${checkpoint.gateLabel}."
+                } else {
+                    statusBanner = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+                }
                 platformActions.performHapticFeedback(HapticPattern.Success)
-                statusBanner = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
             },
             onOpenInbox = {
                 portalState.adminScannedStudentFilter = scanned
@@ -679,6 +758,7 @@ fun AdminOverviewScreen(
             onBroadcastDispatched = { created, summary ->
                 portalState.addAdminBroadcast(created)
                 statusBanner = summary
+                silentPortalRefresh()
             },
         )
     }
@@ -710,12 +790,29 @@ fun AdminOverviewScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
+                if (canTuitionQueue) {
+                    KoButton(
+                        text = "Open Tuition Update Requests Queue",
+                        leadingIcon = Icons.Outlined.Payments,
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            showFinanceSheet = false
+                            onOpenTuitionQueue()
+                        },
+                    )
+                }
                 AdminFinanceExpressiveSection(
                     finance = adjustedFinance,
                     pendingTuitionRequests = pendingTuitionApprovals,
                     onReviewTuitionRequest = {
                         showFinanceSheet = false
-                        onOpenTab(PortalTab.AdminApprovals)
+                        if (canTuitionQueue) {
+                            onOpenTuitionQueue()
+                        } else {
+                            onOpenTab(PortalTab.AdminApprovals)
+                        }
                     },
                 )
             }
@@ -746,6 +843,7 @@ fun AdminOverviewScreen(
                     onTermSwitched = { sem, label ->
                         activeTermContext = activeTermContext.copy(semester = sem, semesterLabel = label)
                         statusBanner = "Active term switched to $label."
+                        silentPortalRefresh()
                     },
                 )
             }
@@ -985,11 +1083,15 @@ fun AdminApprovalsScreen(
     authToken: String?,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
+    onOpenTuitionQueue: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val mutationQueue = LocalOfflineMutationQueue.current
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+    val canTuitionQueue = data.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)
 
     val approvals = portalState.applyAdminApprovals(data.approvals)
     val tickets = portalState.applyAdminTicketOverrides(data.tickets)
@@ -1028,6 +1130,14 @@ fun AdminApprovalsScreen(
     val handledCount = (totalItems - allPendingItems.size).coerceAtLeast(0)
 
     var focusedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(portalState.adminFocusedInboxKey) {
+        val targetKey = portalState.adminFocusedInboxKey
+        if (!targetKey.isNullOrBlank()) {
+            inboxFilter = "all"
+            focusedKey = targetKey
+            portalState.adminFocusedInboxKey = null
+        }
+    }
     var requireBiometric by remember { mutableStateOf(true) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
@@ -1096,19 +1206,49 @@ fun AdminApprovalsScreen(
         focusedKey = null
         val apiDecision = if (status == AdminApprovalStatus.Approved) "approved" else "returned"
         if (isLive) {
-            scope.launch {
-                decideAdminApproval(
-                    serverUrl = institution.serverUrl,
-                    token = authToken.orEmpty(),
-                    approvalId = item.id,
-                    decision = apiDecision,
-                    note = note,
-                    approvedAmount = approvedAmount,
-                    paymentMethod = paymentMethod,
-                    referenceNumber = referenceNumber,
-                )
-                    .onSuccess { msg -> feedback = msg }
-                    .onFailure { err -> feedback = "Saved locally (server: ${err.message})" }
+            fun enqueueApprovalOffline(reason: String) {
+                if (mutationQueue != null) {
+                    val payload = buildMap {
+                        put("approval_id", item.id)
+                        put("decision", apiDecision)
+                        if (!note.isNullOrBlank()) put("note", note)
+                        if (approvedAmount != null) put("approved_amount", approvedAmount.toString())
+                        if (!paymentMethod.isNullOrBlank()) put("payment_method", paymentMethod)
+                        if (!referenceNumber.isNullOrBlank()) put("reference_number", referenceNumber)
+                    }
+                    mutationQueue.enqueue(
+                        kind = OfflineMutationKind.ApprovalDecision,
+                        summary = "${if (status == AdminApprovalStatus.Approved) "Approve" else "Return"} ${item.id} (${item.studentName})",
+                        payload = payload,
+                        dedupeKey = "approval:${item.id}",
+                    )
+                    feedback = "Saved offline & queued for sync ($reason)."
+                } else {
+                    feedback = "Saved locally ($reason)"
+                }
+            }
+            if (!platformActions.isNetworkAvailable()) {
+                enqueueApprovalOffline("offline")
+            } else {
+                scope.launch {
+                    decideAdminApproval(
+                        serverUrl = institution.serverUrl,
+                        token = authToken.orEmpty(),
+                        approvalId = item.id,
+                        decision = apiDecision,
+                        note = note,
+                        approvedAmount = approvedAmount,
+                        paymentMethod = paymentMethod,
+                        referenceNumber = referenceNumber,
+                    )
+                        .onSuccess { msg ->
+                            feedback = msg
+                            silentPortalRefresh()
+                        }
+                        .onFailure { err ->
+                            enqueueApprovalOffline(err.message ?: "network error")
+                        }
+                }
             }
         } else {
             feedback = if (status == AdminApprovalStatus.Approved && approvedAmount != null && approvedAmount > 0.0) {
@@ -1184,6 +1324,12 @@ fun AdminApprovalsScreen(
                     color = if (requireBiometric) colors.primaryContainer else colors.surfaceContainerHigh,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Switch
+                            toggleableState = ToggleableState(requireBiometric)
+                            contentDescription = "Biometric confirmation for approvals"
+                            stateDescription = if (requireBiometric) "On" else "Off"
+                        }
                         .clickable { requireBiometric = !requireBiometric },
                 ) {
                     Row(
@@ -1307,206 +1453,252 @@ fun AdminApprovalsScreen(
             }
         }
 
-        // 2. Featured "UP NEXT" Focus Card (or Celebratory Empty State)
-        if (activeItem == null) {
+        if (canTuitionQueue) {
+            val openTuitionCount = data.financeSummary.openTuitionRequests
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(32.dp),
-                color = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenTuitionQueue),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.tertiaryContainer,
+                contentColor = colors.onTertiaryContainer,
             ) {
-                Column(
-                    modifier = Modifier.padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = SoftStarburstShape(lobes = 10),
-                        color = colors.primary.copy(alpha = 0.16f),
-                        modifier = Modifier.size(64.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(32.dp))
-                        }
+                    Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dedicated Tuition Update Requests Queue",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = if (openTuitionCount > 0) {
+                                "$openTuitionCount open · Zoom receipts & deduct balances"
+                            } else {
+                                "Inspect proof-of-payment photos/PDFs & manage finance requests"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onTertiaryContainer.copy(alpha = 0.85f),
+                        )
                     }
-                    Text(
-                        text = if (scannedFilter != null) "All Clear for ${scannedFilter.fullName}" else "Inbox Zero!",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (scannedFilter != null) {
-                            "No pending approvals or open support tickets matched ${scannedFilter.badgeTitle}."
-                        } else {
-                            "Every approval and campus support ticket has been handled."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (scannedFilter != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FilledTonalButton(
-                                onClick = { scanStudentForInbox() },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Scan Next")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    portalState.adminScannedStudentFilter = null
-                                    focusedKey = null
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Show All")
-                            }
-                        }
-                    }
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = "Open tuition queue", modifier = Modifier.size(20.dp))
                 }
             }
-        } else {
-            Surface(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                shape = NotchShape,
-                color = colors.surfaceContainerLow,
-                border = if (activeItem.urgent) BorderStroke(1.5.dp, colors.error.copy(alpha = 0.4f)) else null,
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
+        }
+
+        // 2 & 3. Adaptive Single-Pane (Phone) or Two-Pane List-Detail (Tablet / Landscape)
+        @Composable
+        fun InboxFocusPane(modifier: Modifier = Modifier) {
+            Box(modifier = modifier) {
+                if (activeItem == null) {
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        shape = RoundedCornerShape(32.dp),
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (activeItem.urgent) colors.errorContainer else colors.primaryContainer,
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            Surface(
+                                shape = SoftStarburstShape(lobes = 10),
+                                color = colors.primary.copy(alpha = 0.16f),
+                                modifier = Modifier.size(64.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(32.dp))
+                                }
+                            }
                             Text(
-                                text = "${if (activeItem.urgent) "URGENT · " else "UP NEXT · "}${activeItem.tag}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = if (scannedFilter != null) "All Clear for ${scannedFilter.fullName}" else "Inbox Zero!",
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (activeItem.urgent) colors.onErrorContainer else colors.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
-                        }
-                        Text(
-                            text = activeItem.time,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-
-                    Text(
-                        text = activeItem.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = activeItem.who,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.primary,
-                    )
-                    if (activeItem.summary.isNotBlank()) {
-                        Text(
-                            text = activeItem.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    when (activeItem) {
-                        is UnifiedInboxItem.Approval -> {
-                            val tuitionMeta = activeItem.item.tuitionRequest
-                            if (tuitionMeta != null) {
-                                AdminTuitionDeductionPreviewStrip(meta = tuitionMeta)
-                                Spacer(Modifier.height(2.dp))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = {
-                                        val item = activeItem.item
-                                        if (item.tuitionRequest != null) {
-                                            tuitionReviewTarget = item
-                                        } else if (requireBiometric) {
-                                            platformActions.authenticateWithPasskeyOrDeviceLock(
-                                                title = "Approve ${item.id}",
-                                                subtitle = "${item.title} · ${item.studentName}",
-                                                onSuccess = {
-                                                    submitApprovalDecision(item, AdminApprovalStatus.Approved, true, null)
-                                                },
-                                                onError = { err -> feedback = err },
-                                            )
-                                        } else {
-                                            submitApprovalDecision(item, AdminApprovalStatus.Approved, false, null)
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1.35f).height(48.dp),
+                            Text(
+                                text = if (scannedFilter != null) {
+                                    "No pending approvals or open support tickets matched ${scannedFilter.badgeTitle}."
+                                } else {
+                                    "Every approval and campus support ticket has been handled."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (scannedFilter != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = when {
-                                            tuitionMeta != null -> Icons.Outlined.Payments
-                                            requireBiometric -> Icons.Outlined.Fingerprint
-                                            else -> Icons.Outlined.CheckCircle
+                                    FilledTonalButton(
+                                        onClick = { scanStudentForInbox() },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Scan Next")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            portalState.adminScannedStudentFilter = null
+                                            focusedKey = null
                                         },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (tuitionMeta != null) "Review & Deduct" else "Approve")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        returnTarget = activeItem.item
-                                        returnNote = ""
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                                    modifier = Modifier.weight(0.95f).height(48.dp),
-                                ) {
-                                    Text("Return")
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text("Show All")
+                                    }
                                 }
                             }
                         }
-                        is UnifiedInboxItem.Ticket -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = {
-                                        replyTargetId = activeItem.item.id
-                                        replyDraft = ""
-                                    },
-                                    modifier = Modifier.weight(1.3f).height(48.dp),
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().animateContentSize(),
+                        shape = NotchShape,
+                        color = colors.surfaceContainerLow,
+                        border = if (activeItem.urgent) BorderStroke(1.5.dp, colors.error.copy(alpha = 0.4f)) else null,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (activeItem.urgent) colors.errorContainer else colors.primaryContainer,
                                 ) {
-                                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Quick Reply")
+                                    Text(
+                                        text = "${if (activeItem.urgent) "URGENT · " else "UP NEXT · "}${activeItem.tag}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (activeItem.urgent) colors.onErrorContainer else colors.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
                                 }
-                                FilledTonalButton(
-                                    onClick = {
-                                        val t = activeItem.item
-                                        portalState.setAdminTicketStatus(t.id, AdminTicketStatus.Resolved)
-                                        platformActions.performHapticFeedback(HapticPattern.Success)
-                                        focusedKey = null
-                                        if (isLive) {
-                                            scope.launch {
-                                                updateAdminTicketStatus(institution.serverUrl, authToken.orEmpty(), t.id, AdminTicketStatus.Resolved.apiValue)
-                                                    .onSuccess { feedback = "Ticket #${t.id} resolved." }
-                                                    .onFailure { feedback = "Resolved locally." }
-                                            }
-                                        } else {
-                                            feedback = "Ticket #${t.id} resolved."
+                                Text(
+                                    text = activeItem.time,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+
+                            Text(
+                                text = activeItem.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = activeItem.who,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.primary,
+                            )
+                            if (activeItem.summary.isNotBlank()) {
+                                Text(
+                                    text = activeItem.summary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+
+                            Spacer(Modifier.height(4.dp))
+
+                            when (activeItem) {
+                                is UnifiedInboxItem.Approval -> {
+                                    val tuitionMeta = activeItem.item.tuitionRequest
+                                    if (tuitionMeta != null) {
+                                        AdminTuitionDeductionPreviewStrip(meta = tuitionMeta)
+                                        Spacer(Modifier.height(2.dp))
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = {
+                                                val item = activeItem.item
+                                                if (item.tuitionRequest != null) {
+                                                    tuitionReviewTarget = item
+                                                } else if (requireBiometric) {
+                                                    platformActions.authenticateWithPasskeyOrDeviceLock(
+                                                        title = "Approve ${item.id}",
+                                                        subtitle = "${item.title} · ${item.studentName}",
+                                                        onSuccess = {
+                                                            submitApprovalDecision(item, AdminApprovalStatus.Approved, true, null)
+                                                        },
+                                                        onError = { err -> feedback = err },
+                                                    )
+                                                } else {
+                                                    submitApprovalDecision(item, AdminApprovalStatus.Approved, false, null)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1.35f).height(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = when {
+                                                    tuitionMeta != null -> Icons.Outlined.Payments
+                                                    requireBiometric -> Icons.Outlined.Fingerprint
+                                                    else -> Icons.Outlined.CheckCircle
+                                                },
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (tuitionMeta != null) "Review & Deduct" else "Approve")
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                ) {
-                                    Text("Resolve")
+                                        OutlinedButton(
+                                            onClick = {
+                                                returnTarget = activeItem.item
+                                                returnNote = ""
+                                            },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                                            modifier = Modifier.weight(0.95f).height(48.dp),
+                                        ) {
+                                            Text("Return")
+                                        }
+                                    }
+                                }
+                                is UnifiedInboxItem.Ticket -> {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(
+                                            onClick = {
+                                                replyTargetId = activeItem.item.id
+                                                replyDraft = ""
+                                            },
+                                            modifier = Modifier.weight(1.3f).height(48.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Quick Reply")
+                                        }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val t = activeItem.item
+                                                portalState.setAdminTicketStatus(t.id, AdminTicketStatus.Resolved)
+                                                platformActions.performHapticFeedback(HapticPattern.Success)
+                                                focusedKey = null
+                                                if (isLive) {
+                                                    scope.launch {
+                                                        updateAdminTicketStatus(institution.serverUrl, authToken.orEmpty(), t.id, AdminTicketStatus.Resolved.apiValue)
+                                                            .onSuccess {
+                                                                feedback = "Ticket #${t.id} resolved."
+                                                                silentPortalRefresh()
+                                                            }
+                                                            .onFailure { feedback = "Resolved locally." }
+                                                    }
+                                                } else {
+                                                    feedback = "Ticket #${t.id} resolved."
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp),
+                                        ) {
+                                            Text("Resolve")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1515,72 +1707,108 @@ fun AdminApprovalsScreen(
             }
         }
 
-        // 3. Compact "Coming Up" List — tap any item to pull it into focus
-        if (remainingItems.isNotEmpty()) {
-            Text(
-                text = "COMING UP (${remainingItems.size})",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-                color = colors.primary,
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                color = colors.surfaceContainerLow,
-            ) {
-                Column {
-                    remainingItems.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { focusedKey = entry.key }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
+        @Composable
+        fun InboxQueueListPane(
+            entries: List<UnifiedInboxItem>,
+            headerLabel: String,
+            modifier: Modifier = Modifier,
+        ) {
+            Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "$headerLabel (${entries.size})",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                    color = colors.primary,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    Column {
+                        entries.forEachIndexed { idx, entry ->
+                            val isSelectedEntry = entry.key == activeItem?.key
+                            Row(
                                 modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(if (entry.urgent) colors.error else colors.primary.copy(alpha = 0.45f)),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    .fillMaxWidth()
+                                    .background(if (isSelectedEntry) colors.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+                                    .clickable { focusedKey = entry.key }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(if (entry.urgent) colors.error else colors.primary.copy(alpha = 0.45f)),
                                 )
-                                Text(
-                                    text = "${entry.who} · ${entry.tag}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val tuitionAmt = (entry as? UnifiedInboxItem.Approval)?.item?.tuitionRequest?.amount
-                            Column(horizontalAlignment = Alignment.End) {
-                                if (tuitionAmt != null) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "−${formatTuitionAmount(tuitionAmt)}",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = colors.primary,
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${entry.who} · ${entry.tag}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(
-                                    text = entry.time,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
-                                )
+                                val tuitionAmt = (entry as? UnifiedInboxItem.Approval)?.item?.tuitionRequest?.amount
+                                Column(horizontalAlignment = Alignment.End) {
+                                    if (tuitionAmt != null) {
+                                        Text(
+                                            text = "−${formatTuitionAmount(tuitionAmt)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = colors.primary,
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.time,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (idx < entries.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             }
                         }
-                        if (idx < remainingItems.lastIndex) {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        }
+                    }
+                }
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth >= 760.dp && pendingItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    InboxQueueListPane(
+                        entries = pendingItems,
+                        headerLabel = "PENDING QUEUE",
+                        modifier = Modifier.weight(0.95f),
+                    )
+                    InboxFocusPane(modifier = Modifier.weight(1.15f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    InboxFocusPane(modifier = Modifier.fillMaxWidth())
+                    if (remainingItems.isNotEmpty()) {
+                        InboxQueueListPane(
+                            entries = remainingItems,
+                            headerLabel = "COMING UP",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -1622,6 +1850,8 @@ fun AdminApprovalsScreen(
                 item = target,
                 meta = meta,
                 requireBiometric = requireBiometric,
+                serverUrl = institution.serverUrl,
+                authToken = authToken,
                 onApproveAndDeduct = { approvedAmount, paymentMethod, referenceNumber, note ->
                     if (requireBiometric) {
                         platformActions.authenticateWithPasskeyOrDeviceLock(
@@ -1812,7 +2042,10 @@ fun AdminApprovalsScreen(
                         if (isLive) {
                             scope.launch {
                                 replyAdminTicket(institution.serverUrl, authToken.orEmpty(), replyTicket.id, clean)
-                                    .onSuccess { feedback = "Reply sent to ${replyTicket.reporterName}." }
+                                    .onSuccess {
+                                        feedback = "Reply sent to ${replyTicket.reporterName}."
+                                        silentPortalRefresh()
+                                    }
                                     .onFailure { feedback = "Saved reply locally." }
                             }
                         } else {
@@ -1836,25 +2069,78 @@ fun AdminApprovalsScreen(
  */
 @Composable
 fun AdminOpsScreen(
-    @Suppress("UNUSED_PARAMETER") account: PortalAccount,
+    account: PortalAccount,
     data: AdminPortalData,
     institution: InstitutionBrandConfig,
-    @Suppress("UNUSED_PARAMETER") authToken: String?,
+    authToken: String?,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
-    @Suppress("UNUSED_PARAMETER") onOpenTab: (PortalTab) -> Unit = {},
+    onOpenTab: (PortalTab) -> Unit = {},
     onOpenPushStudio: (initialCategory: String?) -> Unit = {},
     onOpenToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenPushStudio(request.initialCategory)
     },
+    onBroadcastDispatched: (AdminBroadcastItem, String) -> Unit = { created, _ ->
+        portalState.addAdminBroadcast(created)
+    },
 ) {
-    AdminToolsSettingsHubScreen(
-        data = data,
-        institution = institution,
-        portalState = portalState,
-        innerPadding = innerPadding,
-        onOpenToolPage = onOpenToolPage,
-    )
+    val openRecordsCategory: (AdminRecordCategory, String) -> Unit = { category, query ->
+        portalState.adminSelectedRecordCategory = category
+        if (query.isNotBlank()) portalState.adminRecordInitialQuery = query
+        onOpenTab(PortalTab.AdminRecords)
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTwoPane = maxWidth >= 760.dp
+        if (isTwoPane) {
+            var paneRoute by remember(data.permissions) {
+                mutableStateOf(AdminToolRouteRequest(defaultPermittedToolPage(data)))
+            }
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.width(352.dp).fillMaxHeight()) {
+                    AdminToolsSettingsHubScreen(
+                        data = data,
+                        institution = institution,
+                        portalState = portalState,
+                        innerPadding = innerPadding,
+                        selectedPage = paneRoute.page,
+                        onOpenToolPage = { req -> paneRoute = req },
+                        onOpenRecordsCategory = openRecordsCategory,
+                    )
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(top = innerPadding.calculateTopPadding(), bottom = innerPadding.calculateBottomPadding()),
+                ) {
+                    AdminToolDetailPageHost(
+                        route = paneRoute,
+                        account = account,
+                        data = data,
+                        institution = institution,
+                        authToken = authToken,
+                        portalState = portalState,
+                        embeddedInPane = true,
+                        onBack = {},
+                        onNavigateToTool = { req -> paneRoute = req },
+                        onOpenTab = onOpenTab,
+                        onBroadcastDispatched = onBroadcastDispatched,
+                    )
+                }
+            }
+        } else {
+            AdminToolsSettingsHubScreen(
+                data = data,
+                institution = institution,
+                portalState = portalState,
+                innerPadding = innerPadding,
+                onOpenToolPage = onOpenToolPage,
+                onOpenRecordsCategory = openRecordsCategory,
+            )
+        }
+    }
 }
 
 /**

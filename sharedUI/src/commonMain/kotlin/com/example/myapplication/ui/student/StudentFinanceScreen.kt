@@ -150,6 +150,8 @@ fun StudentFinanceScreen(
     account: PortalAccount = PortalDirectory.resolve("2024-00123"),
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     authToken: String? = null,
+    openRequestsSignal: Boolean = false,
+    onConsumeOpenRequestsSignal: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -164,6 +166,12 @@ fun StudentFinanceScreen(
     val activeTerm = billingTerms.firstOrNull { it.id == selectedTermId } ?: billingTerms.first()
 
     var tabMode by rememberSaveable { mutableStateOf(FinanceTabMode.Overview) }
+    LaunchedEffect(openRequestsSignal) {
+        if (openRequestsSignal) {
+            tabMode = FinanceTabMode.Requests
+            onConsumeOpenRequestsSignal()
+        }
+    }
     var splitCount by rememberSaveable { mutableIntStateOf(2) }
     var showInstallmentsDrawer by rememberSaveable { mutableStateOf(false) }
     var showTermArchiveSheet by remember { mutableStateOf(false) }

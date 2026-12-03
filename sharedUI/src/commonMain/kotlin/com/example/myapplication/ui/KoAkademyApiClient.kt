@@ -5,6 +5,7 @@ import com.example.myapplication.portal.AdminBroadcastItem
 import com.example.myapplication.portal.AdminClassSnapshot
 import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminPageResult
 import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminStudentDossier
 import com.example.myapplication.portal.AdminStudentHoldBadge
@@ -199,6 +200,16 @@ expect suspend fun searchAdminUsers(
     filter: String = "all",
 ): Result<List<AdminManagedUser>>
 
+/** Paginated user search via `GET /api/v1/admin/users?page=...&per_page=...`. */
+expect suspend fun searchAdminUsersPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    filter: String = "all",
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminManagedUser>>
+
 /** Sends a password reset email via `POST /api/v1/admin/users/{userId}/send-password-reset`. */
 expect suspend fun sendAdminUserPasswordReset(
     serverUrl: String,
@@ -240,6 +251,15 @@ expect suspend fun searchAdminStudents(
     query: String,
 ): Result<List<AdminStudentDossier>>
 
+/** Paginated student dossiers search via `GET /api/v1/admin/students?page=...&per_page=...`. */
+expect suspend fun searchAdminStudentsPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int = 1,
+    perPage: Int = 40,
+): Result<AdminPageResult<AdminStudentDossier>>
+
 /** Places an administrative or financial hold via `POST /api/v1/admin/students/{studentId}/holds`. */
 expect suspend fun placeAdminStudentHold(
     serverUrl: String,
@@ -257,6 +277,15 @@ expect suspend fun searchAdminClasses(
     token: String,
     query: String,
 ): Result<List<AdminClassSnapshot>>
+
+/** Paginated classes search via `GET /api/v1/admin/classes?page=...&per_page=...`. */
+expect suspend fun searchAdminClassesPaged(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int = 1,
+    perPage: Int = 30,
+): Result<AdminPageResult<AdminClassSnapshot>>
 
 /** Persists a field inspection incident report via `POST /api/v1/admin/incidents`. */
 expect suspend fun submitAdminIncidentReport(

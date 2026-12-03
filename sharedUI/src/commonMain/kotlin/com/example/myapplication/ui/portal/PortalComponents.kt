@@ -69,8 +69,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -1449,5 +1453,75 @@ fun FloatingDock(
             }
         }
         }
+    }
+}
+
+/**
+ * Adaptive Material 3 [NavigationRail] shown instead of [FloatingDock] on tablets, foldables,
+ * and landscape screens (`>= 700.dp`) so registrar/cashier/gate desks get thumb-free rail navigation.
+ */
+@Composable
+fun PortalNavigationRail(
+    tabs: List<PortalTab>,
+    selected: PortalTab,
+    onSelect: (PortalTab) -> Unit,
+    modifier: Modifier = Modifier,
+    badges: Map<PortalTab, Int> = emptyMap(),
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier = modifier.fillMaxHeight()) {
+        NavigationRail(
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurfaceVariant,
+        ) {
+            Spacer(Modifier.height(10.dp))
+            tabs.forEach { tab ->
+                val isSelected = tab == selected
+                val badgeCount = badges[tab] ?: 0
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onSelect(tab) },
+                    icon = {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = if (isSelected) tab.selectedIcon else tab.icon,
+                                contentDescription = if (badgeCount > 0) "${tab.label} ($badgeCount pending)" else tab.label,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            if (badgeCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.error,
+                                    contentColor = colors.onError,
+                                    modifier = Modifier.offset(x = 8.dp, y = (-5).dp),
+                                ) {
+                                    Text(
+                                        text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = colors.onPrimaryContainer,
+                        selectedTextColor = colors.primary,
+                        indicatorColor = colors.primaryContainer,
+                        unselectedIconColor = colors.onSurfaceVariant,
+                        unselectedTextColor = colors.onSurfaceVariant,
+                    ),
+                )
+            }
+        }
+        VerticalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
     }
 }

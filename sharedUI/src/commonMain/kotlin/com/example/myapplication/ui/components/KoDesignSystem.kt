@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -54,8 +55,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -65,17 +69,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TonalToggleButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -104,8 +112,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -878,6 +892,11 @@ fun KoMorphChip(
         label = "koChipBorder",
     )
 
+    val chipContentDescription = buildString {
+        append(label)
+        if (count != null) append(", $count")
+    }
+
     Surface(
         onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -887,6 +906,12 @@ fun KoMorphChip(
         interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = 44.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                this.selected = selected
+                contentDescription = chipContentDescription
+                stateDescription = if (selected) "Selected" else "Not selected"
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -950,6 +975,7 @@ fun KoSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentDescription: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -1012,6 +1038,14 @@ fun KoSwitch(
             .clip(CircleShape)
             .background(trackColor)
             .border(1.5.dp, trackBorder, CircleShape)
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+                stateDescription = if (checked) "On" else "Off"
+                if (!contentDescription.isNullOrBlank()) {
+                    this.contentDescription = contentDescription
+                }
+            }
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -1051,6 +1085,12 @@ fun KoSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+                stateDescription = if (checked) "On" else "Off"
+                contentDescription = if (subtitle.isNullOrBlank()) title else "$title, $subtitle"
+            }
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -1100,6 +1140,7 @@ fun KoSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
@@ -1800,4 +1841,283 @@ fun BoxScope.KoOrbitRefreshIndicator(
             }
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KoShimmerBox, KoRecordSkeletonList & KoEmptyStateCard — M3 tonal loading polish
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun KoShimmerBox(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+) {
+    val colors = MaterialTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "koShimmer")
+    val phase by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "koShimmerPhase",
+    )
+    val base = colors.surfaceContainerHigh
+    val highlight = colors.surfaceContainerHighest
+    val brush = Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = Offset(phase * 420f, 0f),
+        end = Offset((phase + 1f) * 420f, 120f),
+    )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(brush),
+    )
+}
+
+@Composable
+fun KoRecordSkeletonList(
+    count: Int = 4,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Loading campus records" },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(count) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    KoShimmerBox(
+                        modifier = Modifier.size(44.dp),
+                        shape = SquircleShape,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        KoShimmerBox(
+                            modifier = Modifier
+                                .fillMaxWidth(0.62f)
+                                .height(14.dp),
+                            shape = CircleShape,
+                        )
+                        KoShimmerBox(
+                            modifier = Modifier
+                                .fillMaxWidth(0.86f)
+                                .height(11.dp),
+                            shape = CircleShape,
+                        )
+                    }
+                    KoShimmerBox(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(24.dp),
+                        shape = CircleShape,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KoEmptyStateCard(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (icon != null) {
+                Surface(
+                    shape = SquircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.primary,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Spacer(Modifier.height(4.dp))
+                KoButton(
+                    text = actionLabel,
+                    onClick = onAction,
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Small,
+                    leadingIcon = Icons.Outlined.Refresh,
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KoFullScreenPageDialog — Full-screen M3 page with TopAppBar & clean IME handling
+// ─────────────────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KoFullScreenPageDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            containerColor = colors.background,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.background,
+                        titleContentColor = colors.onBackground,
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                            )
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    },
+                    actions = actions,
+                )
+            },
+            bottomBar = bottomBar,
+            content = content,
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KoDestructiveConfirmDialog — Consistent safeguard modal for high-impact actions
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun KoDestructiveConfirmDialog(
+    title: String,
+    body: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    eyebrow: String = "Confirm Action",
+    confirmLoading: Boolean = false,
+    requireBiometricOption: Boolean = false,
+    biometricEnabled: Boolean = true,
+    onBiometricEnabledChange: ((Boolean) -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    KoModalSheet(
+        onDismissRequest = onDismiss,
+        eyebrow = eyebrow,
+        title = title,
+        body = body,
+        icon = Icons.Outlined.WarningAmber,
+        iconContainerColor = colors.errorContainer,
+        iconContentColor = colors.onErrorContainer,
+        confirmText = confirmText,
+        confirmVariant = KoButtonVariant.Danger,
+        confirmLoading = confirmLoading,
+        onConfirm = onConfirm,
+        dismissText = "Cancel",
+        onDismissClick = onDismiss,
+        content = if (requireBiometricOption && onBiometricEnabledChange != null) {
+            {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surfaceContainerHigh,
+                ) {
+                    KoSwitchRow(
+                        title = "Verify with Biometrics / PIN",
+                        subtitle = "Require device authentication before applying",
+                        icon = Icons.Outlined.Fingerprint,
+                        checked = biometricEnabled,
+                        onCheckedChange = onBiometricEnabledChange,
+                    )
+                }
+            }
+        } else {
+            null
+        },
+    )
 }

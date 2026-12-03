@@ -98,7 +98,8 @@ fun postKoLocalNotification(
     channelId: String,
     title: String,
     body: String,
-): Boolean = postLocalNotification(context, notificationId, channelId, title, body)
+    extras: Map<String, String> = emptyMap(),
+): Boolean = postLocalNotification(context, notificationId, channelId, title, body, extras)
 
 internal fun postLocalNotification(
     context: Context,
@@ -106,12 +107,24 @@ internal fun postLocalNotification(
     channelId: String,
     title: String,
     body: String,
+    extras: Map<String, String> = emptyMap(),
 ): Boolean {
     ensureNotificationChannels(context)
     if (!hasNotificationPermission(context)) return false
 
+    val safeChannelId = when (channelId) {
+        CHANNEL_ANNOUNCEMENTS, CHANNEL_CLASSES, CHANNEL_ACADEMIC, CHANNEL_FINANCE -> channelId
+        else -> CHANNEL_ANNOUNCEMENTS
+    }
+
     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra("channel_id", safeChannelId)
+        extras.forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) {
+                putExtra(key, value)
+            }
+        }
     }
     val contentIntent = launchIntent?.let {
         PendingIntent.getActivity(
@@ -120,11 +133,6 @@ internal fun postLocalNotification(
             it,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
-
-    val safeChannelId = when (channelId) {
-        CHANNEL_ANNOUNCEMENTS, CHANNEL_CLASSES, CHANNEL_ACADEMIC, CHANNEL_FINANCE -> channelId
-        else -> CHANNEL_ANNOUNCEMENTS
     }
 
     val notification = NotificationCompat.Builder(context, safeChannelId)
