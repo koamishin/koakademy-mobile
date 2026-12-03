@@ -105,11 +105,13 @@ import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
 import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
-import com.example.myapplication.ui.admin.AdminPushNotificationsScreen
 import com.example.myapplication.ui.admin.AdminRecordCategory
 import com.example.myapplication.ui.admin.AdminRecordsScreen
 import com.example.myapplication.ui.admin.AdminSchedulePlannerScreen
 import com.example.myapplication.ui.admin.AdminScannerScreen
+import com.example.myapplication.ui.admin.AdminToolDetailPageHost
+import com.example.myapplication.ui.admin.AdminToolPageId
+import com.example.myapplication.ui.admin.AdminToolRouteRequest
 import com.example.myapplication.ui.admin.ResolvedScannedStudent
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
@@ -556,24 +558,51 @@ fun PortalScreen(
         openTab(PortalTab.FacultyClasses)
     }
 
-    var showAdminPushPage by rememberSaveable { mutableStateOf(false) }
-    var adminPushInitialCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeAdminToolPageName by rememberSaveable { mutableStateOf<String?>(null) }
+    var adminToolInitialCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var adminToolInitialQuery by rememberSaveable { mutableStateOf("") }
 
-    fun openAdminPushStudio(initialCategory: String? = null) {
-        adminPushInitialCategory = initialCategory
-        showAdminPushPage = true
+    fun openAdminToolPage(request: AdminToolRouteRequest) {
+        activeAdminToolPageName = request.page.name
+        adminToolInitialCategory = request.initialCategory
+        adminToolInitialQuery = request.initialQuery
     }
 
-    if (showAdminPushPage && account.role == PortalRole.Admin) {
-        val isLiveAdmin = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
-        AdminPushNotificationsScreen(
+    fun openAdminPushStudio(initialCategory: String? = null) {
+        openAdminToolPage(
+            AdminToolRouteRequest(
+                page = AdminToolPageId.PushStudio,
+                initialCategory = initialCategory,
+            ),
+        )
+    }
+
+    val activeAdminToolPage = activeAdminToolPageName?.let { name ->
+        AdminToolPageId.entries.firstOrNull { it.name == name }
+    }
+    if (activeAdminToolPage != null && account.role == PortalRole.Admin) {
+        AdminToolDetailPageHost(
+            route = AdminToolRouteRequest(
+                page = activeAdminToolPage,
+                initialCategory = adminToolInitialCategory,
+                initialQuery = adminToolInitialQuery,
+            ),
+            account = account,
+            data = adminData,
             institution = institution,
             authToken = authToken,
-            isLive = isLiveAdmin,
-            initialCategory = adminPushInitialCategory,
+            portalState = portalState,
             onBack = {
-                showAdminPushPage = false
-                adminPushInitialCategory = null
+                activeAdminToolPageName = null
+                adminToolInitialCategory = null
+                adminToolInitialQuery = ""
+            },
+            onNavigateToTool = ::openAdminToolPage,
+            onOpenTab = { targetTab ->
+                activeAdminToolPageName = null
+                adminToolInitialCategory = null
+                adminToolInitialQuery = ""
+                openTab(targetTab)
             },
             onBroadcastDispatched = { created, summary ->
                 portalState.addAdminBroadcast(created)
@@ -725,6 +754,7 @@ fun PortalScreen(
                             onOpenFacultySection = ::openFacultySection,
                             onOpenDocuments = onOpenDocuments,
                             onOpenAdminPushStudio = ::openAdminPushStudio,
+                            onOpenAdminToolPage = ::openAdminToolPage,
                         )
                     }
                 }
@@ -932,6 +962,9 @@ private fun PortalSection(
     onOpenFacultySection: (String) -> Unit,
     onOpenDocuments: (() -> Unit)? = null,
     onOpenAdminPushStudio: (String?) -> Unit = {},
+    onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
+        if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
+    },
 ) {
     Box(Modifier.fillMaxSize()) {
         when (tab) {
@@ -1051,6 +1084,7 @@ private fun PortalSection(
                 innerPadding = innerPadding,
                 onOpenTab = onOpenTab,
                 onOpenPushStudio = onOpenAdminPushStudio,
+                onOpenToolPage = onOpenAdminToolPage,
             )
         }
     }

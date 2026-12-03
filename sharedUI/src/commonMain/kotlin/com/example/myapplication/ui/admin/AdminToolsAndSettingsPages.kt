@@ -1,0 +1,1574 @@
+package com.example.myapplication.ui.admin
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FlashlightOff
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Grading
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminApprovalStatus
+import com.example.myapplication.portal.AdminBroadcastItem
+import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminScanTransactionType
+import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.FieldIncidentReport
+import com.example.myapplication.portal.GateScanRecord
+import com.example.myapplication.portal.GateScanStatus
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.buildGateScanLogCsv
+import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.PdfDocumentSpec
+import com.example.myapplication.ui.PdfTableRow
+import com.example.myapplication.ui.PlatformBackHandler
+import com.example.myapplication.ui.components.KoButton
+import com.example.myapplication.ui.components.KoButtonSize
+import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoMorphChip
+import com.example.myapplication.ui.components.KoSwitch
+import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.portal.PortalPage
+import com.example.myapplication.ui.portal.PortalSessionState
+import com.example.myapplication.ui.portal.PortalTab
+import com.example.myapplication.ui.rememberPlatformActions
+import com.example.myapplication.ui.retryAdminFailedJobs
+import com.example.myapplication.ui.submitAdminIncidentReport
+import com.example.myapplication.ui.theme.SoftStarburstShape
+import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.theme.TicketCutoutShape
+import com.example.myapplication.ui.toggleAdminMaintenanceMode
+import kotlinx.coroutines.launch
+
+/**
+ * Dedicated full-screen destinations launched from the Admin **Tools & System** settings page.
+ * Separate from personal Account Settings (`ProfileScreen`).
+ */
+enum class AdminToolPageId {
+    PushStudio,
+    GateScanner,
+    GradeReleases,
+    FieldIssues,
+    CampusAi,
+    SystemOperations,
+    ReportsAndSharing,
+    OfficesAndDirectory,
+}
+
+data class AdminToolRouteRequest(
+    val page: AdminToolPageId,
+    val initialCategory: String? = null,
+    val initialQuery: String = "",
+)
+
+/**
+ * Minimal, cardless Material 3 Expressive **Tools & System Settings** Hub for Administrators.
+ *
+ * Designed like a modern Android 16 Material 3 Expressive Settings page:
+ * - Zero heavy stacked cards — open surface canvas, typographic section eyebrows,
+ *   organic `MaterialShapes` icon glyphs, subtle inset dividers, and generous breathing room.
+ * - Compact M3 Expressive connected split quick-action dock at the top for the two most
+ *   frequent daily operations (**Scan ID** and **Push Studio**).
+ * - Every menu item opens its own dedicated full-screen management page.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AdminToolsSettingsHubScreen(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    portalState: PortalSessionState,
+    innerPadding: PaddingValues,
+    onOpenToolPage: (AdminToolRouteRequest) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+
+    val maintenanceOn = data.termContext.maintenanceMode
+    val activeFeaturesCount = data.featureToggles.count { toggle ->
+        portalState.adminFeatureToggleOverrides[toggle.key] ?: toggle.enabled
+    }
+    val scansCount = portalState.adminGateScans.size
+    val incidentsCount = portalState.adminIncidents.size
+    val failedJobs = data.serverMetrics.failedJobs
+
+    val squircleGlyph = SquircleShape
+    val cookieGlyph = MaterialShapes.Cookie7Sided.toShape()
+    val cloverGlyph = MaterialShapes.Clover4Leaf.toShape()
+    val pillGlyph = CircleShape
+    val archGlyph = MaterialShapes.Arch.toShape()
+
+    PortalPage(innerPadding = innerPadding, horizontalPadding = 20.dp) {
+        // Editorial open-canvas header (no giant hero card)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Tools & System",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.onSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (maintenanceOn) colors.error else Color(0xFF22C55E)),
+                )
+                Text(
+                    text = buildString {
+                        append(institution.name)
+                        append(" · ")
+                        append(if (maintenanceOn) "Maintenance mode active" else "Portals online")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (maintenanceOn) colors.error else colors.onSurfaceVariant,
+                    fontWeight = if (maintenanceOn) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
+
+        // Compact Material 3 Expressive Connected Split Action Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Surface(
+                onClick = {
+                    platformActions.performHapticFeedback(HapticPattern.Tick)
+                    onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.GateScanner))
+                },
+                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp),
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Scan ID",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = portalState.adminActiveCheckpoint.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onPrimary.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = {
+                    platformActions.performHapticFeedback(HapticPattern.Tick)
+                    onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.PushStudio))
+                },
+                shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Push Studio",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "Alerts & templates",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 1 — Communications & Broadcasts
+        SettingsSectionEyebrow("Communications")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.NotificationsActive,
+                glyphShape = cookieGlyph,
+                glyphContainer = colors.primaryContainer,
+                glyphTint = colors.onPrimaryContainer,
+                title = "Push Notifications & Templates",
+                subtitle = "Suspensions, announcements, events & reminders",
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.PushStudio)) },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Share,
+                glyphShape = pillGlyph,
+                glyphContainer = colors.secondaryContainer,
+                glyphTint = colors.onSecondaryContainer,
+                title = "Reports & Campus Sharing",
+                subtitle = "Daily briefing PDF & student QR connect link",
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.ReportsAndSharing)) },
+            )
+        }
+
+        // Section 2 — Campus Operations
+        SettingsSectionEyebrow("Campus Operations")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.QrCodeScanner,
+                glyphShape = squircleGlyph,
+                glyphContainer = colors.primaryContainer,
+                glyphTint = colors.onPrimaryContainer,
+                title = "Gate & ID Verification",
+                subtitle = "Checkpoint: ${portalState.adminActiveCheckpoint.shortLabel} · Manual lookup & scan log",
+                badge = scansCount.takeIf { it > 0 }?.let { "$it today" },
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.GateScanner)) },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Grading,
+                glyphShape = cloverGlyph,
+                glyphContainer = colors.tertiaryContainer,
+                glyphTint = colors.onTertiaryContainer,
+                title = "Grade Release Publishing",
+                subtitle = "Review class readiness & publish with biometrics",
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.GradeReleases)) },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.PhotoCamera,
+                glyphShape = archGlyph,
+                glyphContainer = colors.secondaryContainer,
+                glyphTint = colors.onSecondaryContainer,
+                title = "Field Issue Reporter",
+                subtitle = "Snap photo evidence, voice notes & incident log",
+                badge = incidentsCount.takeIf { it > 0 }?.let { "$it logged" },
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.FieldIssues)) },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.AutoAwesome,
+                glyphShape = cookieGlyph,
+                glyphContainer = colors.primaryContainer,
+                glyphTint = colors.onPrimaryContainer,
+                title = "Campus AI Assistant",
+                subtitle = "Voice, scan, or text operations briefing",
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.CampusAi)) },
+            )
+        }
+
+        // Section 3 — System Settings (separate from personal Account Settings)
+        SettingsSectionEyebrow("System Settings")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Tune,
+                glyphShape = squircleGlyph,
+                glyphContainer = if (maintenanceOn || failedJobs > 0) colors.errorContainer else colors.surfaceContainerHigh,
+                glyphTint = if (maintenanceOn || failedJobs > 0) colors.onErrorContainer else colors.primary,
+                title = "System Operations",
+                subtitle = "Maintenance mode, campus feature toggles & queue jobs",
+                badge = when {
+                    maintenanceOn -> "Maintenance"
+                    failedJobs > 0 -> "$failedJobs failed"
+                    else -> "$activeFeaturesCount active"
+                },
+                badgeIsError = maintenanceOn || failedJobs > 0,
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.SystemOperations)) },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Contacts,
+                glyphShape = pillGlyph,
+                glyphContainer = colors.surfaceContainerHigh,
+                glyphTint = colors.primary,
+                title = "Offices, People & Directory",
+                subtitle = "Key office contacts, student dossiers & user accounts",
+                onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.OfficesAndDirectory)) },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/**
+ * Full-screen host rendering whichever dedicated Tool / System Settings page was opened.
+ */
+@Composable
+fun AdminToolDetailPageHost(
+    route: AdminToolRouteRequest,
+    account: PortalAccount,
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    onBack: () -> Unit,
+    onNavigateToTool: (AdminToolRouteRequest) -> Unit,
+    onOpenTab: (PortalTab) -> Unit,
+    onBroadcastDispatched: (AdminBroadcastItem, String) -> Unit,
+) {
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    when (route.page) {
+        AdminToolPageId.PushStudio -> AdminPushNotificationsScreen(
+            institution = institution,
+            authToken = authToken,
+            isLive = isLive,
+            initialCategory = route.initialCategory,
+            onBack = onBack,
+            onBroadcastDispatched = onBroadcastDispatched,
+        )
+
+        AdminToolPageId.GateScanner -> AdminGateScannerPage(
+            data = data,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+            onBack = onBack,
+            onOpenTab = onOpenTab,
+            onNavigateToTool = onNavigateToTool,
+        )
+
+        AdminToolPageId.GradeReleases -> AdminSettingsSubPageScaffold(
+            title = "Grade Release Publishing",
+            subtitle = "${institution.name} · Biometric-gated release",
+            onBack = onBack,
+        ) {
+            AdminGradeReleasesSection(
+                institution = institution,
+                authToken = authToken,
+            )
+        }
+
+        AdminToolPageId.FieldIssues -> AdminFieldIssuePage(
+            data = data,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+            initialStudentTag = route.initialQuery.takeIf { it.isNotBlank() },
+            onBack = onBack,
+        )
+
+        AdminToolPageId.CampusAi -> AdminSettingsSubPageScaffold(
+            title = "Campus AI Assistant",
+            subtitle = "Operations insights, voice & scan briefing",
+            onBack = onBack,
+        ) {
+            AdminAiAssistantSection(
+                data = data,
+                institution = institution,
+                authToken = authToken,
+                initialPrompt = route.initialQuery,
+            )
+        }
+
+        AdminToolPageId.SystemOperations -> AdminSystemOperationsPage(
+            data = data,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+            onBack = onBack,
+        )
+
+        AdminToolPageId.ReportsAndSharing -> AdminReportsAndSharingPage(
+            account = account,
+            data = data,
+            institution = institution,
+            portalState = portalState,
+            onBack = onBack,
+        )
+
+        AdminToolPageId.OfficesAndDirectory -> AdminOfficesAndDirectoryPage(
+            data = data,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+            initialQuery = route.initialQuery,
+            onBack = onBack,
+        )
+    }
+}
+
+// ── Shared Minimal Editorial Settings Primitives ───────────────────────────
+
+@Composable
+private fun SettingsSectionEyebrow(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun EditorialInsetDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 54.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+@Composable
+private fun EditorialSettingsMenuRow(
+    icon: ImageVector,
+    glyphShape: Shape,
+    glyphContainer: Color,
+    glyphTint: Color,
+    title: String,
+    subtitle: String,
+    badge: String? = null,
+    badgeIsError: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp, horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = glyphShape,
+            color = glyphContainer,
+            contentColor = glyphTint,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (badge != null) {
+            Surface(
+                shape = CircleShape,
+                color = if (badgeIsError) colors.errorContainer else colors.surfaceContainerHigh,
+                contentColor = if (badgeIsError) colors.onErrorContainer else colors.onSurfaceVariant,
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminSettingsSubPageScaffold(
+    title: String,
+    subtitle: String? = null,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    PlatformBackHandler(enabled = true, onBack = onBack)
+
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background,
+                    titleContentColor = colors.onBackground,
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to Tools")
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                actions = { actions() },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            content = content,
+        )
+    }
+}
+
+// ── Dedicated Sub-Page 1: System Operations & Controls ─────────────────────
+
+@Composable
+private fun AdminSystemOperationsPage(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+
+    var maintenanceEnabled by remember(data.termContext.maintenanceMode) { mutableStateOf(data.termContext.maintenanceMode) }
+    var failedJobsCount by remember(data.serverMetrics.failedJobs) { mutableStateOf(data.serverMetrics.failedJobs) }
+    var retryingJobs by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    AdminSettingsSubPageScaffold(
+        title = "System Operations",
+        subtitle = "Institution-wide switches & server controls",
+        onBack = onBack,
+    ) {
+        statusMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.padding(14.dp))
+            }
+        }
+
+        // Portal Access & Maintenance (open-canvas editorial row, tonal tint only when ON)
+        SettingsSectionEyebrow("Portal Access")
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = if (maintenanceEnabled) colors.errorContainer else Color.Transparent,
+            contentColor = if (maintenanceEnabled) colors.onErrorContainer else colors.onSurface,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (maintenanceEnabled) 16.dp else 2.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Portal Maintenance Mode",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (maintenanceEnabled) {
+                            "Student & Faculty portal logins are paused"
+                        } else {
+                            "All campus portals are online and accepting logins"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (maintenanceEnabled) colors.onErrorContainer.copy(alpha = 0.85f) else colors.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                KoSwitch(
+                    checked = maintenanceEnabled,
+                    onCheckedChange = { enabled ->
+                        maintenanceEnabled = enabled
+                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                        if (isLive) {
+                            scope.launch {
+                                toggleAdminMaintenanceMode(institution.serverUrl, authToken.orEmpty(), enabled)
+                                    .onSuccess {
+                                        statusMessage = if (it) "Portal maintenance mode enabled." else "Portal maintenance mode disabled."
+                                    }
+                                    .onFailure {
+                                        maintenanceEnabled = !enabled
+                                        statusMessage = it.message ?: "Could not update maintenance mode."
+                                    }
+                            }
+                        } else {
+                            statusMessage = if (enabled) "Portal maintenance mode enabled (preview)." else "Portal maintenance mode disabled."
+                        }
+                    },
+                )
+            }
+        }
+
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+
+        // Campus Feature Switches
+        SettingsSectionEyebrow("Campus Feature Switches")
+        AdminFeatureTogglesCard(
+            toggles = data.featureToggles,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+        )
+
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+
+        // Server & Background Queue Health
+        SettingsSectionEyebrow("Server & Queue Health")
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(shape = SquircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.size(40.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Dns, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Column {
+                        Text(data.serverHealthLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "${data.term} · ${data.serverMetrics.onlineTotal} online · $failedJobsCount failed job${if (failedJobsCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (failedJobsCount > 0) {
+                KoButton(
+                    text = if (retryingJobs) "Retrying Failed Jobs…" else "Retry $failedJobsCount Failed Queue Jobs",
+                    onClick = {
+                        retryingJobs = true
+                        if (isLive) {
+                            scope.launch {
+                                retryAdminFailedJobs(institution.serverUrl, authToken.orEmpty())
+                                    .onSuccess { msg ->
+                                        retryingJobs = false
+                                        failedJobsCount = 0
+                                        statusMessage = msg
+                                        platformActions.performHapticFeedback(HapticPattern.Success)
+                                    }
+                                    .onFailure { err ->
+                                        retryingJobs = false
+                                        statusMessage = err.message ?: "Retry failed."
+                                    }
+                            }
+                        } else {
+                            retryingJobs = false
+                            failedJobsCount = 0
+                            statusMessage = "Queued all failed jobs for retry (preview)."
+                        }
+                    },
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Refresh,
+                    enabled = !retryingJobs,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ── Dedicated Sub-Page 2: Gate & ID Verification Scanner ───────────────────
+
+@Composable
+private fun AdminGateScannerPage(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    onBack: () -> Unit,
+    onOpenTab: (PortalTab) -> Unit,
+    onNavigateToTool: (AdminToolRouteRequest) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+
+    val activeCheckpoint = portalState.adminActiveCheckpoint
+    var torchEnabled by remember { mutableStateOf(false) }
+    var latestScan by remember { mutableStateOf(portalState.adminGateScans.firstOrNull()) }
+    var latestResolved by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
+    var scannedHubTarget by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
+    var scanIdInput by remember { mutableStateOf("") }
+    var scanEmailInput by remember { mutableStateOf("") }
+    var statusNote by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(platformActions) {
+        onDispose { if (torchEnabled) platformActions.toggleFlashlight(false) }
+    }
+
+    fun runVerify(
+        rawId: String,
+        explicitEmail: String = "",
+        formatLabel: String = "QR / Barcode",
+        checkpoint: AdminScanTransactionType = portalState.adminActiveCheckpoint,
+    ) {
+        if (rawId.isBlank() && explicitEmail.isBlank()) return
+        scope.launch {
+            val resolved = resolveScannedStudent(
+                rawValue = rawId,
+                formatLabel = formatLabel,
+                explicitEmail = explicitEmail,
+                data = data,
+                institution = institution,
+                authToken = authToken,
+            ) ?: return@launch
+
+            val record = GateScanRecord(
+                id = "SCAN-${100 + portalState.adminGateScans.size}",
+                studentId = resolved.studentId,
+                studentName = resolved.fullName,
+                program = resolved.program,
+                gateLabel = checkpoint.gateLabel,
+                status = resolved.status,
+                note = "${resolved.note} · $formatLabel",
+                timestamp = "Just now",
+                syncedToServer = resolved.syncedToServer,
+            )
+            portalState.addGateScan(record)
+            latestScan = record
+            latestResolved = resolved
+            platformActions.performHapticFeedback(
+                when (record.status) {
+                    GateScanStatus.Verified -> HapticPattern.Success
+                    GateScanStatus.FinancialHold -> HapticPattern.Warning
+                    GateScanStatus.NotFound -> HapticPattern.Error
+                },
+            )
+        }
+    }
+
+    fun launchCameraScan() {
+        val cp = portalState.adminActiveCheckpoint
+        platformActions.scanStudentCode(
+            title = "Scan ID · ${cp.shortLabel}",
+            subtitle = cp.scanSubtitle,
+            onScanned = { result -> runVerify(result.rawValue, formatLabel = result.formatLabel, checkpoint = cp) },
+            onInfo = { statusNote = it },
+        )
+    }
+
+    AdminSettingsSubPageScaffold(
+        title = "Gate & ID Verification",
+        subtitle = "Checkpoint: ${activeCheckpoint.gateLabel}",
+        onBack = onBack,
+        actions = {
+            IconButton(
+                onClick = {
+                    torchEnabled = platformActions.toggleFlashlight(!torchEnabled) { statusNote = it }
+                },
+            ) {
+                Icon(
+                    imageVector = if (torchEnabled) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+                    contentDescription = "Toggle flashlight",
+                    tint = if (torchEnabled) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        },
+    ) {
+        statusNote?.let { msg ->
+            Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer, modifier = Modifier.padding(14.dp))
+            }
+        }
+
+        // Checkpoint selector
+        SettingsSectionEyebrow("Active Checkpoint")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(AdminScanTransactionType.entries) { checkpoint ->
+                KoMorphChip(
+                    label = checkpoint.shortLabel,
+                    selected = activeCheckpoint == checkpoint,
+                    onClick = {
+                        portalState.adminActiveCheckpoint = checkpoint
+                        platformActions.performHapticFeedback(HapticPattern.Tick)
+                    },
+                )
+            }
+        }
+
+        // Primary Scan CTA
+        KoButton(
+            text = "Open Camera · ${activeCheckpoint.shortLabel}",
+            onClick = ::launchCameraScan,
+            variant = KoButtonVariant.Primary,
+            size = KoButtonSize.Large,
+            leadingIcon = Icons.Outlined.QrCodeScanner,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // Perforated Verification Pass when a scan exists
+        AnimatedVisibility(visible = latestScan != null) {
+            latestScan?.let { scan ->
+                val (bg, fg, icon) = when (scan.status) {
+                    GateScanStatus.Verified -> Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Outlined.VerifiedUser)
+                    GateScanStatus.FinancialHold -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Outlined.WarningAmber)
+                    GateScanStatus.NotFound -> Triple(colors.errorContainer, colors.onErrorContainer, Icons.Outlined.ErrorOutline)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = TicketCutoutShape(cutoutFraction = 0.66f, cornerRadius = 26.dp, notchRadius = 9.dp),
+                    color = bg,
+                    contentColor = fg,
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${scan.status.label.uppercase()} · ${scan.gateLabel.uppercase()}",
+                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(scan.studentName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                Text("${scan.studentId} · ${scan.program}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Surface(shape = SoftStarburstShape(10), color = fg.copy(alpha = 0.14f), modifier = Modifier.size(46.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = fg) }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
+                            drawLine(fg.copy(alpha = 0.25f), Offset.Zero, Offset(size.width, 0f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(scan.note, style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.height(10.dp))
+                        val effectiveResolved = latestResolved?.takeIf { it.studentId == scan.studentId }
+                            ?: ResolvedScannedStudent(
+                                studentId = scan.studentId,
+                                fullName = scan.studentName,
+                                email = data.offlineRoster.firstOrNull { it.studentId.equals(scan.studentId, true) }?.email.orEmpty(),
+                                program = scan.program,
+                                status = scan.status,
+                                note = scan.note,
+                                syncedToServer = scan.syncedToServer,
+                            )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                KoMorphChip(
+                                    label = "Dossier",
+                                    selected = false,
+                                    onClick = {
+                                        onNavigateToTool(AdminToolRouteRequest(AdminToolPageId.OfficesAndDirectory, initialQuery = effectiveResolved.dossierQuery))
+                                    },
+                                )
+                            }
+                            item {
+                                KoMorphChip(
+                                    label = "Inbox",
+                                    selected = false,
+                                    onClick = {
+                                        portalState.adminScannedStudentFilter = effectiveResolved
+                                        onBack()
+                                        onOpenTab(PortalTab.AdminApprovals)
+                                    },
+                                )
+                            }
+                            item {
+                                KoMorphChip(
+                                    label = "All Actions",
+                                    selected = false,
+                                    onClick = { scannedHubTarget = effectiveResolved },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+
+        // Manual ID Lookup
+        SettingsSectionEyebrow("Manual Lookup")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            KoTextField(
+                value = scanIdInput,
+                onValueChange = { scanIdInput = it },
+                label = "Student ID",
+                placeholder = "2024-00123",
+                singleLine = true,
+                tabularFigures = true,
+            )
+            KoTextField(
+                value = scanEmailInput,
+                onValueChange = { scanEmailInput = it },
+                label = "Email (optional)",
+                placeholder = "student@school.edu.ph",
+                singleLine = true,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KoButton(
+                    text = "Verify ID",
+                    onClick = { runVerify(scanIdInput, scanEmailInput) },
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Search,
+                    modifier = Modifier.weight(1f),
+                )
+                KoButton(
+                    text = "Sample Scan",
+                    onClick = { runVerify("2024-00123", "ada.santos@school.edu") },
+                    variant = KoButtonVariant.Subtle,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Keyboard,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (portalState.adminGateScans.isNotEmpty()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingsSectionEyebrow("Scan Log (${portalState.adminGateScans.size})")
+                KoButton(
+                    text = "Export CSV",
+                    onClick = {
+                        platformActions.exportCsv(
+                            "koakademy-gate-scans.csv",
+                            buildGateScanLogCsv(portalState.adminGateScans),
+                            "${institution.name} Gate Log",
+                        )
+                    },
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Small,
+                    leadingIcon = Icons.Outlined.Download,
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                portalState.adminGateScans.take(10).forEachIndexed { idx, rec ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rec.studentName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("${rec.studentId} · ${rec.gateLabel} · ${rec.status.label}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        Text(rec.timestamp, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    if (idx < portalState.adminGateScans.take(10).lastIndex) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+
+    scannedHubTarget?.let { scanned ->
+        val pendingMatches = portalState.applyAdminApprovals(data.approvals)
+            .count { it.status == AdminApprovalStatus.Pending && scanned.matchesApproval(it) } +
+            portalState.applyAdminTicketOverrides(data.tickets)
+                .count { (it.status == AdminTicketStatus.Open || it.status == AdminTicketStatus.InProgress) && scanned.matchesTicket(it) }
+        AdminUniversalScanHubSheet(
+            scanned = scanned,
+            selectedCheckpoint = portalState.adminActiveCheckpoint,
+            pendingInboxMatches = pendingMatches,
+            onSelectCheckpoint = { portalState.adminActiveCheckpoint = it },
+            onLogCheckpointScan = { checkpoint ->
+                val record = GateScanRecord(
+                    id = "SCAN-${100 + portalState.adminGateScans.size}",
+                    studentId = scanned.studentId,
+                    studentName = scanned.fullName,
+                    program = scanned.program,
+                    gateLabel = checkpoint.gateLabel,
+                    status = scanned.status,
+                    note = "${scanned.note} · ${scanned.formatLabel}",
+                    timestamp = "Just now",
+                    syncedToServer = scanned.syncedToServer,
+                )
+                portalState.addGateScan(record)
+                latestScan = record
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                statusNote = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+            },
+            onOpenInbox = {
+                portalState.adminScannedStudentFilter = scanned
+                scannedHubTarget = null
+                onBack()
+                onOpenTab(PortalTab.AdminApprovals)
+            },
+            onOpenDossier = {
+                scannedHubTarget = null
+                onNavigateToTool(AdminToolRouteRequest(AdminToolPageId.OfficesAndDirectory, initialQuery = scanned.dossierQuery))
+            },
+            onOpenAccount = {
+                scannedHubTarget = null
+                onNavigateToTool(AdminToolRouteRequest(AdminToolPageId.OfficesAndDirectory, initialQuery = scanned.userSearchQuery))
+            },
+            onOpenIncident = {
+                scannedHubTarget = null
+                onNavigateToTool(AdminToolRouteRequest(AdminToolPageId.FieldIssues, initialQuery = scanned.badgeTitle))
+            },
+            onScanNext = {
+                scannedHubTarget = null
+                launchCameraScan()
+            },
+            onDismiss = { scannedHubTarget = null },
+        )
+    }
+}
+
+// ── Dedicated Sub-Page 3: Field Issue Reporter ─────────────────────────────
+
+@Composable
+private fun AdminFieldIssuePage(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    initialStudentTag: String? = null,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+
+    var incidentLoc by remember { mutableStateOf("") }
+    var incidentStudentTag by remember(initialStudentTag) { mutableStateOf(initialStudentTag) }
+    var incidentNotes by remember { mutableStateOf("") }
+    var incidentPhoto by remember { mutableStateOf<String?>(null) }
+    var statusNote by remember { mutableStateOf<String?>(null) }
+
+    AdminSettingsSubPageScaffold(
+        title = "Field Issue Reporter",
+        subtitle = "Photo evidence, voice notes & Help Desk sync",
+        onBack = onBack,
+        actions = {
+            IconButton(
+                onClick = {
+                    platformActions.scanStudentCode(
+                        title = "Tag Student to Incident",
+                        subtitle = "Scan student QR or barcode to attach their ID",
+                        onScanned = { result ->
+                            scope.launch {
+                                val resolved = resolveScannedStudent(
+                                    rawValue = result.rawValue,
+                                    formatLabel = result.formatLabel,
+                                    data = data,
+                                    institution = institution,
+                                    authToken = authToken,
+                                )
+                                incidentStudentTag = resolved?.badgeTitle ?: result.rawValue.trim()
+                                platformActions.performHapticFeedback(HapticPattern.Success)
+                            }
+                        },
+                        onInfo = { statusNote = it },
+                    )
+                },
+            ) {
+                Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Tag student via QR")
+            }
+        },
+    ) {
+        statusNote?.let { msg ->
+            Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer, modifier = Modifier.padding(14.dp))
+            }
+        }
+
+        incidentStudentTag?.let { tagged ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Tagged student: $tagged",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = { incidentStudentTag = null }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove tag", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        KoTextField(
+            value = incidentLoc,
+            onValueChange = { incidentLoc = it },
+            label = "Location",
+            placeholder = "e.g. Science Wing Room 302",
+            singleLine = true,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            KoTextField(
+                value = incidentNotes,
+                onValueChange = { incidentNotes = it },
+                label = "What happened? (or tap Mic)",
+                placeholder = "Describe the campus facility or field issue…",
+                singleLine = false,
+                minLines = 3,
+                modifier = Modifier.weight(1f),
+            )
+            Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = {
+                        platformActions.captureVoiceInput(
+                            "Describe the issue",
+                            { spoken -> incidentNotes = if (incidentNotes.isBlank()) spoken else "$incidentNotes $spoken" },
+                            { statusNote = it },
+                        )
+                    },
+                ) {
+                    Icon(Icons.Outlined.Mic, contentDescription = "Dictate issue", tint = colors.onPrimaryContainer)
+                }
+            }
+        }
+
+        incidentPhoto?.let {
+            Text(
+                text = "Photo attached: ${it.substringAfterLast('/').substringAfterLast('\\')}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.primary,
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KoButton(
+                text = if (incidentPhoto != null) "Retake Photo" else "Snap Photo",
+                onClick = {
+                    platformActions.capturePhotoEvidence(
+                        onCaptured = { path ->
+                            incidentPhoto = path
+                            platformActions.performHapticFeedback(HapticPattern.Success)
+                        },
+                        onError = { statusNote = it },
+                    )
+                },
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.Outlined.PhotoCamera,
+                modifier = Modifier.weight(1f),
+            )
+            KoButton(
+                text = "Submit Report",
+                onClick = {
+                    if (incidentNotes.isBlank()) {
+                        statusNote = "Enter or dictate a description before saving."
+                        return@KoButton
+                    }
+                    val loc = incidentLoc.trim().ifEmpty { "Campus" }
+                    val notesClean = buildString {
+                        incidentStudentTag?.takeIf { it.isNotBlank() }?.let { append("[Student: $it] ") }
+                        append(incidentNotes.trim())
+                    }
+                    val photoCopy = incidentPhoto
+                    val localFallback = FieldIncidentReport("INC-${200 + portalState.adminIncidents.size}", loc, "Field", notesClean, photoCopy, "Just now")
+                    platformActions.performHapticFeedback(HapticPattern.Success)
+                    incidentLoc = ""
+                    incidentStudentTag = null
+                    incidentNotes = ""
+                    incidentPhoto = null
+
+                    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+                    if (isLive) {
+                        scope.launch {
+                            submitAdminIncidentReport(institution.serverUrl, authToken.orEmpty(), loc, notesClean, "Field Inspection")
+                                .onSuccess { saved ->
+                                    portalState.addAdminIncident(saved.copy(photoPath = photoCopy))
+                                    statusNote = "Synced report ${saved.id} to Help Desk."
+                                }
+                                .onFailure { err ->
+                                    portalState.addAdminIncident(localFallback)
+                                    statusNote = "Saved locally (server: ${err.message})"
+                                }
+                        }
+                    } else {
+                        portalState.addAdminIncident(localFallback)
+                        statusNote = "Logged report at $loc."
+                    }
+                },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (portalState.adminIncidents.isNotEmpty()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+            SettingsSectionEyebrow("Logged Today (${portalState.adminIncidents.size})")
+            Column(modifier = Modifier.fillMaxWidth()) {
+                portalState.adminIncidents.forEachIndexed { idx, inc ->
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(inc.location, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(inc.timestamp, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                        Text(inc.notes, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    if (idx < portalState.adminIncidents.lastIndex) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ── Dedicated Sub-Page 4: Reports & Campus Sharing ─────────────────────────
+
+@Composable
+private fun AdminReportsAndSharingPage(
+    account: PortalAccount,
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    portalState: PortalSessionState,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val connectLink = "koakademy://connect?server=${institution.serverUrl.ifBlank { "https://portal.school.edu" }}"
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    AdminSettingsSubPageScaffold(
+        title = "Reports & Sharing",
+        subtitle = "Briefing exports & campus onboarding",
+        onBack = onBack,
+    ) {
+        statusMessage?.let { msg ->
+            Surface(shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer, modifier = Modifier.padding(14.dp))
+            }
+        }
+
+        SettingsSectionEyebrow("Executive Exports")
+        EditorialSettingsMenuRow(
+            icon = Icons.Outlined.PictureAsPdf,
+            glyphShape = SquircleShape,
+            glyphContainer = colors.primaryContainer,
+            glyphTint = colors.onPrimaryContainer,
+            title = "Export Daily Briefing PDF",
+            subtitle = "Share campus operations snapshot via Viber, Email, or Drive",
+            onClick = {
+                platformActions.exportAndSharePdf(
+                    PdfDocumentSpec(
+                        fileName = "koakademy-campus-briefing.pdf",
+                        shareTitle = "${institution.name} Daily Briefing",
+                        eyebrow = "${institution.name.uppercase()} · DAILY BRIEFING",
+                        title = "Campus Operations Snapshot",
+                        subtitle = "${data.office} · ${data.term}",
+                        metaLeftLabel = "Administrator",
+                        metaLeftValue = account.name ?: account.id,
+                        metaRightLabel = "Online Now",
+                        metaRightValue = "${data.serverMetrics.onlineTotal} active",
+                        highlightLabel = "Tuition Collected",
+                        highlightValue = "${data.collectionRatePercent}%",
+                        columnLeftTitle = "Metric",
+                        columnMiddleTitle = "Detail",
+                        columnRightTitle = "Value",
+                        rows = listOf(
+                            PdfTableRow("Active Students", "${data.activeClasses} classes", "${data.activeStudents}"),
+                            PdfTableRow("Online Now", "Students · Faculty · Admins", "${data.serverMetrics.onlineTotal}"),
+                            PdfTableRow("Gate Scans Today", "${portalState.adminGateScans.size} on this phone", "${data.gateCheckInsToday + portalState.adminGateScans.size}"),
+                        ),
+                        footerNote = "Generated on mobile via KoAkademy Admin.",
+                    ),
+                )
+                platformActions.performHapticFeedback(HapticPattern.Success)
+                statusMessage = "Prepared daily briefing PDF."
+            },
+        )
+
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+        SettingsSectionEyebrow("Student & Faculty Onboarding")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Share,
+                glyphShape = CircleShape,
+                glyphContainer = colors.secondaryContainer,
+                glyphTint = colors.onSecondaryContainer,
+                title = "Share School Connect Link",
+                subtitle = "Send deep link so students connect to ${institution.name}",
+                onClick = {
+                    platformActions.shareText(
+                        title = "Connect to ${institution.name}",
+                        body = "Open KoAkademy Mobile and tap this link to connect:\n$connectLink",
+                    )
+                },
+            )
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.ContentCopy,
+                glyphShape = SquircleShape,
+                glyphContainer = colors.surfaceContainerHigh,
+                glyphTint = colors.primary,
+                title = "Copy Campus Deep Link",
+                subtitle = connectLink,
+                onClick = {
+                    platformActions.copyToClipboard("Campus connect link", connectLink)
+                    platformActions.performHapticFeedback(HapticPattern.Tick)
+                    statusMessage = "Copied connect link to clipboard."
+                },
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+// ── Dedicated Sub-Page 5: Key Offices, People & Directory ──────────────────
+
+private enum class OfficesDirectorySegment(val label: String) {
+    Offices("Key Offices"),
+    Dossiers("Students & Classes"),
+    Accounts("User Accounts"),
+}
+
+@Composable
+private fun AdminOfficesAndDirectoryPage(
+    data: AdminPortalData,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    portalState: PortalSessionState,
+    initialQuery: String = "",
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    var activeSegment by remember(initialQuery) {
+        mutableStateOf(if (initialQuery.isNotBlank()) OfficesDirectorySegment.Dossiers else OfficesDirectorySegment.Offices)
+    }
+
+    AdminSettingsSubPageScaffold(
+        title = "Offices & Directory",
+        subtitle = "${institution.name} contacts, dossiers & accounts",
+        onBack = onBack,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OfficesDirectorySegment.entries.forEach { seg ->
+                KoMorphChip(
+                    label = seg.label,
+                    selected = activeSegment == seg,
+                    onClick = { activeSegment = seg },
+                )
+            }
+        }
+
+        when (activeSegment) {
+            OfficesDirectorySegment.Offices -> {
+                SettingsSectionEyebrow("Direct Campus Contacts")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    data.keyContacts.forEachIndexed { idx, contact ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(contact.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(contact.role, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (contact.phone.isNotBlank()) {
+                                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(40.dp)) {
+                                        IconButton(onClick = { platformActions.openDialer(contact.phone) }) {
+                                            Icon(Icons.Outlined.Phone, contentDescription = "Call ${contact.name}", tint = colors.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                if (contact.email.isNotBlank()) {
+                                    Surface(shape = SquircleShape, color = colors.surfaceContainerHigh, modifier = Modifier.size(40.dp)) {
+                                        IconButton(onClick = { platformActions.openEmail(contact.email, subject = "[${institution.shortCode} Admin]") }) {
+                                            Icon(Icons.Outlined.Email, contentDescription = "Email ${contact.name}", tint = colors.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (idx < data.keyContacts.lastIndex) {
+                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            }
+
+            OfficesDirectorySegment.Dossiers -> {
+                AdminStudentsAndClassesSection(
+                    offlineRoster = data.offlineRoster,
+                    institution = institution,
+                    authToken = authToken,
+                    initialStudentQuery = initialQuery,
+                )
+            }
+
+            OfficesDirectorySegment.Accounts -> {
+                AdminUsersSection(
+                    users = data.managedUsers,
+                    institution = institution,
+                    authToken = authToken,
+                    portalState = portalState,
+                    offlineRoster = data.offlineRoster,
+                    initialQuery = initialQuery,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
