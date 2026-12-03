@@ -223,10 +223,6 @@ fun AdminOverviewScreen(
     var showTermSheet by remember { mutableStateOf(false) }
     var showCampusSheet by remember { mutableStateOf(false) }
     var activeTermContext by remember(data.termContext) { mutableStateOf(data.termContext) }
-    var broadcastTitle by remember { mutableStateOf("") }
-    var broadcastBody by remember { mutableStateOf("") }
-    var broadcastAudience by remember { mutableStateOf("All Students & Faculty") }
-    var broadcastUrgent by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     fun launchUniversalStudentScan() {
@@ -418,7 +414,7 @@ fun AdminOverviewScreen(
                     onClick = { showFinanceSheet = true },
                 )
                 KoMorphChip(
-                    label = "Broadcast",
+                    label = "Push Alerts",
                     icon = Icons.Outlined.Campaign,
                     selected = false,
                     onClick = { showBroadcastSheet = true },
@@ -671,126 +667,18 @@ fun AdminOverviewScreen(
         )
     }
 
-    // Progressive Disclosure Sheet 3: 1-Tap Voice Broadcast
+    // Progressive Disclosure Sheet 3: Admin Push Notification Studio & Templates
     if (showBroadcastSheet) {
-        KoBottomSheet(
-            onDismissRequest = { showBroadcastSheet = false },
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Send Campus Alert", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Surface(shape = SquircleShape, color = colors.primaryContainer, modifier = Modifier.size(44.dp)) {
-                        IconButton(
-                            onClick = {
-                                platformActions.captureVoiceInput(
-                                    prompt = "Speak your campus alert",
-                                    onResult = { spoken ->
-                                        broadcastBody = if (broadcastBody.isBlank()) spoken else "$broadcastBody $spoken"
-                                        if (broadcastTitle.isBlank()) broadcastTitle = spoken.split(' ').take(5).joinToString(" ")
-                                        platformActions.performHapticFeedback(HapticPattern.Tick)
-                                    },
-                                    onError = { msg -> statusBanner = msg },
-                                )
-                            },
-                        ) {
-                            Icon(Icons.Outlined.Mic, contentDescription = "Dictate alert", tint = colors.onPrimaryContainer)
-                        }
-                    }
-                }
-                val audiences = listOf("All Students & Faculty", "Students Only", "Faculty Only")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(audiences) { aud ->
-                        KoMorphChip(
-                            label = aud,
-                            selected = broadcastAudience == aud,
-                            onClick = { broadcastAudience = aud },
-                        )
-                    }
-                }
-                KoTextField(
-                    value = broadcastTitle,
-                    onValueChange = { broadcastTitle = it },
-                    label = "Headline",
-                    placeholder = "Campus Advisory",
-                    singleLine = true,
-                )
-                KoTextField(
-                    value = broadcastBody,
-                    onValueChange = { broadcastBody = it },
-                    label = "Message (or tap Mic to speak)",
-                    placeholder = "Type or dictate announcement…",
-                    singleLine = false,
-                    minLines = 3,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Mark as urgent", style = MaterialTheme.typography.bodyMedium)
-                    KoSwitch(checked = broadcastUrgent, onCheckedChange = { broadcastUrgent = it })
-                }
-                KoButton(
-                    text = "Send Alert Now",
-                    onClick = {
-                        val title = broadcastTitle.trim().ifEmpty { "Campus Advisory" }
-                        val body = broadcastBody.trim()
-                        if (body.isEmpty()) return@KoButton
-                        val audience = broadcastAudience
-                        val urgent = broadcastUrgent
-                        val localFallback = AdminBroadcastItem(
-                            id = "BC-${910 + portalState.adminBroadcasts.size}",
-                            title = title,
-                            message = body,
-                            audience = audience,
-                            urgent = urgent,
-                            sentAt = "Just now",
-                        )
-                        platformActions.performHapticFeedback(HapticPattern.Success)
-                        broadcastTitle = ""
-                        broadcastBody = ""
-                        broadcastUrgent = false
-                        showBroadcastSheet = false
-
-                        if (isLive) {
-                            scope.launch {
-                                sendAdminBroadcast(institution.serverUrl, authToken.orEmpty(), title, body, audience, urgent)
-                                    .onSuccess { created ->
-                                        portalState.addAdminBroadcast(created)
-                                        statusBanner = "Published campus alert: ${created.title}"
-                                    }
-                                    .onFailure { err ->
-                                        portalState.addAdminBroadcast(localFallback)
-                                        statusBanner = "Saved locally (server: ${err.message})"
-                                    }
-                            }
-                        } else {
-                            portalState.addAdminBroadcast(localFallback)
-                            platformActions.sendSampleReminder(
-                                title = "${if (urgent) "[URGENT] " else ""}$title",
-                                body = "$audience: $body",
-                                channelId = "ko_announcements",
-                                onStatus = { statusBanner = it },
-                            )
-                        }
-                    },
-                    variant = KoButtonVariant.Primary,
-                    size = KoButtonSize.Medium,
-                    leadingIcon = Icons.Outlined.Send,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        AdminPushStudioSheet(
+            institution = institution,
+            authToken = authToken,
+            isLive = isLive,
+            onDismiss = { showBroadcastSheet = false },
+            onBroadcastDispatched = { created, summary ->
+                portalState.addAdminBroadcast(created)
+                statusBanner = summary
+            },
+        )
     }
 
     // Progressive Disclosure Sheet 4: Expressive Finance Pulse
