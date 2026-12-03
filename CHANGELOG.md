@@ -7,6 +7,12 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.19] - 2026-12-03
+
+### Fixed
+- **admin**: Hoist Portal Maintenance Mode and failed-job count overrides into `PortalSessionState` so toggling Maintenance Mode or retrying failed jobs inside **System Operations** persists across navigation and immediately updates the **Tools & System** hub header and status badge (`3a7f295`)
+- **admin**: Switch the **Offices & Directory** segment chip strip to a horizontally scrollable `LazyRow` with concise labels (`Offices`, `Students & Classes`, `Accounts`) to prevent label truncation on phone widths
+
 ## [v0.5.18] - 2026-12-03
 
 ### What's New
