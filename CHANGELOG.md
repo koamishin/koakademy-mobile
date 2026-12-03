@@ -7,6 +7,13 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.20] - 2026-12-03
+
+### Bug Fixes
+- **grades**: Align Term GWA (`Sum(Grade × Units) / Sum(Graded Units)`) with KoAkademy server grading policy exemptions and add full 0–100 percentage scale support (`1fcd1d8`)
+  - Consume server-computed `term_gwa`, `term_graded_units`, and per-course `excluded_from_gwa` from `/api/v1/student/portal`, stop fabricating 3 units for unlinked subjects, skip excluded/zero-unit courses in local & simulated GWA, and display an `Excl. GWA` badge on exempted term subjects
+  - Make academic standing, GWA gauge fill, midterm-to-final trend/delta badges, best mark, course grade badge tones, and simulator stepping scale-aware for both 0–100 (`higher_is_better`) and 1.00–5.00 (`lower_is_better`) grading systems
+
 ## [v0.5.19] - 2026-12-03
 
 ### Fixed
@@ -247,7 +254,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.17...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...HEAD
+[v0.5.20]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.19...v0.5.20
 [v0.5.17]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.16...v0.5.17
 [v0.5.8]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.7...v0.5.8
 [v0.5.7]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.6...v0.5.7
