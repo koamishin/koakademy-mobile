@@ -58,6 +58,10 @@ dependencies {
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
+
+    androidTestImplementation(libs.androidx.testRunner)
+    androidTestImplementation(libs.androidx.testExt.junit)
+    androidTestImplementation(libs.junit)
 }
 
 android {
@@ -123,6 +127,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = brandVersionCode
         versionName = brandVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         manifestPlaceholders["brandAppName"] = brandAppName
         manifestPlaceholders["brandAppLinkHost"] = brandAppLinkHost

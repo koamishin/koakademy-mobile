@@ -91,6 +91,54 @@ data class CameraScanResult(
     val formatLabel: String = "QR / Barcode",
 )
 
+/** Compatibility report produced after inspecting a downloaded update APK against the installed app. */
+sealed interface UpdateApkInspection {
+    /** Same applicationId, compatible signing certificate, and non-downgrade version code. */
+    data class Compatible(
+        val path: String,
+        val packageName: String,
+        val versionName: String,
+        val versionCode: Long,
+    ) : UpdateApkInspection
+
+    /**
+     * Downloaded APK has a different Android applicationId (for example, migrating from a legacy ID
+     * to a new institutional package ID). Android installs it side-by-side rather than overwriting.
+     */
+    data class PackageIdChanged(
+        val path: String,
+        val currentPackageName: String,
+        val newPackageName: String,
+        val newAppLabel: String,
+        val newVersionName: String,
+        val sameSigningKey: Boolean,
+    ) : UpdateApkInspection
+
+    /**
+     * Downloaded APK shares the same applicationId but was signed with a different certificate.
+     * Android blocks in-place installation until the currently installed build is uninstalled once.
+     */
+    data class SigningKeyMismatch(
+        val path: String,
+        val packageName: String,
+        val newVersionName: String,
+    ) : UpdateApkInspection
+
+    /**
+     * Downloaded APK shares the same applicationId but has a lower versionCode than the installed build.
+     */
+    data class VersionDowngrade(
+        val path: String,
+        val packageName: String,
+        val currentVersionCode: Long,
+        val newVersionCode: Long,
+        val newVersionName: String,
+    ) : UpdateApkInspection
+
+    /** File is missing, corrupted, or not a valid Android package archive. */
+    data class Invalid(val reason: String) : UpdateApkInspection
+}
+
 /** Platform-native mobile actions behind a KMP expect/actual boundary. */
 interface PlatformActions {
     fun isNetworkAvailable(): Boolean = true
@@ -206,8 +254,37 @@ interface PlatformActions {
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): String? = null
 
+    /** Inspects a downloaded APK against this installed build for package ID, signing key, and version compatibility. */
+    fun inspectDownloadedUpdateApk(path: String): UpdateApkInspection =
+        UpdateApkInspection.Compatible(path = path, packageName = "", versionName = "", versionCode = 0L)
+
     /** Hands a downloaded APK to the system package installer. */
-    fun installUpdateApk(path: String, onStatus: (String) -> Unit = {}) {}
+    fun installUpdateApk(
+        path: String,
+        allowDifferentPackage: Boolean = false,
+        onStatus: (String) -> Unit = {},
+    ) {}
+
+    /**
+     * Copies a downloaded APK into the device's public Downloads folder so it survives uninstalling
+     * the current app during a signing-key or package-ID migration. Returns a user-facing location label or null.
+     */
+    suspend fun saveUpdateApkToDownloads(path: String, suggestedFileName: String): String? = null
+
+    /** Opens the system Downloads / Files viewer so the user can tap a saved update APK. */
+    fun openDownloadsFolder(): Boolean = false
+
+    /** Opens Android's uninstall confirmation dialog (or App Info) for the currently running app. */
+    fun requestUninstallCurrentApp(onStatus: (String) -> Unit = {}) {}
+
+    /** Returns true when another package (such as a newly migrated applicationId) is installed on this device. */
+    fun isPackageInstalled(packageName: String): Boolean = false
+
+    /** Launches an installed package by its Android applicationId. Returns true if launched. */
+    fun launchInstalledPackage(packageName: String): Boolean = false
+
+    /** Returns this installed app's Android applicationId (empty on non-Android targets). */
+    fun currentAppPackageName(): String = ""
 
     /** Plays a tactile haptic waveform (eyes-free confirmation for gate scans and approvals). */
     fun performHapticFeedback(pattern: HapticPattern) {}

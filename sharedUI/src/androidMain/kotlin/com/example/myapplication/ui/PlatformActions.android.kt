@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.DownloadManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
@@ -13,9 +14,11 @@ import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -38,6 +41,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.util.Base64
@@ -47,6 +51,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.WindowManager
@@ -82,6 +87,7 @@ import com.example.myapplication.server.buildNtfyPollUrl
 import com.example.myapplication.server.matchLauncherIconVariant
 import com.example.myapplication.server.parseConnectDeepLink
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicInteger
@@ -128,19 +134,23 @@ private class AndroidPlatformActions(
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(true)
 
-    private fun startSafely(intent: Intent, withChooserTitle: String? = null) {
+    private fun startSafelyWithResult(intent: Intent, withChooserTitle: String? = null): Boolean {
         val target = if (withChooserTitle != null) {
             Intent.createChooser(intent, withChooserTitle)
         } else {
             intent
         }
         val act = activity
-        if (act == null) {
+        return if (act == null) {
             target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(target) }
+            runCatching { context.startActivity(target) }.isSuccess
         } else {
-            runCatching { act.startActivity(target) }
+            runCatching { act.startActivity(target) }.isSuccess
         }
+    }
+
+    private fun startSafely(intent: Intent, withChooserTitle: String? = null) {
+        startSafelyWithResult(intent, withChooserTitle)
     }
 
     override fun shareText(title: String, body: String) {
@@ -1114,9 +1124,11 @@ private class AndroidPlatformActions(
                 if (total > 0 && done != total) return@runCatching null
                 onProgress(done, if (total > 0) total else done)
                 if (!part.renameTo(target)) return@runCatching null
-                // Safety: must be an APK for THIS app (so white-label builds only accept their own package).
-                val archive = context.packageManager.getPackageArchiveInfo(target.absolutePath, 0)
-                if (archive == null || archive.packageName != context.packageName) {
+                // Verify the downloaded file is a valid Android APK package.
+                // Compatibility (same vs changed applicationId, signing key, versionCode) is classified
+                // by inspectDownloadedUpdateApk() so credential changes get a guided migration flow.
+                val archive = AndroidUpdateInspector.getArchivePackageInfo(context, target.absolutePath, 0)
+                if (archive == null || archive.packageName.isNullOrBlank()) {
                     target.delete()
                     return@runCatching null
                 }
@@ -1131,31 +1143,51 @@ private class AndroidPlatformActions(
         }
     }
 
-    override fun installUpdateApk(path: String, onStatus: (String) -> Unit) {
+    override fun currentAppPackageName(): String = context.packageName
+
+    override fun inspectDownloadedUpdateApk(path: String): UpdateApkInspection =
+        AndroidUpdateInspector.inspectApkFile(context, path)
+
+    override fun installUpdateApk(
+        path: String,
+        allowDifferentPackage: Boolean,
+        onStatus: (String) -> Unit,
+    ) {
+        when (val inspection = inspectDownloadedUpdateApk(path)) {
+            is UpdateApkInspection.Invalid -> {
+                onStatus(inspection.reason)
+                return
+            }
+
+            is UpdateApkInspection.SigningKeyMismatch -> {
+                onStatus(
+                    "This release is signed with a different publisher key. Save the APK to Downloads, uninstall this build once, then install the saved APK.",
+                )
+                return
+            }
+
+            is UpdateApkInspection.VersionDowngrade -> {
+                onStatus(
+                    "This release has a lower Android version code (${inspection.newVersionCode}) than the installed build (${inspection.currentVersionCode}). Uninstall this build first, then install the saved APK.",
+                )
+                return
+            }
+
+            is UpdateApkInspection.PackageIdChanged -> {
+                if (!allowDifferentPackage) {
+                    onStatus(
+                        "This release uses a new app ID (${inspection.newPackageName}). Confirm the side-by-side migration step to install it.",
+                    )
+                    return
+                }
+            }
+
+            is UpdateApkInspection.Compatible -> Unit
+        }
+
         val file = File(path)
-        if (!file.exists()) {
-            onStatus("The downloaded update file is missing. Please download it again.")
-            return
-        }
-        val signatureMismatch = runCatching {
-            val flags = PackageManager.GET_SIGNING_CERTIFICATES
-            val installedInfo = context.packageManager.getPackageInfo(context.packageName, flags)
-            val archiveInfo = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
-            val installedSigs = installedInfo?.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-            val archiveSigs = archiveInfo?.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-            installedSigs != null && archiveSigs != null && installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() &&
-                installedSigs.intersect(archiveSigs).isEmpty()
-        }.getOrDefault(false)
-
-        if (signatureMismatch) {
-            onStatus(
-                "SIGNING_MISMATCH: This installed build uses a different signing key (for example a local debug build or an older throwaway-signed APK) than the GitHub Release APK. Android blocks overwriting across different keys — uninstall this build once and install the release APK, and all future updates will install in place.",
-            )
-            return
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            onStatus("Allow \"Install unknown apps\" for this app in Settings, then return and tap Install now.")
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            onStatus("Allow \"Install unknown apps\" for this app in Settings, then return and tap Install.")
             startSafely(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
             )
@@ -1168,8 +1200,65 @@ private class AndroidPlatformActions(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startSafely(intent)
+            if (!startSafelyWithResult(intent)) {
+                onStatus("Could not launch Android's package installer on this device.")
+            }
         }.onFailure { onStatus("Could not open the Android package installer: ${it.message}") }
+    }
+
+    override suspend fun saveUpdateApkToDownloads(
+        path: String,
+        suggestedFileName: String,
+    ): String? = AndroidUpdateInspector.exportApkToDownloads(context, path, suggestedFileName)
+
+    override fun openDownloadsFolder(): Boolean {
+        val primary = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startSafelyWithResult(primary)) return true
+
+        val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                Uri.parse("content://com.android.externalstorage.documents/document/primary:Download"),
+                "vnd.android.document/directory",
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startSafelyWithResult(fallback)
+    }
+
+    override fun requestUninstallCurrentApp(onStatus: (String) -> Unit) {
+        val deleteIntent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startSafelyWithResult(deleteIntent)) {
+            onStatus("Confirm uninstall in Android's dialog, then install the update APK from your Downloads folder.")
+            return
+        }
+        val settingsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startSafelyWithResult(settingsIntent)) {
+            onStatus("Opened App Info — tap Uninstall, then open the update APK from your Downloads folder.")
+        } else {
+            onStatus("Uninstall this app from Android Settings → Apps, then install the update APK from Downloads.")
+        }
+    }
+
+    override fun isPackageInstalled(packageName: String): Boolean =
+        AndroidUpdateInspector.isPackageInstalled(context, packageName)
+
+    override fun launchInstalledPackage(packageName: String): Boolean {
+        val clean = packageName.trim()
+        if (clean.isEmpty()) return false
+        val launchIntent = runCatching {
+            context.packageManager.getLaunchIntentForPackage(clean)
+        }.getOrNull() ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return startSafelyWithResult(launchIntent)
     }
 
     override fun performHapticFeedback(pattern: HapticPattern) {
@@ -1611,5 +1700,174 @@ actual fun rememberPlatformActions(): PlatformActions {
                 activeScanSession = session
             },
         )
+    }
+}
+
+/**
+ * Android-native APK inspection, MediaStore Downloads export, and sibling package detection helpers
+ * used by [AndroidPlatformActions] and verified directly in Android instrumentation tests.
+ */
+object AndroidUpdateInspector {
+    internal fun getInstalledPackageInfo(context: Context, packageName: String, flags: Int): PackageInfo? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(flags.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, flags)
+        }
+    }.getOrNull()
+
+    internal fun getArchivePackageInfo(context: Context, path: String, flags: Int): PackageInfo? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(
+                path,
+                PackageManager.PackageInfoFlags.of(flags.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(path, flags)
+        }
+    }.getOrNull()
+
+    private fun extractSigningFingerprints(info: PackageInfo?): Set<String> {
+        val signingInfo = info?.signingInfo ?: return emptySet()
+        val signers = buildList {
+            signingInfo.apkContentsSigners?.let { addAll(it) }
+            if (!signingInfo.hasMultipleSigners()) {
+                signingInfo.signingCertificateHistory?.let { addAll(it) }
+            }
+        }
+        return signers.map { it.toCharsString() }.filter { it.isNotBlank() }.toSet()
+    }
+
+    fun inspectApkFile(context: Context, path: String): UpdateApkInspection {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) {
+            return UpdateApkInspection.Invalid("The downloaded update file is missing. Please download it again.")
+        }
+        val archiveInfo = getArchivePackageInfo(context, file.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: getArchivePackageInfo(context, file.absolutePath, 0)
+            ?: return UpdateApkInspection.Invalid("The downloaded file isn't a valid Android APK package.")
+
+        val archivePackage = archiveInfo.packageName?.trim().orEmpty()
+        if (archivePackage.isEmpty()) {
+            return UpdateApkInspection.Invalid("The downloaded APK doesn't declare an Android package ID.")
+        }
+        val archiveVersionName = archiveInfo.versionName?.trim().orEmpty()
+        val archiveVersionCode = archiveInfo.longVersionCode
+        val archiveAppLabel = runCatching {
+            val appInfo = archiveInfo.applicationInfo ?: return@runCatching ""
+            appInfo.sourceDir = file.absolutePath
+            appInfo.publicSourceDir = file.absolutePath
+            context.packageManager.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
+        }.getOrDefault("").ifBlank { archivePackage }
+
+        val installedInfo = getInstalledPackageInfo(context, context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: getInstalledPackageInfo(context, context.packageName, 0)
+        val installedSigs = extractSigningFingerprints(installedInfo)
+        val archiveSigs = extractSigningFingerprints(archiveInfo)
+        val keysMismatch = installedSigs.isNotEmpty() &&
+            archiveSigs.isNotEmpty() &&
+            installedSigs.intersect(archiveSigs).isEmpty()
+
+        if (archivePackage != context.packageName) {
+            return UpdateApkInspection.PackageIdChanged(
+                path = file.absolutePath,
+                currentPackageName = context.packageName,
+                newPackageName = archivePackage,
+                newAppLabel = archiveAppLabel,
+                newVersionName = archiveVersionName,
+                sameSigningKey = !keysMismatch,
+            )
+        }
+
+        if (keysMismatch) {
+            return UpdateApkInspection.SigningKeyMismatch(
+                path = file.absolutePath,
+                packageName = archivePackage,
+                newVersionName = archiveVersionName,
+            )
+        }
+
+        val installedVersionCode = installedInfo?.longVersionCode ?: 0L
+        if (installedVersionCode > 0L && archiveVersionCode in 1L until installedVersionCode) {
+            return UpdateApkInspection.VersionDowngrade(
+                path = file.absolutePath,
+                packageName = archivePackage,
+                currentVersionCode = installedVersionCode,
+                newVersionCode = archiveVersionCode,
+                newVersionName = archiveVersionName,
+            )
+        }
+
+        return UpdateApkInspection.Compatible(
+            path = file.absolutePath,
+            packageName = archivePackage,
+            versionName = archiveVersionName,
+            versionCode = archiveVersionCode,
+        )
+    }
+
+    suspend fun exportApkToDownloads(
+        context: Context,
+        path: String,
+        suggestedFileName: String,
+    ): String? = withContext(Dispatchers.IO) {
+        val source = File(path)
+        if (!source.exists() || !source.isFile) return@withContext null
+
+        val cleanName = suggestedFileName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+            .trim('-', '.')
+            .replace(Regex("-+(\\.apk)$", RegexOption.IGNORE_CASE), "$1")
+            .ifBlank { "KoAkademy-update.apk" }
+            .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+
+        runCatching {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, cleanName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching null
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(source).use { input ->
+                        input.copyTo(output, bufferSize = 64 * 1024)
+                    }
+                } ?: error("Couldn't open Downloads output stream")
+
+                val readyValues = ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }
+                resolver.update(uri, readyValues, null, null)
+
+                val actualName = runCatching {
+                    resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: cleanName
+
+                "Downloads/$actualName"
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+        }.getOrNull()
+    }
+
+    fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        val clean = packageName.trim()
+        if (clean.isEmpty()) return false
+        return getInstalledPackageInfo(context, clean, 0) != null ||
+            runCatching { context.packageManager.getLaunchIntentForPackage(clean) != null }.getOrDefault(false)
     }
 }

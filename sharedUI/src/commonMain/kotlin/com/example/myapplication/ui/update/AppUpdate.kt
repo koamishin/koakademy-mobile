@@ -13,6 +13,21 @@ data class AppUpdateInfo(
     val notes: String,
     val pageUrl: String,
     val repoSlug: String = "",
+    val apkFileName: String = "",
+)
+
+/** Pre-download migration hint extracted from GitHub Release notes when an update changes app credentials. */
+enum class UpdateMigrationKind {
+    PackageIdChange,
+    SigningKeyChange,
+    CleanReinstall,
+}
+
+data class UpdateMigrationHint(
+    val kind: UpdateMigrationKind,
+    val title: String,
+    val summary: String,
+    val newPackageId: String? = null,
 )
 
 /** Outcome of querying GitHub Releases for an update. */
@@ -130,6 +145,7 @@ private fun parseReleaseObj(root: KoJson.Obj, repoSlug: String = ""): AppUpdateI
         notes = root.str("body").orEmpty().trim(),
         pageUrl = root.str("html_url").orEmpty(),
         repoSlug = repoSlug,
+        apkFileName = asset.str("name")?.trim().orEmpty(),
     )
 }
 
@@ -481,4 +497,138 @@ fun parseReleaseNotesMarkdown(raw: String): ParsedReleaseNotes {
 
     flushSection()
     return ParsedReleaseNotes(sections = sections, fullChangelogUrl = fullChangelogUrl)
+}
+
+private val unsafeFileNameCharsRegex = Regex("""[^A-Za-z0-9._-]+""")
+private val migrationMarkerRegex = Regex(
+    """<!--\s*koakademy-migration\s*:\s*([a-z0-9_-]+)(?:\s+([^>]*?))?\s*-->""",
+    RegexOption.IGNORE_CASE,
+)
+private val migrationNewPkgRegex = Regex(
+    """(?:^|\s)(?:new|package|id|target)\s*=\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Returns a clean, filesystem-safe `.apk` filename suitable for exporting to the device's public
+ * Downloads folder so the installer survives uninstalling the current build.
+ */
+fun suggestedDownloadFileName(info: AppUpdateInfo): String {
+    val rawName = info.apkFileName
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .trim()
+    val base = if (rawName.isNotBlank()) {
+        rawName
+    } else {
+        val safeVersion = info.versionName.trim().ifBlank { info.tag.trim().trimStart('v', 'V') }
+        if (safeVersion.isNotBlank()) "KoAkademy-v$safeVersion.apk" else "KoAkademy-update.apk"
+    }
+    val sanitized = unsafeFileNameCharsRegex.replace(base, "-").trim('-', '.')
+        .replace(Regex("""-+(\.apk)$""", RegexOption.IGNORE_CASE), "$1")
+        .ifBlank { "KoAkademy-update.apk" }
+    return if (sanitized.endsWith(".apk", ignoreCase = true)) sanitized else "$sanitized.apk"
+}
+
+/**
+ * Inspects GitHub release notes for an upfront migration notice (before downloading the APK).
+ *
+ * Release authors can embed an invisible HTML marker in the release body:
+ * - `<!-- koakademy-migration: package_id new=ph.edu.dccp.mobile -->`
+ * - `<!-- koakademy-migration: signing_key -->`
+ * - `<!-- koakademy-migration: clean_reinstall -->`
+ *
+ * When `new=<packageId>` matches [currentPackageId], the notice is suppressed automatically so users
+ * who are already on the new package ID are not shown an unnecessary warning.
+ */
+fun detectReleaseMigrationHint(
+    notes: String,
+    currentPackageId: String = "",
+): UpdateMigrationHint? {
+    if (notes.isBlank()) return null
+
+    val marker = migrationMarkerRegex.find(notes)
+    if (marker != null) {
+        val kindToken = marker.groupValues[1].trim().lowercase()
+        val attrs = marker.groupValues.getOrElse(2) { "" }
+        val targetPkg = migrationNewPkgRegex.find(attrs)?.groupValues?.getOrNull(1)?.trim()
+
+        if (!targetPkg.isNullOrBlank() &&
+            currentPackageId.isNotBlank() &&
+            currentPackageId.equals(targetPkg, ignoreCase = true)
+        ) {
+            return null
+        }
+
+        return when (kindToken) {
+            "package_id", "package-id", "app_id", "app-id", "application_id" -> UpdateMigrationHint(
+                kind = UpdateMigrationKind.PackageIdChange,
+                title = "New app identity in this release",
+                summary = if (!targetPkg.isNullOrBlank()) {
+                    "This release migrates the app ID to $targetPkg. We'll install the new app alongside this one and guide you to switch cleanly."
+                } else {
+                    "This release uses a new Android app ID. We'll install the new app alongside this one and guide you to switch cleanly."
+                },
+                newPackageId = targetPkg,
+            )
+
+            "signing_key", "signing-key", "keystore", "certificate" -> UpdateMigrationHint(
+                kind = UpdateMigrationKind.SigningKeyChange,
+                title = "One-time clean reinstall required",
+                summary = "This release is signed with a new publisher certificate. We'll save the APK to Downloads first, then walk you through uninstalling this build and installing the new one.",
+            )
+
+            "clean_reinstall", "clean-reinstall", "reinstall" -> UpdateMigrationHint(
+                kind = UpdateMigrationKind.CleanReinstall,
+                title = "Clean reinstall required",
+                summary = "This update changes app installation credentials and cannot overwrite the current build in place. We'll save the installer to Downloads and guide you step by step.",
+            )
+
+            else -> null
+        }
+    }
+
+    val normalized = notes.lowercase()
+    return when {
+        listOf(
+            "new package id",
+            "package id changed",
+            "application id changed",
+            "applicationid changed",
+            "app id changed",
+            "different package id",
+            "new app id",
+        ).any { it in normalized } -> UpdateMigrationHint(
+            kind = UpdateMigrationKind.PackageIdChange,
+            title = "New app identity in this release",
+            summary = "This release mentions a new Android app ID. After download, we'll guide you to install the new app side-by-side and remove this older version.",
+        )
+
+        listOf(
+            "different signing key",
+            "new signing key",
+            "signing key changed",
+            "keystore changed",
+            "signing certificate changed",
+        ).any { it in normalized } -> UpdateMigrationHint(
+            kind = UpdateMigrationKind.SigningKeyChange,
+            title = "One-time clean reinstall required",
+            summary = "This release uses a new signing key. We'll save the APK to your Downloads folder first so you won't lose it when uninstalling this older build.",
+        )
+
+        listOf(
+            "reinstall required",
+            "clean reinstall",
+            "uninstall the old",
+            "uninstall previous",
+            "uninstall the current",
+            "must uninstall",
+        ).any { it in normalized } -> UpdateMigrationHint(
+            kind = UpdateMigrationKind.CleanReinstall,
+            title = "Clean reinstall required",
+            summary = "This update requires removing the old app before installing. We'll keep the installer safely in Downloads and guide you through every step.",
+        )
+
+        else -> null
+    }
 }

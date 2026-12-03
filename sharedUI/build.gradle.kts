@@ -61,6 +61,8 @@ kotlin {
         }
         getByName("androidDeviceTest").dependencies {
             implementation(libs.androidx.testRunner)
+            implementation(libs.androidx.testExt.junit)
+            implementation(libs.kotlin.test)
         }
     }
 }

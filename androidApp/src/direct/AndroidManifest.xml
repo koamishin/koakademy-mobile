@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only direct/GitHub-distributed APKs self-update in-app; Google Play AABs omit this permission. -->
+    <!-- Only direct/GitHub-distributed APKs self-update in-app; Google Play AABs omit these permissions. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- Lets the direct updater detect and open a newly installed migrated package ID on Android 11+. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="koakademy" />
+        </intent>
+    </queries>
 
 </manifest>

@@ -159,4 +159,83 @@ class AppUpdateTest {
             parsed.fullChangelogUrl,
         )
     }
+
+    @Test
+    fun extractsApkFileNameAndSanitizesDownloadFileName() {
+        val json = """{"tag_name":"v0.6.0","draft":false,"prerelease":false,"html_url":"https://github.com/o/r/releases/tag/v0.6.0","body":"Notes",
+            "assets":[{"name":"DCCP Hub v0.6.0 (release).apk","browser_download_url":"https://x/dccp.apk","size":4096}]}"""
+        val info = assertNotNull(parseLatestRelease(json, "dccp/hub"))
+        assertEquals("DCCP Hub v0.6.0 (release).apk", info.apkFileName)
+        assertEquals("DCCP-Hub-v0.6.0-release.apk", suggestedDownloadFileName(info))
+
+        val fallback = AppUpdateInfo(
+            tag = "v0.6.1",
+            versionName = "0.6.1",
+            apkUrl = "https://x/app.apk",
+            sizeBytes = 1024L,
+            notes = "",
+            pageUrl = "",
+            apkFileName = "",
+        )
+        assertEquals("KoAkademy-v0.6.1.apk", suggestedDownloadFileName(fallback))
+
+        val traversal = fallback.copy(apkFileName = "../../weird folder/app release")
+        assertEquals("app-release.apk", suggestedDownloadFileName(traversal))
+    }
+
+    @Test
+    fun detectsExplicitMigrationMarkersAndSuppressesWhenAlreadyOnTargetPackage() {
+        val notes = """
+            <!-- koakademy-migration: package_id new=ph.edu.dccp.mobile -->
+            ## What's New
+            - Switched to official campus package ID
+        """.trimIndent()
+
+        val hintForOldApp = assertNotNull(detectReleaseMigrationHint(notes, currentPackageId = "ph.edu.dccp.hub"))
+        assertEquals(UpdateMigrationKind.PackageIdChange, hintForOldApp.kind)
+        assertEquals("ph.edu.dccp.mobile", hintForOldApp.newPackageId)
+        assertTrue(hintForOldApp.summary.contains("ph.edu.dccp.mobile"))
+
+        // Already migrated users shouldn't see an unnecessary migration warning.
+        assertNull(detectReleaseMigrationHint(notes, currentPackageId = "ph.edu.dccp.mobile"))
+        assertNull(detectReleaseMigrationHint(notes, currentPackageId = "PH.EDU.DCCP.MOBILE"))
+
+        // And the HTML marker stays invisible in What's New bullets.
+        val parsed = parseReleaseNotesMarkdown(notes)
+        assertEquals(1, parsed.sections.size)
+        assertEquals(1, parsed.sections[0].items.size)
+        assertEquals("Switched to official campus package ID", parsed.sections[0].items[0].text)
+
+        val signingHint = assertNotNull(
+            detectReleaseMigrationHint("<!-- koakademy-migration: signing_key -->\n- New release keystore"),
+        )
+        assertEquals(UpdateMigrationKind.SigningKeyChange, signingHint.kind)
+
+        val cleanHint = assertNotNull(
+            detectReleaseMigrationHint("<!-- koakademy-migration: clean_reinstall -->\n- Major upgrade"),
+        )
+        assertEquals(UpdateMigrationKind.CleanReinstall, cleanHint.kind)
+    }
+
+    @Test
+    fun detectsNaturalLanguageMigrationHintsAndIgnoresNormalReleases() {
+        val pkgHint = assertNotNull(
+            detectReleaseMigrationHint("This update uses a new package ID so install alongside the old app."),
+        )
+        assertEquals(UpdateMigrationKind.PackageIdChange, pkgHint.kind)
+
+        val keyHint = assertNotNull(
+            detectReleaseMigrationHint("Note: Signed with a different signing key for production releases."),
+        )
+        assertEquals(UpdateMigrationKind.SigningKeyChange, keyHint.kind)
+
+        val reinstallHint = assertNotNull(
+            detectReleaseMigrationHint("Clean reinstall required for older beta installs."),
+        )
+        assertEquals(UpdateMigrationKind.CleanReinstall, reinstallHint.kind)
+
+        assertNull(
+            detectReleaseMigrationHint("## What's New\n- Faster timetable loading\n- Updated grade badges"),
+        )
+    }
 }
