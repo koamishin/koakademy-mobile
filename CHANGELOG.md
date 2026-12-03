@@ -7,6 +7,13 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.13] - 2026-12-03
+
+### What's New
+- **notifications**: Add Firebase Cloud Messaging (FCM) push notifications (`KoFirebasePush`) with device token registration/revocation, notification tap routing, and Profile push-notification controls (`6e6a74f`)
+- **reminders**: Add scheduled local class reminders with boot/reschedule recovery (`KoAkademyReminderReceiver`) and unit tests (`ClassReminderSchedulerTest`)
+- **ci**: Support optional `GOOGLE_SERVICES_JSON` / `GOOGLE_SERVICES_JSON_BASE64` secrets in white-label workflows (`build-branded.yml`, `sync-release.yml`, and the white-label release template) with package-name validation, conditional `com.google.gms.google-services` plugin activation, and UTF-8 BOM handling when loading `brand.properties`
+
 ## [v0.5.12] - 2026-12-03
 
 ### Security
