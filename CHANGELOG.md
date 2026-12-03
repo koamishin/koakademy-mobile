@@ -7,6 +7,12 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.18] - 2026-12-03
+
+### What's New
+- **admin**: Revamp the Admin **Tools** tab into a minimal, cardless Material 3 Expressive **Tools & System** Settings hub (`AdminToolsSettingsHubScreen`) with organic `MaterialShapes` icon glyphs, hairline inset dividers, live portal status indicator, and a connected split quick-action dock (**Scan ID** + **Push Studio**) (`35d95fe`)
+- **admin**: Organize institution-wide **System Settings** separately from personal Account Settings, with every menu item opening its own dedicated full-screen management page (`AdminToolDetailPageHost`) with Back navigation: **Push Notifications & Templates**, **Reports & Campus Sharing**, **Gate & ID Verification**, **Grade Release Publishing**, **Field Issue Reporter**, **Campus AI Assistant**, **System Operations** (Maintenance Mode, campus feature toggles, and server/queue health), and **Offices, People & Directory**
+
 ## [v0.5.17] - 2026-12-03
 
 ### What's New
