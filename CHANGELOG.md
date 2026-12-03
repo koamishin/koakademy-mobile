@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.17] - 2026-12-03
+
+### What's New
+- **updater**: Add guided credential-migration prompts in the Material 3 Expressive in-app updater (`AppUpdateHost`, `AndroidUpdateInspector`) for App ID changes, signing-key changes, and version-code mismatches (`f68c606`)
+  - **App ID (`applicationId`) changes**: Install the new app side-by-side without deleting the APK, auto-detect installation on `ON_RESUME` via direct-flavor `<queries>`, and provide 1-tap **Open New App** and **Uninstall Old App** actions
+  - **Signing key & version-code mismatches**: Automatically export the downloaded APK to public `Downloads/` via `MediaStore.Downloads` so the installer survives uninstall, paired with a 3-step clean reinstall checklist, 1-tap **Uninstall This App**, and **Downloads** / **Release Page** shortcuts
+  - **Pre-download warnings & cleaner notes**: Support hidden release-note migration markers (`<!-- koakademy-migration: package_id new=... -->`, `signing_key`, `clean_reinstall`) that auto-suppress for already-migrated installs, and render structured What's New bullets while keeping `REQUEST_DELETE_PACKAGES` and `<queries>` strictly scoped to the `direct` flavor
+
 ## [v0.5.16] - 2026-12-03
 
 ### Fixed
@@ -227,7 +235,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.17...HEAD
+[v0.5.17]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.16...v0.5.17
 [v0.5.8]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.7...v0.5.8
 [v0.5.7]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.6...v0.5.7
 [v0.5.6]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.5...v0.5.6
