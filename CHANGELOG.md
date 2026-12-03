@@ -7,6 +7,13 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.12] - 2026-12-03
+
+### Security
+- **storage**: Encrypt stored Sanctum bearer tokens and cached portal JSON at rest using hardware-backed Android Keystore AES-256-GCM (`SecureTokenCipher`) with transparent legacy migration, and disable Android Auto Backup / device transfer of preferences (`android:allowBackup="false"`, `backup_rules.xml`, `data_extraction_rules.xml`)
+- **auth**: Add RFC 7636 PKCE (`S256`) binding for mobile Custom Tab OAuth code exchange and SHA-256 cryptographic `nonce` replay protection for native Google Credential Manager sign-in
+- **transport**: Enforce HTTPS for non-local hosts across URL normalization, API requests, self-updater redirect hops, and Pusher WebSockets; replace automatic `HttpURLConnection` redirect following with same-origin GET-only redirect handling that strips `Authorization: Bearer` off `/api/`; add TLS hostname verification (`endpointIdentificationAlgorithm = "HTTPS"` + `HostnameVerifier`) and same-origin `auth_endpoint` checks on the Pusher realtime socket
+
 ## [v0.5.8] - 2026-12-02
 
 ### What's New
