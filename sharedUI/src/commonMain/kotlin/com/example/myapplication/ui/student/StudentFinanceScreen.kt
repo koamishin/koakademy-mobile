@@ -40,18 +40,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,6 +99,7 @@ import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
+import com.example.myapplication.ui.DownloadedOfficialFinancePdf
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.StudentTuitionUpdateRequestItem
@@ -104,8 +112,12 @@ import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoProgressTrack
 import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.downloadOfficialAssessmentPdf
+import com.example.myapplication.ui.downloadOfficialReceiptPdf
 import com.example.myapplication.ui.fetchStudentTuitionUpdateRequests
 import com.example.myapplication.ui.formatTuitionPeriodLabel
+import com.example.myapplication.ui.issueAndDownloadOfficialSoaPdf
 import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.PortalPage
@@ -178,6 +190,10 @@ fun StudentFinanceScreen(
     var copiedAccountId by remember { mutableStateOf(false) }
     var selectedPaymentRef by rememberSaveable { mutableStateOf<String?>(null) }
     var activeSoaTermId by rememberSaveable { mutableStateOf<String?>(null) }
+    var assessmentDownloading by remember { mutableStateOf(false) }
+    var documentBannerMessage by remember { mutableStateOf<String?>(null) }
+    var receiptDownloading by remember { mutableStateOf(false) }
+    var receiptDownloadError by remember { mutableStateOf<String?>(null) }
 
     // Tuition Update Requests state (live API when connected, interactive sample board in Demo mode)
     val demoBoard = remember(billingTerms) { sampleStudentTuitionUpdateRequestsBoard(billingTerms) }
@@ -215,6 +231,51 @@ fun StudentFinanceScreen(
         ?: data.payments.firstOrNull { it.reference == selectedPaymentRef }
     val activeSoaTerm = activeSoaTermId?.let { id ->
         billingTerms.firstOrNull { it.id == id } ?: activeTerm
+    }
+
+    if (!data.financeEnabled) {
+        PortalPage(innerPadding) {
+            Text(
+                text = "Finance",
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.onBackground,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = NotchShape,
+                color = colors.surfaceContainerLow,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = SquircleShape,
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceVariant,
+                        modifier = Modifier.size(52.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Text(
+                        text = "Student Finance is currently unavailable",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Your institution has temporarily disabled Tuition & Fees access for your account. Please contact the Finance Office or Registrar for assistance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
     }
 
     PortalPage(innerPadding) {
@@ -291,6 +352,41 @@ fun StudentFinanceScreen(
             }
         }
 
+        // Active Campus / Finance Hold Banner (also surfaced on Finance tab where students check holds)
+        data.holdNote?.takeIf { it.isNotBlank() }?.let { hold ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.errorContainer,
+                contentColor = colors.onErrorContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Account hold notice",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = hold,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+
         // 2. Breathable Minimalist Material 3 Expressive Balance Hero (zero nested boxes)
         AnimatedContent(
             targetState = activeTerm,
@@ -341,6 +437,99 @@ fun StudentFinanceScreen(
                 leadingIcon = Icons.Outlined.EditNote,
                 modifier = Modifier.weight(1.15f),
             )
+        }
+
+        // Official Enrollment Assessment Form PDF shortcut (when published on server)
+        if (isLive && activeTerm.hasAssessmentPdf) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(enabled = !assessmentDownloading) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        documentBannerMessage = null
+                        assessmentDownloading = true
+                        scope.launch {
+                            when (
+                                val res = downloadOfficialAssessmentPdf(
+                                    serverUrl = institution.serverUrl,
+                                    bearerToken = authToken.orEmpty(),
+                                    schoolYear = activeTerm.schoolYear,
+                                    semester = activeTerm.semester,
+                                    enrollmentId = activeTerm.enrollmentId,
+                                )
+                            ) {
+                                is KoApiResult.Success -> {
+                                    platformActions.openPdfBytesInViewer(res.value.fileName, res.value.bytes)
+                                }
+                                is KoApiResult.Failure -> {
+                                    documentBannerMessage = res.message
+                                }
+                            }
+                            assessmentDownloading = false
+                        }
+                    },
+                shape = RoundedCornerShape(20.dp),
+                color = colors.secondaryContainer.copy(alpha = 0.65f),
+                contentColor = colors.onSecondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = SquircleShape,
+                        color = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (assessmentDownloading) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (assessmentDownloading) "Downloading Assessment Form…" else "Official Assessment Form PDF",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Verified enrollment fee breakdown for ${activeTerm.termLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSecondaryContainer.copy(alpha = 0.78f),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = "Download Assessment Form PDF",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = !documentBannerMessage.isNullOrBlank()) {
+            documentBannerMessage?.let { msg ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
 
         // 4. Clean 3-Tab Morphing Segmented Track (Overview · Payments · Requests)
@@ -510,7 +699,7 @@ fun StudentFinanceScreen(
         )
     }
 
-    // Native In-App A4 Statement of Account (SOA) PDF Viewer Sheet
+    // Native In-App A4 Statement of Account (SOA) PDF Viewer Sheet (fast local preview + 1-tap Official Server-Signed SOA)
     activeSoaTerm?.let { soaTerm ->
         val soaSpec = remember(account.id, data.program, soaTerm) {
             buildTermSoaPdfSpec(account, data, soaTerm)
@@ -518,14 +707,29 @@ fun StudentFinanceScreen(
         SoaPdfViewerSheet(
             term = soaTerm,
             spec = soaSpec,
+            isLive = isLive,
+            serverUrl = institution.serverUrl,
+            authToken = authToken,
             onDismiss = { activeSoaTermId = null },
-            onOpenExternal = {
+            onOpenExternal = { officialPdf ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                platformActions.openPdfInViewer(soaSpec)
+                if (officialPdf != null) {
+                    platformActions.openPdfBytesInViewer(officialPdf.fileName, officialPdf.bytes)
+                } else {
+                    platformActions.openPdfInViewer(soaSpec)
+                }
             },
-            onSharePdf = {
+            onSharePdf = { officialPdf ->
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                platformActions.exportAndSharePdf(soaSpec)
+                if (officialPdf != null) {
+                    platformActions.sharePdfBytes(
+                        officialPdf.fileName,
+                        officialPdf.documentNumber?.let { "Official SOA $it" } ?: soaSpec.shareTitle,
+                        officialPdf.bytes,
+                    )
+                } else {
+                    platformActions.exportAndSharePdf(soaSpec)
+                }
             },
         )
     }
@@ -659,10 +863,23 @@ fun StudentFinanceScreen(
     // Perforated Official Payment Receipt Sheet
     selectedPayment?.let { payment ->
         var copiedRef by remember(payment.reference) { mutableStateOf(false) }
+        LaunchedEffect(payment.reference) {
+            receiptDownloadError = null
+            receiptDownloading = false
+        }
+        val statusTone = when (payment.status.lowercase()) {
+            "verified", "paid", "completed", "posted" -> StatusTone.Success
+            "pending" -> StatusTone.Warning
+            "reversed", "voided", "cancelled" -> StatusTone.Error
+            else -> StatusTone.Primary
+        }
+        val canDownloadOfficialReceipt = isLive && payment.officialReceiptAvailable && payment.transactionId != null
+
         KoBottomSheet(onDismissRequest = { selectedPaymentRef = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -682,9 +899,12 @@ fun StudentFinanceScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Official payment receipt",
+                                    text = payment.officialReceiptDocumentNumber?.let { "Official eReceipt · $it" }
+                                        ?: "Official payment receipt",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -692,7 +912,7 @@ fun StudentFinanceScreen(
                                     style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                 )
                             }
-                            StatusPill(text = "Posted", tone = StatusTone.Success)
+                            StatusPill(text = payment.status, tone = statusTone)
                         }
                         Canvas(
                             modifier = Modifier
@@ -715,12 +935,32 @@ fun StudentFinanceScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DetailRow(label = "Reference", value = payment.reference, emphasize = true)
-                            DetailRow(label = "Channel", value = payment.method)
+                            payment.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                DetailRow(label = "Particulars", value = desc)
+                            }
+                            DetailRow(label = "Payment method", value = payment.method)
+                            payment.originLabel?.takeIf { it.isNotBlank() }?.let { origin ->
+                                DetailRow(label = "Recorded via", value = origin)
+                            }
+                            payment.cashierName?.takeIf { it.isNotBlank() }?.let { cashier ->
+                                DetailRow(label = "Processed by", value = cashier)
+                            }
+                            payment.officialReceiptDocumentNumber?.takeIf { it.isNotBlank() }?.let { docNo ->
+                                DetailRow(label = "eReceipt #", value = docNo)
+                            }
                             DetailRow(label = "Date posted", value = payment.date)
                             DetailRow(label = "Term", value = activeTerm.termLabel)
                             DetailRow(label = "Student ID", value = account.id)
                         }
                     }
+                }
+
+                receiptDownloadError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
                 }
 
                 Row(
@@ -736,19 +976,52 @@ fun StudentFinanceScreen(
                         variant = KoButtonVariant.Tonal,
                         size = KoButtonSize.Medium,
                         leadingIcon = if (copiedRef) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.95f),
                     )
                     KoButton(
-                        text = "Receipt PDF",
-                        onClick = {
-                            platformActions.openPdfInViewer(
-                                buildReceiptPdfSpec(account, payment, activeTerm.termFull),
-                            )
+                        text = when {
+                            receiptDownloading -> "Loading…"
+                            canDownloadOfficialReceipt -> "Official eReceipt"
+                            else -> "Receipt PDF"
                         },
+                        onClick = {
+                            if (receiptDownloading) return@KoButton
+                            receiptDownloadError = null
+                            val txId = payment.transactionId
+                            if (canDownloadOfficialReceipt && txId != null) {
+                                receiptDownloading = true
+                                scope.launch {
+                                    when (
+                                        val res = downloadOfficialReceiptPdf(
+                                            serverUrl = institution.serverUrl,
+                                            bearerToken = authToken.orEmpty(),
+                                            transactionId = txId,
+                                            fallbackReference = payment.reference,
+                                        )
+                                    ) {
+                                        is KoApiResult.Success -> {
+                                            platformActions.openPdfBytesInViewer(res.value.fileName, res.value.bytes)
+                                        }
+                                        is KoApiResult.Failure -> {
+                                            receiptDownloadError = "Opened local summary receipt (${res.message})"
+                                            platformActions.openPdfInViewer(
+                                                buildReceiptPdfSpec(account, payment, activeTerm.termFull),
+                                            )
+                                        }
+                                    }
+                                    receiptDownloading = false
+                                }
+                            } else {
+                                platformActions.openPdfInViewer(
+                                    buildReceiptPdfSpec(account, payment, activeTerm.termFull),
+                                )
+                            }
+                        },
+                        enabled = !receiptDownloading,
                         variant = KoButtonVariant.Primary,
                         size = KoButtonSize.Medium,
-                        leadingIcon = Icons.Outlined.PictureAsPdf,
-                        modifier = Modifier.weight(1f),
+                        leadingIcon = if (canDownloadOfficialReceipt) Icons.Outlined.VerifiedUser else Icons.Outlined.PictureAsPdf,
+                        modifier = Modifier.weight(1.15f),
                     )
                 }
             }
@@ -831,15 +1104,34 @@ private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (settled) {
-                            "${formatMoney(term.tuitionPaid)} paid in full"
+                            "${formatMoney(term.tuitionPaid, term.currencySymbol)} paid in full"
                         } else {
-                            "Paid ${formatMoney(term.tuitionPaid)} of ${formatMoney(term.tuitionTotal)}"
+                            "Paid ${formatMoney(term.tuitionPaid, term.currencySymbol)} of ${formatMoney(term.tuitionTotal, term.currencySymbol)}"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = containerFg.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (term.creditAmount > 0.009) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = 0.16f),
+                            contentColor = containerFg,
+                        ) {
+                            Text(
+                                text = "Overpayment credit · ${term.creditFormatted ?: formatMoney(term.creditAmount, term.currencySymbol)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (!settled && term.tuitionDue.isNotBlank()) {
                         Text(
                             text = term.tuitionDue,
@@ -897,10 +1189,17 @@ private fun MinimalAssessmentCard(term: BillingTerm) {
         colors.primary.copy(alpha = 0.45f),
     )
     val parsedFees = remember(term.fees) {
-        term.fees.map { it to parsePesoAmount(it.amount) }
+        term.fees.map { fee ->
+            val trimmed = fee.amount.trim()
+            val isCredit = trimmed.startsWith("-") || trimmed.startsWith("−") || trimmed.contains("Waived", ignoreCase = true)
+            Triple(fee, parsePesoAmount(fee.amount), isCredit)
+        }
     }
-    val feeSum = remember(parsedFees) {
-        parsedFees.sumOf { it.second }.coerceAtLeast(1.0)
+    val positiveFees = remember(parsedFees) {
+        parsedFees.filter { !it.third && it.second > 0.0 }
+    }
+    val feeSum = remember(positiveFees) {
+        positiveFees.sumOf { it.second }.coerceAtLeast(1.0)
     }
 
     Surface(
@@ -925,13 +1224,50 @@ private fun MinimalAssessmentCard(term: BillingTerm) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = formatMoney(term.tuitionTotal),
+                    text = formatMoney(term.tuitionTotal, term.currencySymbol),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
                     color = colors.onSurface,
                 )
+            }
+
+            if (term.discountPercent > 0) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.tertiaryContainer.copy(alpha = 0.65f),
+                    contentColor = colors.onTertiaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = buildString {
+                                append(term.discountName ?: "Scholarship / Discount")
+                                append(" · ${term.discountPercent}% applied")
+                                if (term.discountAmount > 0.009) {
+                                    append(" (−${formatMoney(term.discountAmount, term.currencySymbol)})")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (parsedFees.isEmpty()) {
@@ -941,12 +1277,20 @@ private fun MinimalAssessmentCard(term: BillingTerm) {
                     color = colors.onSurfaceVariant,
                 )
             } else {
-                ExpressiveFeeBreakdownBar(
-                    weights = parsedFees.map { (it.second / feeSum).toFloat() },
-                    colors = parsedFees.indices.map { idx -> feeColors[idx % feeColors.size] },
-                )
+                if (positiveFees.isNotEmpty()) {
+                    ExpressiveFeeBreakdownBar(
+                        weights = positiveFees.map { (it.second / feeSum).toFloat() },
+                        colors = positiveFees.indices.map { idx -> feeColors[idx % feeColors.size] },
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    parsedFees.forEachIndexed { index, (fee, _) ->
+                    var positiveColorIdx = 0
+                    parsedFees.forEach { (fee, _, isCredit) ->
+                        val dotColor = if (isCredit) {
+                            colors.tertiary
+                        } else {
+                            feeColors[positiveColorIdx++ % feeColors.size]
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -955,23 +1299,25 @@ private fun MinimalAssessmentCard(term: BillingTerm) {
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(feeColors[index % feeColors.size]),
+                                    .background(dotColor),
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = fee.label,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
+                                color = if (isCredit) colors.tertiary else colors.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = fee.amount,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum",
                                 ),
+                                color = if (isCredit) colors.tertiary else colors.onSurface,
                             )
                         }
                     }
@@ -1041,7 +1387,7 @@ private fun MinimalInstallmentAndSplitDrawer(
                         text = if (term.installments.isNotEmpty()) {
                             "$paidCount of ${term.installments.size} milestones cleared"
                         } else {
-                            "Estimate ${splitCount}× payments of ${formatMoney(term.tuitionBalanceAmount / splitCount)}"
+                            "Estimate ${splitCount}× payments of ${formatMoney(term.tuitionBalanceAmount / splitCount, term.currencySymbol)}"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
@@ -1118,7 +1464,7 @@ private fun MinimalInstallmentAndSplitDrawer(
                                     color = colors.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = "${formatMoney(term.tuitionBalanceAmount / splitCount)} / pay",
+                                    text = "${formatMoney(term.tuitionBalanceAmount / splitCount, term.currencySymbol)} / pay",
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
@@ -1236,7 +1582,7 @@ private fun BillingTermsArchiveSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Paid ${formatMoney(term.tuitionPaid)} of ${formatMoney(term.tuitionTotal)}",
+                                    text = "Paid ${formatMoney(term.tuitionPaid, term.currencySymbol)} of ${formatMoney(term.tuitionTotal, term.currencySymbol)}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = colors.onSurfaceVariant,
                                 )
@@ -1287,6 +1633,8 @@ private fun TermPaymentsSection(
     onSelectPayment: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    var searchQuery by rememberSaveable(term.id) { mutableStateOf("") }
+
     if (term.payments.isEmpty()) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -1325,68 +1673,144 @@ private fun TermPaymentsSection(
         return
     }
 
-    GroupedCard {
-        term.payments.forEachIndexed { index, payment ->
-            if (index > 0) {
-                HorizontalDivider(
-                    color = colors.outlineVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.padding(horizontal = 16.dp),
+    val filteredPayments = remember(term.payments, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            term.payments
+        } else {
+            term.payments.filter { p ->
+                p.reference.lowercase().contains(q) ||
+                    p.method.lowercase().contains(q) ||
+                    p.date.lowercase().contains(q) ||
+                    (p.description?.lowercase()?.contains(q) == true) ||
+                    (p.originLabel?.lowercase()?.contains(q) == true)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (term.payments.size >= 4) {
+            KoTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = "Search OR #, method, or description",
+                leadingIcon = Icons.Outlined.Search,
+                singleLine = true,
+            )
+        }
+
+        if (filteredPayments.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow,
+            ) {
+                Text(
+                    text = "No payments match \"$searchQuery\".",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectPayment(payment.reference) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = SquircleShape,
-                    color = colors.tertiaryContainer,
-                    contentColor = colors.onTertiaryContainer,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+        } else {
+            GroupedCard {
+                filteredPayments.forEachIndexed { index, payment ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = colors.outlineVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    val title = payment.description?.takeIf { it.isNotBlank() } ?: payment.method
+                    val subtitle = buildList {
+                        add(payment.date)
+                        if (!payment.description.isNullOrBlank()) add(payment.method)
+                        add(payment.reference)
+                    }.joinToString(" · ")
+                    val badgeTone = when (payment.status.lowercase()) {
+                        "verified", "paid", "completed", "posted" -> StatusTone.Success
+                        "pending" -> StatusTone.Warning
+                        "reversed", "voided", "cancelled" -> StatusTone.Error
+                        else -> StatusTone.Primary
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectPayment(payment.reference) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = SquircleShape,
+                            color = colors.tertiaryContainer,
+                            contentColor = colors.onTertiaryContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!payment.originLabel.isNullOrBlank() || !payment.officialReceiptDocumentNumber.isNullOrBlank()) {
+                                val meta = listOfNotNull(
+                                    payment.originLabel?.takeIf { it.isNotBlank() },
+                                    payment.officialReceiptDocumentNumber?.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = payment.amount,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = colors.onSurface,
+                            )
+                            if (!payment.status.equals("Posted", ignoreCase = true)) {
+                                StatusPill(text = payment.status, tone = badgeTone)
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = "Open receipt",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = payment.method,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${payment.date} · ${payment.reference}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = payment.amount,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.onSurface,
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = "Open receipt",
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
         }
     }
@@ -1397,14 +1821,21 @@ private fun TermPaymentsSection(
 private fun SoaPdfViewerSheet(
     term: BillingTerm,
     spec: PdfDocumentSpec,
+    isLive: Boolean,
+    serverUrl: String,
+    authToken: String?,
     onDismiss: () -> Unit,
-    onOpenExternal: () -> Unit,
-    onSharePdf: () -> Unit,
+    onOpenExternal: (DownloadedOfficialFinancePdf?) -> Unit,
+    onSharePdf: (DownloadedOfficialFinancePdf?) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
     var pages by remember(spec) { mutableStateOf<List<ImageBitmap>>(emptyList()) }
     var rendering by remember(spec) { mutableStateOf(true) }
+    var officialPdf by remember(spec) { mutableStateOf<DownloadedOfficialFinancePdf?>(null) }
+    var issuingOfficial by remember(spec) { mutableStateOf(false) }
+    var officialError by remember(spec) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(spec) {
         rendering = true
@@ -1414,13 +1845,15 @@ private fun SoaPdfViewerSheet(
         rendering = false
     }
 
+    val canIssueOfficial = isLive && term.schoolYear.isNotBlank() && !authToken.isNullOrBlank()
+
     KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1429,12 +1862,12 @@ private fun SoaPdfViewerSheet(
                 Surface(
                     modifier = Modifier.size(40.dp),
                     shape = SquircleShape,
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
+                    color = if (officialPdf != null) colors.tertiaryContainer else colors.primaryContainer,
+                    contentColor = if (officialPdf != null) colors.onTertiaryContainer else colors.onPrimaryContainer,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Outlined.PictureAsPdf,
+                            imageVector = if (officialPdf != null) Icons.Outlined.VerifiedUser else Icons.Outlined.PictureAsPdf,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                         )
@@ -1443,29 +1876,141 @@ private fun SoaPdfViewerSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Statement of Account",
+                        text = if (officialPdf != null) "Official Statement of Account" else "Statement of Account",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                     )
                     Text(
-                        text = term.termFull,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = officialPdf?.documentNumber?.let { "$it · ${term.termLabel}" } ?: term.termFull,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 StatusPill(
-                    text = if (pages.isNotEmpty()) "${pages.size}p A4" else "PDF",
-                    tone = StatusTone.Primary,
+                    text = when {
+                        officialPdf != null -> "Verified QR"
+                        pages.isNotEmpty() -> "${pages.size}p Preview"
+                        else -> "Preview"
+                    },
+                    tone = if (officialPdf != null) StatusTone.Success else StatusTone.Primary,
+                )
+            }
+
+            if (canIssueOfficial && officialPdf == null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = !issuingOfficial) {
+                            officialError = null
+                            issuingOfficial = true
+                            scope.launch {
+                                when (
+                                    val res = issueAndDownloadOfficialSoaPdf(
+                                        serverUrl = serverUrl,
+                                        bearerToken = authToken.orEmpty(),
+                                        schoolYear = term.schoolYear,
+                                        semester = term.semester,
+                                    )
+                                ) {
+                                    is KoApiResult.Success -> {
+                                        officialPdf = res.value
+                                        rendering = true
+                                        val officialPages = withContext(Dispatchers.Default) {
+                                            platformActions.renderPdfBytesPreviewPages(res.value.fileName, res.value.bytes)
+                                        }
+                                        if (officialPages.isNotEmpty()) {
+                                            pages = officialPages
+                                        }
+                                        rendering = false
+                                    }
+                                    is KoApiResult.Failure -> {
+                                        officialError = res.message
+                                    }
+                                }
+                                issuingOfficial = false
+                            }
+                        },
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.tertiaryContainer.copy(alpha = 0.72f),
+                    contentColor = colors.onTertiaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (issuingOfficial) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (issuingOfficial) "Generating Official Signed SOA…" else "Generate Official Signed PDF",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Server-stamped with official document # & verification QR code",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onTertiaryContainer.copy(alpha = 0.8f),
+                            )
+                        }
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            officialPdf?.verificationCode?.takeIf { it.isNotBlank() }?.let { code ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.tertiaryContainer.copy(alpha = 0.55f),
+                    contentColor = colors.onTertiaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Verification code · $code",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                        officialPdf?.issuedAt?.let { ts ->
+                            Text(
+                                text = ts,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onTertiaryContainer.copy(alpha = 0.78f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            officialError?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.error,
                 )
             }
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(430.dp),
+                    .height(380.dp),
                 shape = RoundedCornerShape(18.dp),
                 color = colors.surfaceContainerHigh,
                 border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
@@ -1477,7 +2022,7 @@ private fun SoaPdfViewerSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Rendering Statement of Account…",
+                                text = if (officialPdf != null) "Rendering Official Signed SOA…" else "Rendering Statement of Account…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -1518,7 +2063,7 @@ private fun SoaPdfViewerSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Tap Open PDF below to view your generated A4 Statement of Account.",
+                                text = "Tap Open PDF below to view your A4 Statement of Account.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
@@ -1532,8 +2077,8 @@ private fun SoaPdfViewerSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KoButton(
-                    text = "Open PDF",
-                    onClick = onOpenExternal,
+                    text = if (officialPdf != null) "Open Official PDF" else "Open PDF",
+                    onClick = { onOpenExternal(officialPdf) },
                     variant = KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,
                     leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -1541,7 +2086,7 @@ private fun SoaPdfViewerSheet(
                 )
                 KoButton(
                     text = "Share / Save",
-                    onClick = onSharePdf,
+                    onClick = { onSharePdf(officialPdf) },
                     variant = KoButtonVariant.Tonal,
                     size = KoButtonSize.Medium,
                     leadingIcon = Icons.Outlined.Share,

@@ -270,7 +270,7 @@ fun buildTermSoaPdfSpec(
     val summaryRow = PdfTableRow(
         label = "Total credited (${term.payments.size} payments)",
         detail = term.status,
-        value = "-${formatMoney(term.tuitionPaid)}",
+        value = "-${formatMoney(term.tuitionPaid, term.currencySymbol)}",
     )
     val rows = feeRows + (if (paymentRows.isNotEmpty()) paymentRows else emptyList()) + summaryRow
     return PdfDocumentSpec(
@@ -280,7 +280,7 @@ fun buildTermSoaPdfSpec(
         title = account.name ?: account.id,
         subtitle = "${account.id} · ${data.program} (${data.section}) · ${term.termFull}",
         metaLeftLabel = "Assessed / Total Paid",
-        metaLeftValue = "${formatMoney(term.tuitionTotal)} / ${formatMoney(term.tuitionPaid)}",
+        metaLeftValue = "${formatMoney(term.tuitionTotal, term.currencySymbol)} / ${formatMoney(term.tuitionPaid, term.currencySymbol)}",
         metaRightLabel = "Billing status",
         metaRightValue = if (term.isSettled) "Settled" else term.tuitionDue,
         highlightLabel = if (term.isSettled) "Account Balance (Settled)" else "Remaining Balance Due",
@@ -313,11 +313,23 @@ fun buildReceiptPdfSpec(account: PortalAccount, payment: Payment, term: String):
         columnLeftTitle = "Transaction detail",
         columnMiddleTitle = "Status",
         columnRightTitle = "Value",
-        rows = listOf(
-            PdfTableRow("Payment channel", "Verified", payment.method),
-            PdfTableRow("OR / Trace reference", "Posted", payment.reference),
-            PdfTableRow("Amount credited", "Cleared", payment.amount),
-        ),
+        rows = buildList {
+            payment.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                add(PdfTableRow("Particulars", payment.status, desc))
+            }
+            add(PdfTableRow("Payment method", payment.status, payment.method))
+            payment.originLabel?.takeIf { it.isNotBlank() }?.let { origin ->
+                add(PdfTableRow("Recorded via", "Verified", origin))
+            }
+            payment.cashierName?.takeIf { it.isNotBlank() }?.let { cashier ->
+                add(PdfTableRow("Processed by", "Staff", cashier))
+            }
+            add(PdfTableRow("OR / Trace reference", "Posted", payment.reference))
+            payment.officialReceiptDocumentNumber?.takeIf { it.isNotBlank() }?.let { docNo ->
+                add(PdfTableRow("Official eReceipt #", "Issued", docNo))
+            }
+            add(PdfTableRow("Amount credited", "Cleared", payment.amount))
+        },
         footerNote = "Keep this digital copy for accounting clearance. Official queries require reference ${payment.reference}.",
     )
 

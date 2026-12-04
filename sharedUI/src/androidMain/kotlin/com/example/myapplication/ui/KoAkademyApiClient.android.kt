@@ -806,8 +806,13 @@ internal fun buildStudentPortalSnapshotFromLegacy(
     )
 }
 
-private fun formatPeso(amount: Double): String =
-    "₱" + String.format(Locale.US, "%,.2f", amount)
+private fun formatCurrency(amount: Double, symbol: String = "₱"): String {
+    val cleanSymbol = symbol.trim().ifEmpty { "₱" }
+    val sign = if (amount < 0.0) "-" else ""
+    return "$sign$cleanSymbol" + String.format(Locale.US, "%,.2f", kotlin.math.abs(amount))
+}
+
+private fun formatPeso(amount: Double): String = formatCurrency(amount, "₱")
 
 actual suspend fun fetchFacultyPortalFromServer(
     serverUrl: String,
@@ -2124,22 +2129,42 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         )
     }
 
+    fun KoJson.Obj.optCleanStr(key: String): String? =
+        str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    fun KoJson.Obj.optLong(key: String): Long? =
+        optCleanStr(key)?.toLongOrNull()
+
+    fun parsePaymentRow(p: KoJson.Obj): Payment = Payment(
+        date = p.str("date").orEmpty(),
+        method = p.str("method").orEmpty(),
+        reference = p.str("reference").orEmpty(),
+        amount = p.str("amount").orEmpty(),
+        transactionId = p.optLong("transaction_id") ?: p.optLong("id"),
+        description = p.optCleanStr("description"),
+        status = p.optCleanStr("status") ?: "Posted",
+        originChannel = p.optCleanStr("origin_channel"),
+        originLabel = p.optCleanStr("origin_label"),
+        cashierName = p.optCleanStr("cashier_name"),
+        officialReceiptAvailable = p.bool("official_receipt_available", false),
+        officialReceiptDocumentNumber = p.optCleanStr("official_receipt_document_number"),
+    )
+
+    val financeEnabled = data.bool("finance_enabled", finance?.bool("enabled", true) ?: true)
+    val financeCurrency = finance?.optCleanStr("currency") ?: "₱"
+
     val fees = finance?.arr("fees")?.filterIsInstance<KoJson.Obj>()?.map { f ->
         FeeItem(f.str("label").orEmpty(), f.str("amount").orEmpty())
     }.orEmpty()
 
     val payments = finance?.arr("payments")?.filterIsInstance<KoJson.Obj>()?.map { p ->
-        Payment(
-            date = p.str("date").orEmpty(),
-            method = p.str("method").orEmpty(),
-            reference = p.str("reference").orEmpty(),
-            amount = p.str("amount").orEmpty(),
-        )
+        parsePaymentRow(p)
     }.orEmpty()
 
     val billingTerms = finance?.arr("terms")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, t ->
         val sem = t.int("semester", 1)
         val sy = t.str("school_year")?.trim().orEmpty()
+        val termCurrency = t.optCleanStr("currency") ?: financeCurrency
         val termFees = t.arr("fees").filterIsInstance<KoJson.Obj>().map { f ->
             FeeItem(f.str("label").orEmpty(), f.str("amount").orEmpty())
         }
@@ -2152,16 +2177,13 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             )
         }
         val termPayments = t.arr("payments").filterIsInstance<KoJson.Obj>().map { p ->
-            Payment(
-                date = p.str("date").orEmpty(),
-                method = p.str("method").orEmpty(),
-                reference = p.str("reference").orEmpty(),
-                amount = p.str("amount").orEmpty(),
-            )
+            parsePaymentRow(p)
         }
         val total = t.double("tuition_total", 0.0)
         val paid = t.double("tuition_paid", 0.0)
         val balAmt = t.double("tuition_balance_amount", (total - paid).coerceAtLeast(0.0))
+        val creditAmt = t.double("credit_amount", 0.0).coerceAtLeast(0.0)
+        val discountPct = t.int("discount_percent", t.double("discount", 0.0).toInt()).coerceIn(0, 100)
         BillingTerm(
             id = t.str("id")?.trim()?.ifEmpty { "term-$idx" } ?: "term-$idx",
             schoolYear = sy,
@@ -2176,11 +2198,22 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             isCurrent = t.bool("is_current", idx == 0),
             status = t.str("status")?.trim()?.ifEmpty { if (balAmt <= 0.009) "Settled" else "Partial" }
                 ?: if (balAmt <= 0.009) "Settled" else "Partial",
+            currencySymbol = termCurrency,
             tuitionTotal = total,
             tuitionPaid = paid,
             tuitionBalanceAmount = balAmt,
-            tuitionBalance = t.str("tuition_balance")?.trim()?.ifEmpty { formatPeso(balAmt) } ?: formatPeso(balAmt),
+            tuitionBalance = t.str("tuition_balance")?.trim()?.ifEmpty { formatCurrency(balAmt, termCurrency) }
+                ?: formatCurrency(balAmt, termCurrency),
             tuitionDue = t.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
+            creditAmount = creditAmt,
+            creditFormatted = t.optCleanStr("credit") ?: creditAmt.takeIf { it > 0.009 }?.let { formatCurrency(it, termCurrency) },
+            discountPercent = discountPct,
+            discountAmount = t.double("discount_amount", 0.0).coerceAtLeast(0.0),
+            discountName = t.optCleanStr("discount_name"),
+            assessmentAdjustment = t.double("assessment_adjustment", 0.0),
+            adjustmentNote = t.optCleanStr("adjustment_note"),
+            enrollmentId = t.optLong("enrollment_id"),
+            hasAssessmentPdf = t.bool("has_assessment_pdf", false),
             fees = termFees,
             installments = termInstallments,
             payments = termPayments,
@@ -2225,7 +2258,8 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
         tuitionPaid = finance?.double("tuition_paid", 0.0) ?: 0.0,
-        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { "₱0.00" } ?: "₱0.00",
+        tuitionBalance = finance?.str("tuition_balance")?.trim()?.ifEmpty { formatCurrency(0.0, financeCurrency) }
+            ?: formatCurrency(0.0, financeCurrency),
         tuitionDue = finance?.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
         fees = fees,
         payments = payments,
@@ -2245,6 +2279,17 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         billingTerms = billingTerms,
         serverTermGwa = serverTermGwa,
         serverTermGradedUnits = serverTermGradedUnits,
+        financeEnabled = financeEnabled,
+        currencySymbol = financeCurrency,
+        creditAmount = (finance?.double("credit_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
+        creditFormatted = finance?.optCleanStr("credit"),
+        discountPercent = (finance?.int("discount_percent", 0) ?: 0).coerceIn(0, 100),
+        discountAmount = (finance?.double("discount_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
+        discountName = finance?.optCleanStr("discount_name"),
+        assessmentAdjustment = finance?.double("assessment_adjustment", 0.0) ?: 0.0,
+        adjustmentNote = finance?.optCleanStr("adjustment_note"),
+        enrollmentId = finance?.optLong("enrollment_id"),
+        hasAssessmentPdf = finance?.bool("has_assessment_pdf", false) ?: false,
     )
 }
 
@@ -2801,6 +2846,7 @@ internal data class BinaryHttpResponse(
     val bytes: ByteArray = ByteArray(0),
     val contentType: String? = null,
     val fileName: String? = null,
+    val documentNumber: String? = null,
     val errorResponse: ApiHttpResponse? = null,
 )
 
@@ -2970,11 +3016,15 @@ internal fun executeBinaryGetRequest(
                     ?.trim()
                     ?.trim('"')
             }
+            val documentNumber = conn.getHeaderField("X-Document-Number")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
             BinaryHttpResponse(
                 code = code,
                 bytes = bytes,
                 contentType = contentType,
                 fileName = parsedName,
+                documentNumber = documentNumber,
             )
         } else {
             val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()

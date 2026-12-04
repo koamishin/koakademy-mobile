@@ -153,6 +153,9 @@ interface PlatformActions {
     fun exportAndSharePdf(spec: PdfDocumentSpec)
     fun openPdfInViewer(spec: PdfDocumentSpec) = exportAndSharePdf(spec)
     fun renderPdfPreviewPages(spec: PdfDocumentSpec): List<ImageBitmap> = emptyList()
+    fun renderPdfBytesPreviewPages(fileName: String, bytes: ByteArray): List<ImageBitmap> = emptyList()
+    fun openPdfBytesInViewer(fileName: String, bytes: ByteArray) {}
+    fun sharePdfBytes(fileName: String, shareTitle: String, bytes: ByteArray) {}
     fun setSecureWindow(enabled: Boolean)
     fun setMaxBrightness(enabled: Boolean)
     fun deviceAuthCapability(): DeviceAuthCapability

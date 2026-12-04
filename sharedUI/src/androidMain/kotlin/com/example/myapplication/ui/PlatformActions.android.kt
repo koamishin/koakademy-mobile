@@ -273,31 +273,77 @@ private class AndroidPlatformActions(
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val file = File(exportDir, spec.fileName)
             renderA4Pdf(spec, file)
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    buildList {
-                        for (index in 0 until renderer.pageCount) {
-                            renderer.openPage(index).use { page ->
-                                val scale = 2
-                                val bitmap = Bitmap.createBitmap(
-                                    page.width * scale,
-                                    page.height * scale,
-                                    Bitmap.Config.ARGB_8888,
-                                )
-                                Canvas(bitmap).drawColor(Color.WHITE)
-                                page.render(
-                                    bitmap,
-                                    null,
-                                    null,
-                                    PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
-                                )
-                                add(bitmap.asImageBitmap())
-                            }
+            renderFilePdfPages(file)
+        }.getOrDefault(emptyList())
+
+    override fun renderPdfBytesPreviewPages(fileName: String, bytes: ByteArray): List<ImageBitmap> =
+        runCatching {
+            val safeName = sanitizeExportFileName(fileName, "document.pdf")
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, safeName)
+            file.writeBytes(bytes)
+            renderFilePdfPages(file)
+        }.getOrDefault(emptyList())
+
+    override fun openPdfBytesInViewer(fileName: String, bytes: ByteArray) {
+        val safeName = sanitizeExportFileName(fileName, "document.pdf")
+        val opened = runCatching {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, safeName)
+            file.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (viewIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(viewIntent)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        if (!opened) {
+            sharePdfBytes(safeName, safeName, bytes)
+        }
+    }
+
+    override fun sharePdfBytes(fileName: String, shareTitle: String, bytes: ByteArray) {
+        val safeName = sanitizeExportFileName(fileName, "document.pdf")
+        shareExportedFile(safeName, "application/pdf", shareTitle) { file ->
+            file.writeBytes(bytes)
+        }
+    }
+
+    private fun sanitizeExportFileName(raw: String, fallback: String): String =
+        raw.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { fallback }
+
+    private fun renderFilePdfPages(file: File): List<ImageBitmap> =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                buildList {
+                    for (index in 0 until renderer.pageCount) {
+                        renderer.openPage(index).use { page ->
+                            val scale = 2
+                            val bitmap = Bitmap.createBitmap(
+                                page.width * scale,
+                                page.height * scale,
+                                Bitmap.Config.ARGB_8888,
+                            )
+                            Canvas(bitmap).drawColor(Color.WHITE)
+                            page.render(
+                                bitmap,
+                                null,
+                                null,
+                                PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+                            )
+                            add(bitmap.asImageBitmap())
                         }
                     }
                 }
             }
-        }.getOrDefault(emptyList())
+        }
 
     override fun setSecureWindow(enabled: Boolean) {
         val window = activity?.window ?: return

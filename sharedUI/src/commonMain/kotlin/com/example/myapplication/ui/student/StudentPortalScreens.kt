@@ -1265,9 +1265,10 @@ internal fun formatRating(value: Double): String {
     return "$whole.$cents"
 }
 
-/** ₱30,150.00 — grouped pesos rounded at centavo precision to avoid overflow or sign issues. */
-internal fun formatMoney(value: Double): String {
-    if (value.isNaN() || value.isInfinite()) return "₱0.00"
+/** ₱30,150.00 / $1,250.00 — grouped currency rounded at cent precision to avoid overflow or sign issues. */
+internal fun formatMoney(value: Double, currencySymbol: String = "₱"): String {
+    val sym = currencySymbol.trim().ifEmpty { "₱" }
+    if (value.isNaN() || value.isInfinite()) return "${sym}0.00"
     val negative = value < 0
     val totalCents = (abs(value) * 100.0).roundToLong()
     val whole = totalCents / 100
@@ -1277,7 +1278,7 @@ internal fun formatMoney(value: Double): String {
         .chunked(3)
         .joinToString(",")
         .reversed()
-    return if (negative) "-₱$grouped.$cents" else "₱$grouped.$cents"
+    return if (negative) "-$sym$grouped.$cents" else "$sym$grouped.$cents"
 }
 
 @Preview(name = "Student home")
