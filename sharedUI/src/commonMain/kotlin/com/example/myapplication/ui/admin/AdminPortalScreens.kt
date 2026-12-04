@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Campaign
@@ -209,6 +210,7 @@ fun AdminOverviewScreen(
     onOpenTab: (PortalTab) -> Unit,
     onOpenPushStudio: (initialCategory: String?) -> Unit = {},
     onOpenTuitionQueue: () -> Unit = {},
+    onOpenTransactions: (initialMode: String?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -450,6 +452,14 @@ fun AdminOverviewScreen(
                         onClick = onOpenTuitionQueue,
                     )
                 }
+                if (canFinance) {
+                    KoMorphChip(
+                        label = "Transactions",
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        selected = false,
+                        onClick = { onOpenTransactions("analytics") },
+                    )
+                }
                 if (canSchedules) {
                     KoMorphChip(
                         label = "Timetable",
@@ -521,7 +531,7 @@ fun AdminOverviewScreen(
                 finance = effectiveFinance,
                 activitySeries = data.activitySeries,
                 activeStudents = data.activeStudents,
-                onOpenFinance = { showFinanceSheet = true },
+                onOpenFinance = { onOpenTransactions("analytics") },
                 onOpenServerDetails = { showServerSheet = true },
                 onOpenRecordCategory = { category ->
                     portalState.adminSelectedRecordCategory = category
@@ -813,6 +823,17 @@ fun AdminOverviewScreen(
                         } else {
                             onOpenTab(PortalTab.AdminApprovals)
                         }
+                    },
+                )
+                KoButton(
+                    text = "Transactions & Origin Analytics",
+                    leadingIcon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        showFinanceSheet = false
+                        onOpenTransactions("analytics")
                     },
                 )
             }

@@ -91,6 +91,10 @@ import com.example.myapplication.portal.AdminScheduleRecord
 import com.example.myapplication.portal.AdminStudentDetail
 import com.example.myapplication.portal.AdminStudentDossier
 import com.example.myapplication.portal.AdminStudentHoldBadge
+import com.example.myapplication.portal.AdminTransactionChargeItem
+import com.example.myapplication.portal.AdminTransactionDetail
+import com.example.myapplication.portal.AdminTransactionItem
+import com.example.myapplication.portal.AdminTransactionOrigin
 import com.example.myapplication.portal.AdminUpcomingEvent
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.server.InstitutionBrandConfig
@@ -106,6 +110,7 @@ import com.example.myapplication.ui.SampleAdminPaymentRecords
 import com.example.myapplication.ui.SampleAdminScheduleRecords
 import com.example.myapplication.ui.buildDemoClassDetail
 import com.example.myapplication.ui.buildDemoStudentDetail
+import com.example.myapplication.ui.buildDemoTransactionDetail
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
@@ -137,6 +142,7 @@ import com.example.myapplication.ui.fetchAdminSchedules
 import com.example.myapplication.ui.fetchAdminStudentDetail
 import com.example.myapplication.ui.fetchAdminStudentDocuments
 import com.example.myapplication.ui.fetchAdminStudentDocumentsPaged
+import com.example.myapplication.ui.fetchAdminTransactionDetail
 import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.placeAdminStudentHold
 import com.example.myapplication.ui.portal.PortalPage
@@ -195,6 +201,7 @@ fun AdminRecordsScreen(
     authToken: String?,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
+    onOpenTransactions: (initialMode: String?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -317,6 +324,8 @@ fun AdminRecordsScreen(
     var activeClassDetail by remember { mutableStateOf<AdminClassDetail?>(null) }
     var loadingClassDetail by remember { mutableStateOf(false) }
     var editingScheduleRecord by remember { mutableStateOf<AdminScheduleRecord?>(null) }
+    var inspectedPaymentDetail by remember { mutableStateOf<AdminTransactionDetail?>(null) }
+    var loadingPaymentDetail by remember { mutableStateOf(false) }
 
     // Quick-add modal sheets
     var showAddPaymentSheet by remember { mutableStateOf(false) }
@@ -915,14 +924,87 @@ fun AdminRecordsScreen(
                         needle.isEmpty() ||
                             it.studentName.lowercase().contains(needle) ||
                             it.studentId.lowercase().contains(needle) ||
-                            it.receiptNumber.lowercase().contains(needle)
+                            it.receiptNumber.lowercase().contains(needle) ||
+                            it.originLabel.lowercase().contains(needle) ||
+                            it.cashierName.lowercase().contains(needle)
                     }
-                    if (filtered.isEmpty()) {
-                        EmptyRecordCard("No recent payments", "Tap + Add to record a walk-in tuition payment and update the student's balance.")
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            filtered.forEach { pay ->
-                                PaymentRecordCard(pay = pay)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Minimal editorial entry to full Transactions & Origin Analytics
+                        Surface(
+                            onClick = { onOpenTransactions("analytics") },
+                            shape = RoundedCornerShape(20.dp),
+                            color = colors.primaryContainer.copy(alpha = 0.58f),
+                            contentColor = colors.onPrimaryContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Origin Analytics & Trends",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "See where payments came from, channels & breakdowns",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onPrimaryContainer.copy(alpha = 0.82f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        if (filtered.isEmpty()) {
+                            EmptyRecordCard("No recent payments", "Tap + Add to record a walk-in tuition payment and update the student's balance.")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                filtered.forEach { pay ->
+                                    PaymentRecordCard(
+                                        pay = pay,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val fallbackItem = AdminTransactionItem(
+                                                id = pay.transactionId.ifBlank { pay.id },
+                                                studentTransactionId = pay.id,
+                                                transactionNumber = pay.receiptNumber,
+                                                receiptNumber = pay.receiptNumber,
+                                                studentId = pay.studentId,
+                                                studentName = pay.studentName,
+                                                amount = pay.amount,
+                                                paymentMethod = pay.paymentMethod,
+                                                status = pay.status,
+                                                originKey = pay.originKey,
+                                                originLabel = pay.originLabel,
+                                                originDetail = pay.originDetail,
+                                                cashierName = pay.cashierName,
+                                                primaryCategoryLabel = pay.primaryCategoryLabel,
+                                                description = pay.description,
+                                                chargeItems = listOf(
+                                                    AdminTransactionChargeItem("tuition_fee", pay.primaryCategoryLabel, "assessment", pay.amount),
+                                                ),
+                                                paidAt = pay.paidAt,
+                                                relativeTime = pay.paidAt,
+                                            )
+                                            inspectedPaymentDetail = buildDemoTransactionDetail(fallbackItem)
+                                            if (isLive && pay.transactionId.isNotBlank()) {
+                                                loadingPaymentDetail = true
+                                                scope.launch {
+                                                    fetchAdminTransactionDetail(institution.serverUrl, authToken.orEmpty(), pay.transactionId)
+                                                        .onSuccess { inspectedPaymentDetail = it }
+                                                    loadingPaymentDetail = false
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
                             }
                             LoadMoreRow(paymentList.size)
                         }
@@ -1250,6 +1332,23 @@ fun AdminRecordsScreen(
         )
     }
 
+    // Transaction Provenance & Receipt Detail Sheet (opened from Payments tab)
+    inspectedPaymentDetail?.let { detail ->
+        AdminTransactionDetailSheet(
+            detail = detail,
+            loading = loadingPaymentDetail,
+            onDismiss = { inspectedPaymentDetail = null },
+            onCopyReceipt = { text ->
+                platformActions.copyToClipboard("Receipt Number", text)
+                platformActions.performHapticFeedback(HapticPattern.Tick)
+                banner = "Copied $text to clipboard."
+            },
+            onShareSummary = { summary ->
+                platformActions.shareText("Transaction ${detail.item.receiptNumber}", summary)
+            },
+        )
+    }
+
     // Class & Schedule Detail Bottom Sheet
     activeClassDetail?.let { detail ->
         AdminClassDetailSheet(
@@ -1402,6 +1501,11 @@ fun AdminRecordsScreen(
                                 amount = amt,
                                 status = "Paid",
                                 paidAt = "Just now",
+                                originKey = AdminTransactionOrigin.MobileAdmin.key,
+                                originLabel = AdminTransactionOrigin.MobileAdmin.label,
+                                originDetail = "Recorded via Mobile Admin Quick Cashier",
+                                cashierName = "You",
+                                primaryCategoryLabel = "Tuition Fee",
                             )
                             paymentList = listOf(newPay) + paymentList
                             portalState.adminDeductedTotal += amt
@@ -1732,28 +1836,70 @@ private fun HoldRecordCard(
 }
 
 @Composable
-private fun PaymentRecordCard(pay: AdminPaymentRecord) {
+private fun PaymentRecordCard(
+    pay: AdminPaymentRecord,
+    onClick: () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
+    val origin = AdminTransactionOrigin.fromKey(pay.originKey)
+    val visual = rememberOriginVisual(origin, colors)
     Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = colors.surfaceContainerLow,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(15.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Surface(shape = CircleShape, color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer, modifier = Modifier.size(40.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(19.dp)) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Surface(
+                    shape = visual.shape,
+                    color = visual.container,
+                    contentColor = visual.onContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(visual.icon, contentDescription = pay.originLabel, modifier = Modifier.size(19.dp))
+                    }
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(pay.studentName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${pay.receiptNumber} · ${pay.paymentMethod}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    Text(pay.paidAt, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant.copy(alpha = 0.8f))
+                    Text("${pay.receiptNumber} · ${pay.paymentMethod} · ${pay.paidAt}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = visual.container.copy(alpha = 0.72f),
+                            contentColor = visual.onContainer,
+                        ) {
+                            Text(
+                                text = pay.originLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (pay.cashierName.isNotBlank()) {
+                            Text(
+                                text = pay.cashierName,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = formatTuitionAmount(pay.amount),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),

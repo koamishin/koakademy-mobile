@@ -516,6 +516,13 @@ actual suspend fun fetchAdminPaymentsPaged(
                 amount = p.double("amount", 0.0),
                 status = p.str("status").orEmpty().ifBlank { "Paid" },
                 paidAt = p.str("paid_at").orEmpty().ifBlank { "Recent" },
+                transactionId = p.str("transaction_id").orEmpty(),
+                originKey = p.str("origin_key").orEmpty().ifBlank { "cashier_web" },
+                originLabel = p.str("origin_label").orEmpty().ifBlank { "Cashier Desk" },
+                originDetail = p.str("origin_detail").orEmpty(),
+                cashierName = p.str("cashier_name").orEmpty().ifBlank { "System" },
+                primaryCategoryLabel = p.str("primary_category_label").orEmpty().ifBlank { "Tuition Fee" },
+                description = p.str("description").orEmpty(),
             )
         }
     Result.success(AdminPageResult(list, parseAdminPageMeta(root, list.size, page, perPage)))

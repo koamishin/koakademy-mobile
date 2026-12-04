@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
@@ -136,6 +137,7 @@ import kotlinx.coroutines.launch
  */
 enum class AdminToolPageId {
     TuitionQueue,
+    Transactions,
     PushStudio,
     GateScanner,
     GradeReleases,
@@ -205,6 +207,10 @@ fun AdminToolsSettingsHubScreen(
     val canPushStudio = data.hasPermission(AdminPermission.SEND_PUSH_NOTIFICATIONS)
     val canReports = data.hasPermission(AdminPermission.VIEW_REPORTS)
     val canTuitionQueue = data.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)
+    val canViewTransactions = data.hasAnyPermission(
+        AdminPermission.VIEW_FINANCE,
+        AdminPermission.RECORD_PAYMENTS,
+    )
     val canGradeReleases = data.hasPermission(AdminPermission.PUBLISH_GRADE_RELEASES)
     val canFieldIssues = data.hasPermission(AdminPermission.REPORT_FIELD_ISSUES)
     val canCampusAi = data.hasPermission(AdminPermission.USE_CAMPUS_AI)
@@ -352,11 +358,27 @@ fun AdminToolsSettingsHubScreen(
         }
 
         // Section 1 — Finance & Communications
-        if (canTuitionQueue || canPushStudio || canReports) {
+        if (canViewTransactions || canTuitionQueue || canPushStudio || canReports) {
             SettingsSectionEyebrow("Finance & Communications")
             Column(modifier = Modifier.fillMaxWidth()) {
                 var needsDivider = false
+                if (canViewTransactions) {
+                    val todayCollected = data.analytics.collectedToday + portalState.adminDeductedTotal
+                    EditorialSettingsMenuRow(
+                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        glyphShape = squircleGlyph,
+                        glyphContainer = colors.primaryContainer,
+                        glyphTint = colors.onPrimaryContainer,
+                        title = "Transactions & Analytics",
+                        subtitle = "Trace payment origins, channels, receipts & trends",
+                        badge = todayCollected.takeIf { it > 0.0 }?.let { formatCompactCurrency(it) },
+                        selected = selectedPage == AdminToolPageId.Transactions,
+                        onClick = { onOpenToolPage(AdminToolRouteRequest(AdminToolPageId.Transactions)) },
+                    )
+                    needsDivider = true
+                }
                 if (canTuitionQueue) {
+                    if (needsDivider) EditorialInsetDivider()
                     EditorialSettingsMenuRow(
                         icon = Icons.Outlined.Payments,
                         glyphShape = cloverGlyph,
@@ -568,6 +590,16 @@ fun AdminToolDetailPageHost(
             initialQuery = route.initialQuery,
             initialRequestId = route.initialRequestId ?: route.initialQuery.toLongOrNull(),
             embeddedInPane = embeddedInPane,
+            onBack = onBack,
+        )
+
+        AdminToolPageId.Transactions -> AdminTransactionsScreen(
+            data = data,
+            institution = institution,
+            authToken = authToken,
+            portalState = portalState,
+            initialMode = route.initialCategory,
+            initialQuery = route.initialQuery,
             onBack = onBack,
         )
 

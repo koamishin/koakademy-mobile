@@ -985,6 +985,13 @@ data class AdminPaymentRecord(
     val amount: Double,
     val status: String = "Paid",
     val paidAt: String = "Today",
+    val transactionId: String = "",
+    val originKey: String = "cashier_web",
+    val originLabel: String = "Cashier Desk",
+    val originDetail: String = "",
+    val cashierName: String = "Cashier",
+    val primaryCategoryLabel: String = "Tuition Fee",
+    val description: String = "",
 )
 
 /** Coarse-grained mobile admin permission keys returned by `GET /api/v1/admin/portal`. */

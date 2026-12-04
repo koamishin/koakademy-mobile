@@ -1166,6 +1166,10 @@ fun PortalScreen(
                     }
 
                     PortalRole.Admin -> when {
+                        "/finance" in lower || "/payment" in lower || "/transaction" in lower -> {
+                            openAdminToolPage(AdminToolRouteRequest(AdminToolPageId.Transactions))
+                            true
+                        }
                         "/approval" in lower || "/tuition" in lower || "/ticket" in lower || "/help" in lower -> {
                             openTab(PortalTab.AdminApprovals)
                             true
@@ -1499,6 +1503,14 @@ private fun PortalSection(
                 onOpenTab = onOpenTab,
                 onOpenPushStudio = onOpenAdminPushStudio,
                 onOpenTuitionQueue = onOpenAdminTuitionQueue,
+                onOpenTransactions = { mode ->
+                    onOpenAdminToolPage(
+                        AdminToolRouteRequest(
+                            page = AdminToolPageId.Transactions,
+                            initialCategory = mode,
+                        ),
+                    )
+                },
             )
 
             PortalTab.AdminScanner -> AdminScannerScreen(
@@ -1533,6 +1545,14 @@ private fun PortalSection(
                 authToken = authToken,
                 portalState = portalState,
                 innerPadding = innerPadding,
+                onOpenTransactions = { mode ->
+                    onOpenAdminToolPage(
+                        AdminToolRouteRequest(
+                            page = AdminToolPageId.Transactions,
+                            initialCategory = mode,
+                        ),
+                    )
+                },
             )
 
             PortalTab.AdminOps -> AdminOpsScreen(

@@ -481,10 +481,10 @@ internal val SampleAdminHoldRecords = listOf(
 )
 
 internal val SampleAdminPaymentRecords = listOf(
-    AdminPaymentRecord("p-1", "Ada Santos", "2024-00123", "OR-2026-9104", "GCash", 14_650.0, "Paid", "Today · 10:15 AM"),
-    AdminPaymentRecord("p-2", "Clarisse Mendoza", "2022-00412", "OR-2026-9098", "Bank Transfer", 19_900.0, "Paid", "Today · 9:42 AM"),
-    AdminPaymentRecord("p-3", "Bianca Torres", "2024-00588", "OR-2026-9085", "Cash", 8_500.0, "Paid", "Yesterday · 3:20 PM"),
-    AdminPaymentRecord("p-4", "Marco Villanueva", "2023-00819", "OR-2026-9071", "Maya", 6_000.0, "Paid", "Yesterday · 11:05 AM"),
+    AdminPaymentRecord("p-1", "Ada Santos", "2024-00123", "OR-2026-9104", "GCash", 14_650.0, "Paid", "Today · 10:15 AM", "tx-9104", "cashier_web", "Cashier Desk", "Web Cashier Desk · Maria Reyes", "Maria Reyes", "Tuition Fee", "Midterm tuition & lab fee"),
+    AdminPaymentRecord("p-2", "Clarisse Mendoza", "2022-00412", "BPI-2026-9098", "Bank Transfer", 19_900.0, "Paid", "Today · 9:42 AM", "tx-9098", "tuition_request", "Tuition Request", "Verified from Student Tuition Request #42", "Carlo Lim", "Tuition Fee", "Verified BPI deposit slip"),
+    AdminPaymentRecord("p-3", "Bianca Torres", "2024-00588", "OR-2026-9085", "Cash", 11_200.0, "Paid", "Yesterday · 3:20 PM", "tx-9085", "enrollment", "Enrollment Counter", "Enrollment tuition payment", "Elena Ramos", "Tuition Fee", "Enrollment downpayment & registration"),
+    AdminPaymentRecord("p-4", "Marco Villanueva", "2023-00819", "OR-2026-9091", "Maya", 6_500.0, "Paid", "Today · 8:50 AM", "tx-9091", "mobile_admin", "Mobile Cashier", "Recorded via Mobile Admin by Maria Reyes", "Maria Reyes", "Tuition Fee", "Mobile quick cashier entry"),
 )
 
 internal val SampleAdminRoomScheduleSummaries = listOf(
