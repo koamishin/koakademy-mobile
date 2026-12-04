@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.23] - 2026-12-04
+
+### What's New
+- **admin**: Add dedicated Material 3 Expressive **Transactions, Provenance & Analytics Hub** (`AdminTransactionsScreen`) with live origin/channel attribution (`Cashier Desk`, `Mobile Cashier`, `Enrollment Counter`, `Tuition Request`, `Campus Store`, `Batch Import`), multi-facet filtering (period, origin, method, status, cashier, program, search), interactive revenue trend & source/method/cashier analytics charts, paginated ledger, perforated transaction receipt inspection with itemized settlements & eReceipt status, and `AdminPermission.VIEW_FINANCE` / `RECORD_PAYMENTS` role guards (`edb7aa2`)
+- **student-finance**: Upgrade **Student Finance** with official server-signed document downloads and enriched ledger transparency (`db78ae2`)
+  - Add 1-tap **Generate Official Signed PDF** inside the Statement of Account viewer (rendering the server-stamped A4 SOA with document number and verification QR code natively in-app, plus external open & share)
+  - Add **Official Assessment Form PDF** download action per term when published by Registrar/Finance, and **Official eReceipt PDF** download on posted payment receipts (with graceful fallback to local PDFs on older servers)
+  - Display real percentage scholarship/discount badges and deduction totals, overpayment credit pills in the Balance Hero, active campus/finance hold banners (`holdNote`), multi-currency formatting (`$` / `₱`), payment search filtering, and enriched payment particulars, verification status, recording channel, cashier, and eReceipt reference
+  - Respect server-side `student-tuition` feature toggle state (`financeEnabled`) cleanly in `StudentFinanceScreen`
+
 ## [v0.5.22] - 2026-12-03
 
 ### What's New
@@ -269,7 +279,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.22...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.23...HEAD
+[v0.5.23]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.22...v0.5.23
 [v0.5.22]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...v0.5.22
 [v0.5.21]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...v0.5.21
 [v0.5.20]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.19...v0.5.20
