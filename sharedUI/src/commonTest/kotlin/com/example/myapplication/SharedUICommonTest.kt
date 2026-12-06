@@ -2,10 +2,12 @@ package com.example.myapplication
 
 import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.InMemoryAppPreferences
+import com.example.myapplication.portal.BillingTerm
 import com.example.myapplication.portal.ChecklistSubject
 import com.example.myapplication.portal.ChecklistSubjectStatus
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.GradingStatus
+import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
@@ -292,5 +294,48 @@ class SharedUICommonTest {
         assertEquals("STATEMENT OF ACCOUNT (SOA)", pastSoa.eyebrow)
         assertEquals("₱0.00", pastSoa.highlightValue)
         assertTrue(pastSoa.rows.isNotEmpty())
+    }
+
+    @Test
+    fun billingTermMilestoneScheduleIncludesDownpaymentAndPartialProgress() {
+        val sampleCurrent = SampleStudentPortal.effectiveBillingTerms.first()
+        val sampleSchedule = sampleCurrent.milestoneSchedule
+        assertEquals(4, sampleSchedule.size)
+        assertEquals("Enrollment downpayment", sampleSchedule.first().label)
+        assertTrue(sampleSchedule.first().isDownpayment)
+        assertTrue(sampleSchedule.first().paid)
+        assertEquals(42_600.0, sampleSchedule.sumOf { it.amountValue })
+        assertEquals("Finals", sampleCurrent.nextUnpaidMilestone?.label)
+        assertEquals(12_450.0, sampleCurrent.nextUnpaidMilestone?.remainingAmount)
+
+        // Settled term has no next unpaid milestone
+        val settledTerm = SampleStudentPortal.effectiveBillingTerms[1]
+        assertNull(settledTerm.nextUnpaidMilestone)
+        assertTrue(settledTerm.milestoneSchedule.all { it.paid })
+
+        // Partial installment progress and partially-paid downpayment
+        val partialTerm = BillingTerm(
+            id = "partial-1",
+            schoolYear = "2026-2027",
+            semester = 1,
+            termLabel = "1st Sem · 2026-2027",
+            termFull = "First Semester · A.Y. 2026-2027",
+            tuitionTotal = 29_500.0,
+            tuitionPaid = 18_500.0,
+            tuitionBalanceAmount = 11_000.0,
+            tuitionBalance = "₱11,000.00",
+            downpayment = 10_000.0,
+            installments = listOf(
+                InstallmentItem("Prelim", "₱6,500.00", 6_500.0, paid = true, paidAmount = 6_500.0, remainingAmount = 0.0),
+                InstallmentItem("Midterm", "₱6,500.00", 6_500.0, paid = false, paidAmount = 2_000.0, remainingAmount = 4_500.0),
+                InstallmentItem("Finals", "₱6,500.00", 6_500.0, paid = false, paidAmount = 0.0, remainingAmount = 6_500.0),
+            ),
+        )
+        assertEquals(4, partialTerm.milestoneSchedule.size)
+        val next = partialTerm.nextUnpaidMilestone
+        assertEquals("Midterm", next?.label)
+        assertTrue(next?.isPartiallyPaid == true)
+        assertEquals(2_000.0, next?.paidAmount)
+        assertEquals(4_500.0, next?.remainingAmount)
     }
 }

@@ -592,6 +592,7 @@ internal fun TuitionUpdateComposerSheet(
     onInspectExisting: (StudentTuitionUpdateRequestItem) -> Unit,
     onSubmit: (TuitionUpdateSubmissionPayload) -> Unit,
     onDismiss: () -> Unit,
+    suggestedAmounts: List<Pair<String, Double>> = emptyList(),
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -924,6 +925,59 @@ internal fun TuitionUpdateComposerSheet(
                                         ) {
                                             Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                             Text("Add", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (suggestedAmounts.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Quick-fill amount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        suggestedAmounts.forEach { (chipLabel, chipAmount) ->
+                                            val formattedInput = if (chipAmount % 1.0 == 0.0) {
+                                                chipAmount.toLong().toString()
+                                            } else {
+                                                val cents = kotlin.math.round(chipAmount * 100.0).toLong()
+                                                "${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+                                            }
+                                            val isSelected = receipts.firstOrNull()?.amountText?.trim()?.toDoubleOrNull()?.let {
+                                                kotlin.math.abs(it - chipAmount) < 0.01
+                                            } == true
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                                contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        if (receipts.isNotEmpty()) {
+                                                            receipts = receipts.toMutableList().also {
+                                                                it[0] = it[0].copy(amountText = formattedInput)
+                                                            }
+                                                            localError = null
+                                                        }
+                                                    },
+                                            ) {
+                                                Text(
+                                                    text = "$chipLabel · ${formatTuitionAmount(chipAmount, board.currency)}",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        fontFeatureSettings = "tnum",
+                                                    ),
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }

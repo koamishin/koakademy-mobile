@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.26] - 2026-12-06
+
+### What's New
+- **student-finance**: Upgraded Student Tuition & Finance UX with actionable payment guidance, reconciled milestones, and richer receipt details
+  - **How to Pay Guide (`HowToPaySheet`)**: Added a dedicated payment guide sheet for unpaid balances with 1-tap Student Reference ID & suggested amount copy, official Cashier / Bank Transfer / Proof channels, support contact details, and a direct `"I've already paid — Submit proof"` handoff
+  - **Reconciled Vertical Milestone Timeline**: Replaced the cramped horizontal installment strip with a clean vertical timeline including **Enrollment downpayment** + Prelim/Midterm/Finals, `"Next"` due highlight, and partial installment progress (`Paid X · Y left`)
+  - **Hero & Arrears Upgrades**: Surfaced `"Next due · <milestone>: <remaining>"`, **Grades cleared** status badge, and inline `SOA PDF` / `Assessment PDF` pills inside the Balance Hero, plus a 1-tap **Prior-Term Unpaid Arrears** switch banner
+  - **Actionable Holds & Review State**: Upgraded active campus/finance holds with office name, blocked scopes (`Blocks enrollment`, `Blocks grade release`), and a 1-tap **Report payment** CTA for Finance holds, plus a `"Re-assessment pending Finance review"` indicator on Assessment
+  - **Receipts & Proof Composer**: Added `"Applied to"` payment allocation breakdown and 1-tap **Share** on receipts, plus 1-tap quick-fill amount chips in the Tuition Update composer
+
 ## [v0.5.25] - 2026-12-06
 
 ### What's New
@@ -299,7 +309,9 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.24...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.26...HEAD
+[v0.5.26]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.25...v0.5.26
+[v0.5.25]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.24...v0.5.25
 [v0.5.24]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.23...v0.5.24
 [v0.5.23]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.22...v0.5.23
 [v0.5.22]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...v0.5.22

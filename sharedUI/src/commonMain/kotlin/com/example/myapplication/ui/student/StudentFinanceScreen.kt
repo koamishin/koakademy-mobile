@@ -20,14 +20,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +43,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -56,6 +61,8 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +103,7 @@ import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.StudentHoldItem
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
@@ -103,6 +111,7 @@ import com.example.myapplication.ui.DownloadedOfficialFinancePdf
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.StudentTuitionUpdateRequestItem
+import com.example.myapplication.ui.TuitionUpdateConcernType
 import com.example.myapplication.ui.TuitionUpdateEventRecord
 import com.example.myapplication.ui.TuitionUpdateReceiptRecord
 import com.example.myapplication.ui.TuitionUpdateRequestStatus
@@ -187,6 +196,7 @@ fun StudentFinanceScreen(
     var splitCount by rememberSaveable { mutableIntStateOf(2) }
     var showInstallmentsDrawer by rememberSaveable { mutableStateOf(false) }
     var showTermArchiveSheet by remember { mutableStateOf(false) }
+    var showHowToPaySheet by remember { mutableStateOf(false) }
     var copiedAccountId by remember { mutableStateOf(false) }
     var selectedPaymentRef by rememberSaveable { mutableStateOf<String?>(null) }
     var activeSoaTermId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -194,6 +204,57 @@ fun StudentFinanceScreen(
     var documentBannerMessage by remember { mutableStateOf<String?>(null) }
     var receiptDownloading by remember { mutableStateOf(false) }
     var receiptDownloadError by remember { mutableStateOf<String?>(null) }
+
+    val unpaidOtherTerms = remember(billingTerms, activeTerm.id) {
+        billingTerms.filter { it.id != activeTerm.id && !it.isSettled && it.tuitionBalanceAmount > 0.009 }
+    }
+    val composerSuggestedAmounts = remember(activeTerm, splitCount) {
+        buildList {
+            val nextMilestone = activeTerm.nextUnpaidMilestone
+            if (nextMilestone != null && nextMilestone.remainingAmount > 0.009) {
+                add(nextMilestone.label to nextMilestone.remainingAmount)
+            }
+            if (activeTerm.tuitionBalanceAmount > 0.009) {
+                val alreadyHasBalance = any { kotlin.math.abs(it.second - activeTerm.tuitionBalanceAmount) < 0.01 }
+                if (!alreadyHasBalance) {
+                    add("Full balance" to activeTerm.tuitionBalanceAmount)
+                }
+            }
+            if (splitCount > 1 && activeTerm.tuitionBalanceAmount > 0.009) {
+                val splitAmt = kotlin.math.round((activeTerm.tuitionBalanceAmount / splitCount) * 100.0) / 100.0
+                val alreadyHasSplit = any { kotlin.math.abs(it.second - splitAmt) < 0.01 }
+                if (!alreadyHasSplit && splitAmt > 0.009) {
+                    add("${splitCount}× split" to splitAmt)
+                }
+            }
+        }
+    }
+
+    fun openAssessmentPdf(term: BillingTerm) {
+        if (assessmentDownloading) return
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        documentBannerMessage = null
+        assessmentDownloading = true
+        scope.launch {
+            when (
+                val res = downloadOfficialAssessmentPdf(
+                    serverUrl = institution.serverUrl,
+                    bearerToken = authToken.orEmpty(),
+                    schoolYear = term.schoolYear,
+                    semester = term.semester,
+                    enrollmentId = term.enrollmentId,
+                )
+            ) {
+                is KoApiResult.Success -> {
+                    platformActions.openPdfBytesInViewer(res.value.fileName, res.value.bytes)
+                }
+                is KoApiResult.Failure -> {
+                    documentBannerMessage = res.message
+                }
+            }
+            assessmentDownloading = false
+        }
+    }
 
     // Tuition Update Requests state (live API when connected, interactive sample board in Demo mode)
     val demoBoard = remember(billingTerms) { sampleStudentTuitionUpdateRequestsBoard(billingTerms) }
@@ -352,19 +413,21 @@ fun StudentFinanceScreen(
             }
         }
 
-        // Active Campus / Finance Hold Banner (also surfaced on Finance tab where students check holds)
-        data.holdNote?.takeIf { it.isNotBlank() }?.let { hold ->
+        // Prior-Term Unpaid Arrears Banner (1-tap jump to any other unsettled semester)
+        if (unpaidOtherTerms.isNotEmpty()) {
+            val firstUnpaid = unpaidOtherTerms.first()
+            val totalArrears = unpaidOtherTerms.sumOf { it.tuitionBalanceAmount }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                color = colors.errorContainer,
-                contentColor = colors.onErrorContainer,
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
@@ -372,22 +435,101 @@ fun StudentFinanceScreen(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "Account hold notice",
+                            text = if (unpaidOtherTerms.size == 1) {
+                                "Unpaid balance · ${firstUnpaid.termLabel}"
+                            } else {
+                                "${unpaidOtherTerms.size} other terms have unpaid balances"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = hold,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (unpaidOtherTerms.size == 1) {
+                                "${firstUnpaid.tuitionBalance} remaining"
+                            } else {
+                                "${formatMoney(totalArrears, activeTerm.currencySymbol)} total remaining"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.onSecondaryContainer.copy(alpha = 0.14f),
+                        contentColor = colors.onSecondaryContainer,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedTermId = firstUnpaid.id
+                            },
+                    ) {
+                        Text(
+                            text = "Switch",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
             }
         }
 
-        // 2. Breathable Minimalist Material 3 Expressive Balance Hero (zero nested boxes)
+        // Actionable Campus / Finance Hold Card (structured holds with office, blocked scopes & 1-tap resolution)
+        if (data.activeHolds.isNotEmpty()) {
+            ActionableHoldsBanner(
+                holds = data.activeHolds,
+                onReportPayment = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    requestSubmitError = null
+                    composerPrefill = TuitionUpdateComposerPrefill(
+                        schoolYear = activeTerm.schoolYear,
+                        semester = activeTerm.semester,
+                        concernType = TuitionUpdateConcernType.MissingPayment,
+                    )
+                },
+            )
+        } else {
+            data.holdNote?.takeIf { it.isNotBlank() }?.let { hold ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Account hold notice",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = hold,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Breathable Minimalist Material 3 Expressive Balance Hero (with inline SOA/Assessment pills)
+        val showAssessmentBtn = isLive && activeTerm.hasAssessmentPdf
         AnimatedContent(
             targetState = activeTerm,
             transitionSpec = {
@@ -403,75 +545,80 @@ fun StudentFinanceScreen(
             },
             label = "minimalBalanceHero",
         ) { term ->
-            MinimalExpressiveBalanceHero(term = term)
+            MinimalExpressiveBalanceHero(
+                term = term,
+                showAssessmentPdf = isLive && term.hasAssessmentPdf,
+                assessmentDownloading = assessmentDownloading,
+                onOpenSoa = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    activeSoaTermId = term.id
+                },
+                onOpenAssessment = { openAssessmentPdf(term) },
+            )
         }
 
-        // 3. Clean Action Bar: SOA PDF · Assessment PDF (when published) · Request Update
-        val showAssessmentBtn = isLive && activeTerm.hasAssessmentPdf
+        // 3. Actionable Primary Bar: How to pay + Report payment (unpaid) or SOA PDF + Billing inquiry (settled)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KoButton(
-                text = "SOA PDF",
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    activeSoaTermId = activeTerm.id
-                },
-                variant = KoButtonVariant.Primary,
-                size = KoButtonSize.Medium,
-                leadingIcon = Icons.Outlined.PictureAsPdf,
-                modifier = Modifier.weight(1f),
-            )
-            if (showAssessmentBtn) {
+            if (!activeTerm.isSettled) {
                 KoButton(
-                    text = if (assessmentDownloading) "Loading…" else "Assessment",
+                    text = "How to pay",
                     onClick = {
-                        if (assessmentDownloading) return@KoButton
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        documentBannerMessage = null
-                        assessmentDownloading = true
-                        scope.launch {
-                            when (
-                                val res = downloadOfficialAssessmentPdf(
-                                    serverUrl = institution.serverUrl,
-                                    bearerToken = authToken.orEmpty(),
-                                    schoolYear = activeTerm.schoolYear,
-                                    semester = activeTerm.semester,
-                                    enrollmentId = activeTerm.enrollmentId,
-                                )
-                            ) {
-                                is KoApiResult.Success -> {
-                                    platformActions.openPdfBytesInViewer(res.value.fileName, res.value.bytes)
-                                }
-                                is KoApiResult.Failure -> {
-                                    documentBannerMessage = res.message
-                                }
-                            }
-                            assessmentDownloading = false
-                        }
+                        showHowToPaySheet = true
+                    },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.AccountBalanceWallet,
+                    modifier = Modifier.weight(1f),
+                )
+                KoButton(
+                    text = "Report payment",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        requestSubmitError = null
+                        composerPrefill = TuitionUpdateComposerPrefill(
+                            schoolYear = activeTerm.schoolYear,
+                            semester = activeTerm.semester,
+                            concernType = TuitionUpdateConcernType.MissingPayment,
+                        )
                     },
                     variant = KoButtonVariant.Tonal,
                     size = KoButtonSize.Medium,
-                    leadingIcon = Icons.Outlined.Description,
+                    leadingIcon = Icons.Outlined.EditNote,
+                    modifier = Modifier.weight(1.1f),
+                )
+            } else {
+                KoButton(
+                    text = "SOA PDF",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        activeSoaTermId = activeTerm.id
+                    },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.PictureAsPdf,
                     modifier = Modifier.weight(1f),
                 )
+                KoButton(
+                    text = if (showAssessmentBtn) "Inquiry" else "Billing inquiry",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        requestSubmitError = null
+                        composerPrefill = TuitionUpdateComposerPrefill(
+                            schoolYear = activeTerm.schoolYear,
+                            semester = activeTerm.semester,
+                            concernType = TuitionUpdateConcernType.Other,
+                        )
+                    },
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.EditNote,
+                    modifier = Modifier.weight(1.05f),
+                )
             }
-            KoButton(
-                text = if (showAssessmentBtn) "Update" else "Request update",
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    requestSubmitError = null
-                    composerPrefill = TuitionUpdateComposerPrefill(
-                        schoolYear = activeTerm.schoolYear,
-                        semester = activeTerm.semester,
-                    )
-                },
-                variant = KoButtonVariant.Tonal,
-                size = KoButtonSize.Medium,
-                leadingIcon = Icons.Outlined.EditNote,
-                modifier = Modifier.weight(if (showAssessmentBtn) 0.95f else 1.15f),
-            )
         }
 
         AnimatedVisibility(visible = !documentBannerMessage.isNullOrBlank()) {
@@ -538,7 +685,7 @@ fun StudentFinanceScreen(
                         MinimalAssessmentCard(term = activeTerm)
 
                         // Progressive-disclosure drawer for Installments & Split Estimator
-                        if (activeTerm.installments.isNotEmpty() || (!activeTerm.isSettled && activeTerm.tuitionBalanceAmount > 0.0)) {
+                        if (activeTerm.milestoneSchedule.isNotEmpty() || (!activeTerm.isSettled && activeTerm.tuitionBalanceAmount > 0.0)) {
                             MinimalInstallmentAndSplitDrawer(
                                 term = activeTerm,
                                 expanded = showInstallmentsDrawer,
@@ -585,6 +732,43 @@ fun StudentFinanceScreen(
                 }
             }
         }
+    }
+
+    // How To Pay Guided Sheet (Student ID copy, suggested amount copy, official channels & 1-tap Submit Proof)
+    if (showHowToPaySheet) {
+        HowToPaySheet(
+            term = activeTerm,
+            account = account,
+            institution = institution,
+            onCopyReference = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                platformActions.copyToClipboard("Student payment reference", account.id)
+                copiedAccountId = true
+            },
+            onCopyAmount = { amountStr ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                platformActions.copyToClipboard("Payment amount", amountStr)
+            },
+            onSubmitProof = { suggestedAmount ->
+                showHowToPaySheet = false
+                requestSubmitError = null
+                val formatted = suggestedAmount?.takeIf { it > 0.009 }?.let { amt ->
+                    if (amt % 1.0 == 0.0) {
+                        amt.toLong().toString()
+                    } else {
+                        val cents = kotlin.math.round(amt * 100.0).toLong()
+                        "${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+                    }
+                }.orEmpty()
+                composerPrefill = TuitionUpdateComposerPrefill(
+                    schoolYear = activeTerm.schoolYear,
+                    semester = activeTerm.semester,
+                    concernType = TuitionUpdateConcernType.MissingPayment,
+                    amountText = formatted,
+                )
+            },
+            onDismiss = { showHowToPaySheet = false },
+        )
     }
 
     // Past Semesters & Term Switcher Bottom Sheet
@@ -648,6 +832,7 @@ fun StudentFinanceScreen(
             prefill = prefill,
             submitting = requestSubmitting,
             serverError = requestSubmitError,
+            suggestedAmounts = composerSuggestedAmounts,
             onInspectExisting = { dup ->
                 tabMode = FinanceTabMode.Requests
                 selectedRequestId = dup.id
@@ -858,6 +1043,50 @@ fun StudentFinanceScreen(
                             DetailRow(label = "Date posted", value = payment.date)
                             DetailRow(label = "Term", value = activeTerm.termLabel)
                             DetailRow(label = "Student ID", value = account.id)
+
+                            if (payment.allocations.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Applied to",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                payment.allocations.forEach { alloc ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = alloc.label,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurface,
+                                            )
+                                            alloc.notes?.takeIf { it.isNotBlank() }?.let { note ->
+                                                Text(
+                                                    text = note,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = alloc.amount,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = colors.onSurface,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -870,26 +1099,12 @@ fun StudentFinanceScreen(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    KoButton(
-                        text = if (copiedRef) "Copied" else "Copy ref",
-                        onClick = {
-                            platformActions.copyToClipboard("Receipt reference", payment.reference)
-                            copiedRef = true
-                        },
-                        variant = KoButtonVariant.Tonal,
-                        size = KoButtonSize.Medium,
-                        leadingIcon = if (copiedRef) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        modifier = Modifier.weight(0.95f),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     KoButton(
                         text = when {
                             receiptDownloading -> "Loading…"
-                            canDownloadOfficialReceipt -> "Official eReceipt"
-                            else -> "Receipt PDF"
+                            canDownloadOfficialReceipt -> "Open Official eReceipt PDF"
+                            else -> "Open Receipt PDF"
                         },
                         onClick = {
                             if (receiptDownloading) return@KoButton
@@ -928,8 +1143,149 @@ fun StudentFinanceScreen(
                         variant = KoButtonVariant.Primary,
                         size = KoButtonSize.Medium,
                         leadingIcon = if (canDownloadOfficialReceipt) Icons.Outlined.VerifiedUser else Icons.Outlined.PictureAsPdf,
-                        modifier = Modifier.weight(1.15f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        KoButton(
+                            text = if (copiedRef) "Copied" else "Copy ref",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                platformActions.copyToClipboard("Receipt reference", payment.reference)
+                                copiedRef = true
+                            },
+                            variant = KoButtonVariant.Tonal,
+                            size = KoButtonSize.Medium,
+                            leadingIcon = if (copiedRef) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            modifier = Modifier.weight(1f),
+                        )
+                        KoButton(
+                            text = "Share",
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                platformActions.shareText(
+                                    title = "Payment receipt · ${payment.reference}",
+                                    body = buildReceiptShareText(account, payment, activeTerm.termFull),
+                                )
+                            },
+                            variant = KoButtonVariant.Tonal,
+                            size = KoButtonSize.Medium,
+                            leadingIcon = Icons.Outlined.Share,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionableHoldsBanner(
+    holds: List<StudentHoldItem>,
+    onReportPayment: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val hasBlocking = holds.any { it.isBlocking }
+    val hasFinanceHold = holds.any { it.isFinanceRelated }
+    val bg = if (hasBlocking) colors.errorContainer else colors.secondaryContainer
+    val fg = if (hasBlocking) colors.onErrorContainer else colors.onSecondaryContainer
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = bg,
+        contentColor = fg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (holds.size == 1) {
+                        holds.first().officeLabel
+                    } else {
+                        "${holds.size} active account holds"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasFinanceHold) {
+                    Surface(
+                        shape = CircleShape,
+                        color = fg.copy(alpha = 0.14f),
+                        contentColor = fg,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onReportPayment),
+                    ) {
+                        Text(
+                            text = "Report payment",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            holds.forEachIndexed { idx, hold ->
+                if (idx > 0) {
+                    HorizontalDivider(color = fg.copy(alpha = 0.14f))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (holds.size > 1) "${hold.officeLabel} · ${hold.title}" else hold.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (hold.reason.isNotBlank()) {
+                        Text(
+                            text = hold.reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = fg.copy(alpha = 0.85f),
+                        )
+                    }
+                    val impactTags = buildList {
+                        if (hold.blocksEnrollment) add("Blocks enrollment")
+                        if (hold.blocksGradeRelease) add("Blocks grade release")
+                    }
+                    if (impactTags.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 2.dp),
+                        ) {
+                            impactTags.forEach { tag ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = fg.copy(alpha = 0.12f),
+                                    contentColor = fg,
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -939,13 +1295,21 @@ fun StudentFinanceScreen(
 /**
  * Serene, ultra-clean Material 3 Expressive Balance Hero:
  * smooth tonal color morph between Cobalt (`primaryContainer`) and Mint (`tertiaryContainer`),
- * sculpted `NotchShape`, 10-lobe `SoftStarburstShape` percentage seal, and wavy `KoProgressTrack`.
+ * sculpted `NotchShape`, 10-lobe `SoftStarburstShape` percentage seal, wavy `KoProgressTrack`,
+ * next-due milestone summary, clearance status, and inline SOA / Assessment PDF footer pills.
  */
 @Composable
-private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
+private fun MinimalExpressiveBalanceHero(
+    term: BillingTerm,
+    showAssessmentPdf: Boolean,
+    assessmentDownloading: Boolean,
+    onOpenSoa: () -> Unit,
+    onOpenAssessment: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val settled = term.isSettled
     val paidPercent = (term.paidFraction * 100f).roundToInt()
+    val nextMilestone = remember(term) { term.nextUnpaidMilestone }
 
     val containerBg by animateColorAsState(
         targetValue = if (settled) colors.tertiaryContainer else colors.primaryContainer,
@@ -973,7 +1337,7 @@ private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -995,6 +1359,30 @@ private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
                             style = MaterialTheme.typography.labelLarge,
                             color = containerFg.copy(alpha = 0.8f),
                         )
+                        if (term.gradeClearanceCleared == true) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent.copy(alpha = 0.16f),
+                                contentColor = containerFg,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.VerifiedUser,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = "Grades cleared",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -1039,14 +1427,26 @@ private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
                             )
                         }
                     }
-                    if (!settled && term.tuitionDue.isNotBlank()) {
-                        Text(
-                            text = term.tuitionDue,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = containerFg.copy(alpha = 0.68f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (!settled) {
+                        val nextDueLine = when {
+                            nextMilestone != null && nextMilestone.remainingAmount > 0.009 ->
+                                "Next due · ${nextMilestone.label}: ${formatMoney(nextMilestone.remainingAmount, term.currencySymbol)}"
+                            term.tuitionDue.isNotBlank() -> term.tuitionDue
+                            else -> ""
+                        }
+                        if (nextDueLine.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = nextDueLine,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = containerFg.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -1082,6 +1482,58 @@ private fun MinimalExpressiveBalanceHero(term: BillingTerm) {
                 color = accent,
                 trackColor = containerFg.copy(alpha = 0.14f),
             )
+
+            // Inline document shortcuts tucked seamlessly in the hero footer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = containerFg.copy(alpha = 0.11f),
+                    contentColor = containerFg,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenSoa),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "SOA PDF",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (showAssessmentPdf) {
+                    Surface(
+                        shape = CircleShape,
+                        color = containerFg.copy(alpha = 0.11f),
+                        contentColor = containerFg,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = !assessmentDownloading, onClick = onOpenAssessment),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = if (assessmentDownloading) "Loading…" else "Assessment PDF",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1138,6 +1590,33 @@ private fun MinimalAssessmentCard(term: BillingTerm) {
                     ),
                     color = colors.onSurface,
                 )
+            }
+
+            if (term.needsFinanceReview) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.secondaryContainer.copy(alpha = 0.72f),
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Re-assessment pending Finance review",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
 
             if (term.discountPercent > 0) {
@@ -1252,7 +1731,9 @@ private fun MinimalInstallmentAndSplitDrawer(
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "drawerCorner",
     )
-    val paidCount = term.installments.count { it.paid }
+    val milestones = remember(term) { term.milestoneSchedule }
+    val nextMilestone = remember(term) { term.nextUnpaidMilestone }
+    val paidCount = milestones.count { it.paid }
 
     Surface(
         modifier = Modifier
@@ -1286,18 +1767,23 @@ private fun MinimalInstallmentAndSplitDrawer(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Installments & split plan",
+                        text = "Payment schedule & split plan",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (term.installments.isNotEmpty()) {
-                            "$paidCount of ${term.installments.size} milestones cleared"
-                        } else {
-                            "Estimate ${splitCount}× payments of ${formatMoney(term.tuitionBalanceAmount / splitCount, term.currencySymbol)}"
+                        text = when {
+                            milestones.isNotEmpty() && nextMilestone != null ->
+                                "$paidCount of ${milestones.size} cleared · Next ${nextMilestone.label}"
+                            milestones.isNotEmpty() ->
+                                "$paidCount of ${milestones.size} milestones cleared"
+                            else ->
+                                "Estimate ${splitCount}× payments of ${formatMoney(term.tuitionBalanceAmount / splitCount, term.currencySymbol)}"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(
@@ -1318,39 +1804,141 @@ private fun MinimalInstallmentAndSplitDrawer(
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (term.installments.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            term.installments.forEach { inst ->
-                                val bg = if (inst.paid) colors.tertiaryContainer else colors.surfaceContainerHigh
-                                val fg = if (inst.paid) colors.onTertiaryContainer else colors.onSurface
-                                Surface(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = bg,
-                                    contentColor = fg,
+                    if (milestones.isNotEmpty()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            milestones.forEachIndexed { idx, milestone ->
+                                val isNext = nextMilestone != null &&
+                                    nextMilestone.label == milestone.label &&
+                                    nextMilestone.isDownpayment == milestone.isDownpayment &&
+                                    !milestone.paid
+                                val isLast = idx == milestones.lastIndex
+                                val nodeColor = when {
+                                    milestone.paid -> colors.tertiary
+                                    isNext -> colors.primary
+                                    else -> colors.outlineVariant
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
+                                    verticalAlignment = Alignment.Top,
                                 ) {
+                                    // Vertical timeline rail + node
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier
+                                            .width(24.dp)
+                                            .fillMaxHeight(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
+                                        Surface(
+                                            modifier = Modifier.size(18.dp),
+                                            shape = CircleShape,
+                                            color = when {
+                                                milestone.paid -> colors.tertiaryContainer
+                                                isNext -> colors.primaryContainer
+                                                else -> colors.surfaceContainerHigh
+                                            },
+                                            border = if (isNext) BorderStroke(1.5.dp, colors.primary) else null,
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (milestone.paid) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Check,
+                                                        contentDescription = null,
+                                                        tint = colors.tertiary,
+                                                        modifier = Modifier.size(12.dp),
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(nodeColor),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (!isLast) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .weight(1f)
+                                                    .padding(vertical = 2.dp)
+                                                    .background(
+                                                        if (milestone.paid) {
+                                                            colors.tertiary.copy(alpha = 0.35f)
+                                                        } else {
+                                                            colors.outlineVariant.copy(alpha = 0.5f)
+                                                        },
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(bottom = if (isLast) 2.dp else 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = milestone.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (milestone.paid) colors.onSurfaceVariant else colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (isNext) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = colors.primaryContainer,
+                                                        contentColor = colors.onPrimaryContainer,
+                                                    ) {
+                                                        Text(
+                                                            text = "Next",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = milestone.amount,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = when {
+                                                    milestone.paid -> colors.tertiary
+                                                    isNext -> colors.primary
+                                                    else -> colors.onSurface
+                                                },
+                                            )
+                                        }
+                                        val subStatus = when {
+                                            milestone.paid -> "Cleared"
+                                            milestone.isPartiallyPaid ->
+                                                "Paid ${formatMoney(milestone.paidAmount, term.currencySymbol)} · ${formatMoney(milestone.remainingAmount, term.currencySymbol)} left"
+                                            isNext -> "Due next"
+                                            else -> "Upcoming"
+                                        }
                                         Text(
-                                            text = inst.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = fg.copy(alpha = 0.8f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = inst.amount,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            text = subStatus,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = if (milestone.isPartiallyPaid) colors.primary else colors.onSurfaceVariant,
                                         )
                                     }
                                 }
@@ -1416,6 +2004,265 @@ private fun MinimalInstallmentAndSplitDrawer(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HowToPaySheet(
+    term: BillingTerm,
+    account: PortalAccount,
+    institution: InstitutionBrandConfig,
+    onCopyReference: () -> Unit,
+    onCopyAmount: (String) -> Unit,
+    onSubmitProof: (Double?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val nextMilestone = remember(term) { term.nextUnpaidMilestone }
+    val suggestedAmountValue = nextMilestone?.remainingAmount?.takeIf { it > 0.009 }
+        ?: term.tuitionBalanceAmount.takeIf { it > 0.009 }
+    val suggestedAmountLabel = suggestedAmountValue?.let { formatMoney(it, term.currencySymbol) }
+        ?: term.tuitionBalance
+    val suggestedTitle = nextMilestone?.let { "Next due · ${it.label}" } ?: "Remaining balance"
+    var copiedId by remember { mutableStateOf(false) }
+    var copiedAmt by remember { mutableStateOf(false) }
+
+    KoBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "PAYMENT GUIDE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = colors.primary,
+                )
+                Text(
+                    text = "How to settle tuition",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = term.termFull,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            // Quick-copy reference & amount card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = NotchShape,
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Student reference ID",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                            )
+                            Text(
+                                text = account.id,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.14f),
+                            contentColor = colors.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    onCopyReference()
+                                    copiedId = true
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedId) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = if (copiedId) "Copied" else "Copy ID",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = 0.14f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = suggestedTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                            )
+                            Text(
+                                text = suggestedAmountLabel,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.14f),
+                            contentColor = colors.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    onCopyAmount(suggestedAmountLabel)
+                                    copiedAmt = true
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedAmt) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = if (copiedAmt) "Copied" else "Copy amount",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Official payment channels
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Official payment channels",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                PaymentChannelRow(
+                    icon = Icons.Outlined.Storefront,
+                    title = "Campus Cashier Window",
+                    subtitle = "Present Student ID ${account.id} (${account.name}) at the ${institution.name} Accounting / Cashier counter. Official receipts post directly to your ledger.",
+                )
+                PaymentChannelRow(
+                    icon = Icons.Outlined.AccountBalance,
+                    title = "Bank Transfer / Online Payment",
+                    subtitle = "Include your Student ID (${account.id}) and term (${term.termLabel}) in the payment reference or remarks, then save your confirmation receipt.",
+                )
+                PaymentChannelRow(
+                    icon = Icons.Outlined.UploadFile,
+                    title = "Submit Proof for Verification",
+                    subtitle = "Paid through a bank or external channel? Upload a photo or PDF of your receipt below so Finance can verify and deduct it from your balance.",
+                )
+            }
+
+            val contactLine = listOf(institution.supportEmail, institution.supportPhone)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" · ")
+            if (contactLine.isNotEmpty()) {
+                Text(
+                    text = "Finance & Registrar support: $contactLine",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            KoButton(
+                text = "I've already paid — Submit proof",
+                onClick = { onSubmitProof(suggestedAmountValue) },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.Outlined.UploadFile,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaymentChannelRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = SquircleShape,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.primary,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }

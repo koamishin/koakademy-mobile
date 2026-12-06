@@ -66,6 +66,33 @@ data class Announcement(
 
 data class FeeItem(val label: String, val amount: String)
 
+data class PaymentAllocationItem(
+    val label: String,
+    val amount: String,
+    val amountValue: Double = 0.0,
+    val notes: String? = null,
+)
+
+data class StudentHoldItem(
+    val id: Long = 0L,
+    val office: String = "campus",
+    val officeLabel: String = "Campus",
+    val title: String,
+    val reason: String = "",
+    val severity: String = "warning",
+    val blocksEnrollment: Boolean = false,
+    val blocksGradeRelease: Boolean = false,
+) {
+    val isFinanceRelated: Boolean
+        get() = office.equals("accounting", ignoreCase = true) ||
+            office.equals("finance", ignoreCase = true) ||
+            officeLabel.contains("finance", ignoreCase = true) ||
+            officeLabel.contains("accounting", ignoreCase = true)
+
+    val isBlocking: Boolean
+        get() = severity.equals("blocking", ignoreCase = true) || blocksEnrollment || blocksGradeRelease
+}
+
 data class Payment(
     val date: String,
     val method: String,
@@ -79,6 +106,7 @@ data class Payment(
     val cashierName: String? = null,
     val officialReceiptAvailable: Boolean = false,
     val officialReceiptDocumentNumber: String? = null,
+    val allocations: List<PaymentAllocationItem> = emptyList(),
 )
 
 data class InstallmentItem(
@@ -86,7 +114,28 @@ data class InstallmentItem(
     val amount: String,
     val amountValue: Double = 0.0,
     val paid: Boolean = false,
-)
+    val paidAmount: Double = if (paid) amountValue else 0.0,
+    val remainingAmount: Double = if (paid) 0.0 else amountValue,
+    val isDownpayment: Boolean = false,
+) {
+    val isPartiallyPaid: Boolean
+        get() = !paid && paidAmount > 0.009 && remainingAmount > 0.009
+}
+
+private fun formatPortalMoney(amount: Double, currencySymbol: String): String {
+    val clamped = if (amount.isNaN() || amount.isInfinite()) 0.0 else amount.coerceAtLeast(0.0)
+    val cents = round(clamped * 100.0).toLong()
+    val whole = cents / 100L
+    val frac = (cents % 100L).toString().padStart(2, '0')
+    val wholeStr = whole.toString()
+    val grouped = buildString {
+        wholeStr.forEachIndexed { idx, ch ->
+            if (idx > 0 && (wholeStr.length - idx) % 3 == 0) append(',')
+            append(ch)
+        }
+    }
+    return "$currencySymbol$grouped.$frac"
+}
 
 data class BillingTerm(
     val id: String,
@@ -104,6 +153,10 @@ data class BillingTerm(
     val tuitionDue: String = "Up to date",
     val creditAmount: Double = 0.0,
     val creditFormatted: String? = null,
+    val downpayment: Double = 0.0,
+    val needsFinanceReview: Boolean = false,
+    val gradeClearanceCleared: Boolean? = null,
+    val gradeClearanceRemarks: String? = null,
     val discountPercent: Int = 0,
     val discountAmount: Double = 0.0,
     val discountName: String? = null,
@@ -124,6 +177,33 @@ data class BillingTerm(
         } else {
             (tuitionPaid / tuitionTotal).toFloat().coerceIn(0f, 1f)
         }
+
+    /** Full payment milestones including Enrollment downpayment when present so figures reconcile to total tuition. */
+    val milestoneSchedule: List<InstallmentItem>
+        get() {
+            val hasDownpaymentRow = installments.any {
+                it.isDownpayment || it.label.contains("downpayment", ignoreCase = true)
+            }
+            if (downpayment <= 0.009 || hasDownpaymentRow) {
+                return installments
+            }
+            val dpPaid = if (isSettled) downpayment else tuitionPaid.coerceIn(0.0, downpayment)
+            val dpRem = if (isSettled) 0.0 else (downpayment - dpPaid).coerceAtLeast(0.0)
+            val dpItem = InstallmentItem(
+                label = "Enrollment downpayment",
+                amount = formatPortalMoney(downpayment, currencySymbol),
+                amountValue = downpayment,
+                paid = isSettled || dpPaid + 0.009 >= downpayment,
+                paidAmount = dpPaid,
+                remainingAmount = dpRem,
+                isDownpayment = true,
+            )
+            return listOf(dpItem) + installments
+        }
+
+    /** Next unpaid milestone (downpayment or installment) for actionable hero & quick-fill guidance. */
+    val nextUnpaidMilestone: InstallmentItem?
+        get() = if (isSettled) null else milestoneSchedule.firstOrNull { !it.paid }
 }
 
 enum class ChecklistSubjectStatus(val label: String) {
@@ -273,6 +353,7 @@ data class StudentPortalData(
         ClassDay.Sat to "31",
     ),
     val holdNote: String? = null,
+    val activeHolds: List<StudentHoldItem> = emptyList(),
     val checklist: StudentChecklistData = StudentChecklistData(),
     val billingTerms: List<BillingTerm> = emptyList(),
     val serverTermGwa: String? = null,
@@ -281,6 +362,10 @@ data class StudentPortalData(
     val currencySymbol: String = "₱",
     val creditAmount: Double = 0.0,
     val creditFormatted: String? = null,
+    val downpayment: Double = 0.0,
+    val needsFinanceReview: Boolean = false,
+    val gradeClearanceCleared: Boolean? = null,
+    val gradeClearanceRemarks: String? = null,
     val discountPercent: Int = 0,
     val discountAmount: Double = 0.0,
     val discountName: String? = null,
@@ -312,6 +397,10 @@ data class StudentPortalData(
                     tuitionDue = tuitionDue,
                     creditAmount = creditAmount,
                     creditFormatted = creditFormatted,
+                    downpayment = downpayment,
+                    needsFinanceReview = needsFinanceReview,
+                    gradeClearanceCleared = gradeClearanceCleared,
+                    gradeClearanceRemarks = gradeClearanceRemarks,
                     discountPercent = discountPercent,
                     discountAmount = discountAmount,
                     discountName = discountName,
@@ -779,6 +868,7 @@ val SampleStudentPortal = StudentPortalData(
             tuitionBalanceAmount = 12_450.0,
             tuitionBalance = "₱12,450.00",
             tuitionDue = "Finals installment · Due Nov 15",
+            downpayment = 10_000.0,
             fees = listOf(
                 FeeItem("Tuition (17 units)", "₱32,000.00"),
                 FeeItem("Miscellaneous fees", "₱6,400.00"),
@@ -786,13 +876,30 @@ val SampleStudentPortal = StudentPortalData(
                 FeeItem("Athletic and cultural fee", "₱1,000.00"),
             ),
             installments = listOf(
-                InstallmentItem("Prelim", "₱10,150.00", 10_150.0, paid = true),
-                InstallmentItem("Midterm", "₱10,000.00", 10_000.0, paid = true),
-                InstallmentItem("Finals", "₱12,450.00", 12_450.0, paid = false),
+                InstallmentItem("Prelim", "₱10,150.00", 10_150.0, paid = true, paidAmount = 10_150.0, remainingAmount = 0.0),
+                InstallmentItem("Midterm", "₱10,000.00", 10_000.0, paid = true, paidAmount = 10_000.0, remainingAmount = 0.0),
+                InstallmentItem("Finals", "₱12,450.00", 12_450.0, paid = false, paidAmount = 0.0, remainingAmount = 12_450.0),
             ),
             payments = listOf(
-                Payment("Sep 30, 2026", "University cashier", "OR-2026-09114", "₱10,150.00"),
-                Payment("Aug 12, 2026", "Bank transfer", "BT-884201", "₱20,000.00"),
+                Payment(
+                    date = "Sep 30, 2026",
+                    method = "University cashier",
+                    reference = "OR-2026-09114",
+                    amount = "₱10,150.00",
+                    allocations = listOf(
+                        PaymentAllocationItem("Prelim installment", "₱10,150.00", 10_150.0),
+                    ),
+                ),
+                Payment(
+                    date = "Aug 12, 2026",
+                    method = "Bank transfer",
+                    reference = "BT-884201",
+                    amount = "₱20,000.00",
+                    allocations = listOf(
+                        PaymentAllocationItem("Enrollment downpayment", "₱10,000.00", 10_000.0),
+                        PaymentAllocationItem("Midterm installment", "₱10,000.00", 10_000.0),
+                    ),
+                ),
             ),
         ),
         BillingTerm(
@@ -808,6 +915,9 @@ val SampleStudentPortal = StudentPortalData(
             tuitionBalanceAmount = 0.0,
             tuitionBalance = "₱0.00",
             tuitionDue = "Fully settled",
+            downpayment = 10_000.0,
+            gradeClearanceCleared = true,
+            gradeClearanceRemarks = "Cleared for grade release",
             fees = listOf(
                 FeeItem("Tuition (18 units)", "₱30,600.00"),
                 FeeItem("Miscellaneous fees", "₱6,200.00"),

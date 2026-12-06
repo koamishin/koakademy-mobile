@@ -67,12 +67,14 @@ import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.Payment
+import com.example.myapplication.portal.PaymentAllocationItem
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentChecklistData
+import com.example.myapplication.portal.StudentHoldItem
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import com.example.myapplication.server.isSecureOrLocalUrl
@@ -2139,20 +2141,33 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     fun KoJson.Obj.optLong(key: String): Long? =
         optCleanStr(key)?.toLongOrNull()
 
-    fun parsePaymentRow(p: KoJson.Obj): Payment = Payment(
-        date = p.str("date").orEmpty(),
-        method = p.str("method").orEmpty(),
-        reference = p.str("reference").orEmpty(),
-        amount = p.str("amount").orEmpty(),
-        transactionId = p.optLong("transaction_id") ?: p.optLong("id"),
-        description = p.optCleanStr("description"),
-        status = p.optCleanStr("status") ?: "Posted",
-        originChannel = p.optCleanStr("origin_channel"),
-        originLabel = p.optCleanStr("origin_label"),
-        cashierName = p.optCleanStr("cashier_name"),
-        officialReceiptAvailable = p.bool("official_receipt_available", false),
-        officialReceiptDocumentNumber = p.optCleanStr("official_receipt_document_number"),
-    )
+    fun parsePaymentRow(p: KoJson.Obj): Payment {
+        val allocations = p.arr("allocations").filterIsInstance<KoJson.Obj>().mapNotNull { alloc ->
+            val label = alloc.optCleanStr("label") ?: return@mapNotNull null
+            val amountStr = alloc.optCleanStr("amount") ?: return@mapNotNull null
+            PaymentAllocationItem(
+                label = label,
+                amount = amountStr,
+                amountValue = alloc.double("amount_value", 0.0),
+                notes = alloc.optCleanStr("notes"),
+            )
+        }
+        return Payment(
+            date = p.str("date").orEmpty(),
+            method = p.str("method").orEmpty(),
+            reference = p.str("reference").orEmpty(),
+            amount = p.str("amount").orEmpty(),
+            transactionId = p.optLong("transaction_id") ?: p.optLong("id"),
+            description = p.optCleanStr("description"),
+            status = p.optCleanStr("status") ?: "Posted",
+            originChannel = p.optCleanStr("origin_channel"),
+            originLabel = p.optCleanStr("origin_label"),
+            cashierName = p.optCleanStr("cashier_name"),
+            officialReceiptAvailable = p.bool("official_receipt_available", false),
+            officialReceiptDocumentNumber = p.optCleanStr("official_receipt_document_number"),
+            allocations = allocations,
+        )
+    }
 
     val financeEnabled = data.bool("finance_enabled", finance?.bool("enabled", true) ?: true)
     val financeCurrency = finance?.optCleanStr("currency") ?: "₱"
@@ -2173,11 +2188,17 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             FeeItem(f.str("label").orEmpty(), f.str("amount").orEmpty())
         }
         val termInstallments = t.arr("installments").filterIsInstance<KoJson.Obj>().map { inst ->
+            val amtVal = inst.double("amount_value", 0.0)
+            val isPaid = inst.bool("paid", false)
+            val paidAmt = inst.double("paid_amount", if (isPaid) amtVal else 0.0).coerceAtLeast(0.0)
+            val remAmt = inst.double("remaining_amount", if (isPaid) 0.0 else (amtVal - paidAmt).coerceAtLeast(0.0)).coerceAtLeast(0.0)
             InstallmentItem(
                 label = inst.str("label")?.trim()?.ifEmpty { "Installment" } ?: "Installment",
                 amount = inst.str("amount")?.trim().orEmpty(),
-                amountValue = inst.double("amount_value", 0.0),
-                paid = inst.bool("paid", false),
+                amountValue = amtVal,
+                paid = isPaid,
+                paidAmount = paidAmt,
+                remainingAmount = remAmt,
             )
         }
         val termPayments = t.arr("payments").filterIsInstance<KoJson.Obj>().map { p ->
@@ -2187,6 +2208,8 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         val paid = t.double("tuition_paid", 0.0)
         val balAmt = t.double("tuition_balance_amount", (total - paid).coerceAtLeast(0.0))
         val creditAmt = t.double("credit_amount", 0.0).coerceAtLeast(0.0)
+        val termDownpayment = t.double("downpayment", 0.0).coerceAtLeast(0.0)
+        val termGradeClearance = t.obj("grade_clearance")
         val discountPct = t.int("discount_percent", t.double("discount", 0.0).toInt()).coerceIn(0, 100)
         BillingTerm(
             id = t.str("id")?.trim()?.ifEmpty { "term-$idx" } ?: "term-$idx",
@@ -2211,6 +2234,10 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             tuitionDue = t.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
             creditAmount = creditAmt,
             creditFormatted = t.optCleanStr("credit") ?: creditAmt.takeIf { it > 0.009 }?.let { formatCurrency(it, termCurrency) },
+            downpayment = termDownpayment,
+            needsFinanceReview = t.bool("needs_finance_review", false),
+            gradeClearanceCleared = termGradeClearance?.let { it.bool("cleared", false) },
+            gradeClearanceRemarks = termGradeClearance?.optCleanStr("remarks"),
             discountPercent = discountPct,
             discountAmount = t.double("discount_amount", 0.0).coerceAtLeast(0.0),
             discountName = t.optCleanStr("discount_name"),
@@ -2247,6 +2274,20 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val holdNote = data.str("hold_note")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
+    val activeHolds = data.arr("active_holds").filterIsInstance<KoJson.Obj>().mapNotNull { h ->
+        val title = h.optCleanStr("title") ?: return@mapNotNull null
+        StudentHoldItem(
+            id = h.optLong("id") ?: 0L,
+            office = h.optCleanStr("office") ?: "campus",
+            officeLabel = h.optCleanStr("office_label") ?: "Campus",
+            title = title,
+            reason = h.optCleanStr("reason").orEmpty(),
+            severity = h.optCleanStr("severity") ?: "warning",
+            blocksEnrollment = h.bool("blocks_enrollment", false),
+            blocksGradeRelease = h.bool("blocks_grade_release", false),
+        )
+    }
+    val topGradeClearance = finance?.obj("grade_clearance")
     val serverTermGwa = data.str("term_gwa")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
@@ -2279,6 +2320,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             announcements = emptyList(),
         ).dayDates,
         holdNote = holdNote,
+        activeHolds = activeHolds,
         checklist = checklist,
         billingTerms = billingTerms,
         serverTermGwa = serverTermGwa,
@@ -2287,6 +2329,10 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         currencySymbol = financeCurrency,
         creditAmount = (finance?.double("credit_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
         creditFormatted = finance?.optCleanStr("credit"),
+        downpayment = (finance?.double("downpayment", 0.0) ?: 0.0).coerceAtLeast(0.0),
+        needsFinanceReview = finance?.bool("needs_finance_review", false) ?: false,
+        gradeClearanceCleared = topGradeClearance?.let { it.bool("cleared", false) },
+        gradeClearanceRemarks = topGradeClearance?.optCleanStr("remarks"),
         discountPercent = (finance?.int("discount_percent", 0) ?: 0).coerceIn(0, 100),
         discountAmount = (finance?.double("discount_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
         discountName = finance?.optCleanStr("discount_name"),
