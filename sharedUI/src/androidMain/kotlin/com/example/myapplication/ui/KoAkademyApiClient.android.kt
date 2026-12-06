@@ -28,13 +28,16 @@ import com.example.myapplication.portal.AdminFeatureToggle
 import com.example.myapplication.portal.AdminFinanceSummary
 import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminHelpTicket
+import com.example.myapplication.portal.AdminLivePresence
 import com.example.myapplication.portal.AdminManagedUser
+import com.example.myapplication.portal.AdminOnlineUserItem
 import com.example.myapplication.portal.AdminPageMeta
 import com.example.myapplication.portal.AdminPageResult
 import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPlatformTrendPoint
 import com.example.myapplication.portal.AdminPlatformUsage
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminPresenceRefreshPayload
 import com.example.myapplication.portal.AdminRosterLookup
 import com.example.myapplication.portal.AdminServerMetrics
 import com.example.myapplication.portal.AdminStudentDossier
@@ -1455,6 +1458,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
         totalUsers = stats?.int("total_users", activeStudentsCount + activeFacultyCount) ?: (activeStudentsCount + activeFacultyCount),
         suspendedUsers = stats?.int("suspended_users", 0) ?: 0,
         serverMetrics = serverMetrics,
+        livePresence = parseLivePresence(data.obj("live_presence"), fallbackMetrics = serverMetrics),
         platformUsage7d = parsePlatformUsage(data.obj("platform_usage"), defaultDays = 7),
         platformUsage30d = parsePlatformUsage(data.obj("platform_usage_30d"), defaultDays = 30),
         activitySeries = activitySeries,
@@ -2603,8 +2607,12 @@ private var koClientAppVersion: String = CURRENT_MOBILE_VERSION
 @Volatile
 private var koClientAppVariant: String = "official"
 
+internal fun currentKoClientAppVersion(): String = koClientAppVersion
+
+internal fun currentKoClientAppVariant(): String = koClientAppVariant
+
 actual fun configureKoClientIdentity(appVersion: String, isWhitelabel: Boolean) {
-    koClientAppVersion = appVersion.trim().ifEmpty { CURRENT_MOBILE_VERSION }
+    koClientAppVersion = appVersion.trim().trimStart('v', 'V').ifEmpty { CURRENT_MOBILE_VERSION }
     koClientAppVariant = if (isWhitelabel) "whitelabel" else "official"
 }
 
@@ -2621,6 +2629,117 @@ actual suspend fun sendPresenceHeartbeat(serverUrl: String, token: String) {
     }
 }
 
+actual suspend fun fetchAdminPresence(
+    serverUrl: String,
+    token: String,
+): Result<AdminPresenceRefreshPayload> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || token.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("Not connected to a live server."))
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/presence",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Failed to refresh active presence")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext Result.failure(IllegalStateException("Invalid presence response."))
+    val data = root.obj("data") ?: root
+    val parsed = parseAdminPresencePayload(data)
+    Result.success(parsed)
+}
+
+internal fun parseAdminPresencePayload(data: KoJson.Obj): AdminPresenceRefreshPayload {
+    val metricsObj = data.obj("server_metrics_presence")
+    val fallbackMetrics = if (metricsObj != null) {
+        AdminServerMetrics(
+            onlineTotal = metricsObj.int("online_total", 0),
+            onlineStudents = metricsObj.int("online_students", 0),
+            onlineFaculty = metricsObj.int("online_faculty", 0),
+            onlineAdmins = metricsObj.int("online_admins", 0),
+            onlineWeb = metricsObj.int("online_web", 0),
+            onlineMobile = metricsObj.int("online_mobile", 0),
+            onlineBoth = metricsObj.int("online_both", 0),
+        )
+    } else {
+        AdminServerMetrics()
+    }
+    return AdminPresenceRefreshPayload(
+        livePresence = parseLivePresence(data.obj("live_presence"), fallbackMetrics = fallbackMetrics),
+        platformUsage7d = parsePlatformUsage(data.obj("platform_usage"), defaultDays = 7),
+        platformUsage30d = parsePlatformUsage(data.obj("platform_usage_30d"), defaultDays = 30),
+    )
+}
+
+private fun parseVersionStats(items: List<KoJson>): List<AdminAppVersionStat> =
+    items.filterIsInstance<KoJson.Obj>().mapNotNull { v ->
+        val ver = v.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminAppVersionStat(
+            version = ver,
+            users = v.int("users", 0),
+            sharePercent = v.int("share_percent", 0),
+            isLatest = v.bool("is_latest", false),
+        )
+    }
+
+private fun parseLivePresence(
+    obj: KoJson.Obj?,
+    fallbackMetrics: AdminServerMetrics = AdminServerMetrics(),
+): AdminLivePresence {
+    if (obj == null) {
+        return AdminLivePresence(
+            onlineTotal = fallbackMetrics.onlineTotal,
+            onlineWeb = fallbackMetrics.onlineWeb,
+            onlineMobile = fallbackMetrics.onlineMobile,
+            onlineWebOnly = (fallbackMetrics.onlineWeb - fallbackMetrics.onlineBoth).coerceAtLeast(0),
+            onlineMobileOnly = (fallbackMetrics.onlineMobile - fallbackMetrics.onlineBoth).coerceAtLeast(0),
+            onlineBoth = fallbackMetrics.onlineBoth,
+            onlineStudents = fallbackMetrics.onlineStudents,
+            onlineFaculty = fallbackMetrics.onlineFaculty,
+            onlineAdmins = fallbackMetrics.onlineAdmins,
+        )
+    }
+    val users = obj.arr("online_users").filterIsInstance<KoJson.Obj>().mapNotNull { u ->
+        val id = u.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminOnlineUserItem(
+            id = id,
+            name = u.str("name")?.trim()?.ifEmpty { "User" } ?: "User",
+            email = u.str("email")?.trim().orEmpty(),
+            role = u.str("role")?.trim().orEmpty(),
+            roleLabel = u.str("role_label")?.trim()?.ifEmpty { "User" } ?: "User",
+            onMobile = u.bool("on_mobile", false),
+            onWeb = u.bool("on_web", false),
+            mobilePlatform = u.str("mobile_platform")?.trim()?.lowercase().orEmpty(),
+            activeMobileVersion = u.str("active_mobile_version")?.trim().orEmpty(),
+            activeWebVersion = u.str("active_web_version")?.trim().orEmpty(),
+            appVariant = u.str("app_variant")?.trim().orEmpty(),
+            lastSeenAt = u.str("last_seen_at")?.trim().orEmpty(),
+            lastSeenLabel = u.str("last_seen_label")?.trim()?.ifEmpty { "Active now" } ?: "Active now",
+        )
+    }
+    return AdminLivePresence(
+        windowMinutes = obj.int("window_minutes", 15),
+        onlineTotal = obj.int("online_total", fallbackMetrics.onlineTotal),
+        onlineWeb = obj.int("online_web", fallbackMetrics.onlineWeb),
+        onlineMobile = obj.int("online_mobile", fallbackMetrics.onlineMobile),
+        onlineWebOnly = obj.int("online_web_only", (fallbackMetrics.onlineWeb - fallbackMetrics.onlineBoth).coerceAtLeast(0)),
+        onlineMobileOnly = obj.int("online_mobile_only", (fallbackMetrics.onlineMobile - fallbackMetrics.onlineBoth).coerceAtLeast(0)),
+        onlineBoth = obj.int("online_both", fallbackMetrics.onlineBoth),
+        onlineStudents = obj.int("online_students", fallbackMetrics.onlineStudents),
+        onlineFaculty = obj.int("online_faculty", fallbackMetrics.onlineFaculty),
+        onlineAdmins = obj.int("online_admins", fallbackMetrics.onlineAdmins),
+        webCurrentVersion = obj.str("web_current_version")?.trim().orEmpty(),
+        latestMobileVersion = obj.str("latest_mobile_version")?.trim().orEmpty(),
+        onlineAppVersions = parseVersionStats(obj.arr("online_app_versions")),
+        onlineWebVersions = parseVersionStats(obj.arr("online_web_versions")),
+        onlineUsers = users,
+        refreshedAt = obj.str("refreshed_at")?.trim().orEmpty(),
+    )
+}
+
 private fun parsePlatformUsage(obj: KoJson.Obj?, defaultDays: Int): AdminPlatformUsage {
     if (obj == null) return AdminPlatformUsage(periodDays = defaultDays)
     val trend = obj.arr("daily_trend").filterIsInstance<KoJson.Obj>().map { pt ->
@@ -2630,10 +2749,8 @@ private fun parsePlatformUsage(obj: KoJson.Obj?, defaultDays: Int): AdminPlatfor
             mobile = pt.int("mobile", 0),
         )
     }
-    val versions = obj.arr("app_versions").filterIsInstance<KoJson.Obj>().mapNotNull { v ->
-        val ver = v.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-        AdminAppVersionStat(version = ver, users = v.int("users", 0))
-    }
+    val versions = parseVersionStats(obj.arr("app_versions"))
+    val webVersions = parseVersionStats(obj.arr("web_versions"))
     return AdminPlatformUsage(
         periodDays = obj.int("period_days", defaultDays),
         webUsers = obj.int("web_users", 0),
@@ -2645,6 +2762,7 @@ private fun parsePlatformUsage(obj: KoJson.Obj?, defaultDays: Int): AdminPlatfor
         popularPlatform = obj.str("popular_platform")?.trim()?.lowercase()?.ifEmpty { "tie" } ?: "tie",
         dailyTrend = trend,
         appVersions = versions,
+        webVersions = webVersions,
     )
 }
 

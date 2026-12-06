@@ -7,6 +7,7 @@ import com.example.myapplication.portal.AdminGradeReleaseItem
 import com.example.myapplication.portal.AdminManagedUser
 import com.example.myapplication.portal.AdminPageResult
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminPresenceRefreshPayload
 import com.example.myapplication.portal.AdminStudentDossier
 import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.FacultyPortalData
@@ -321,6 +322,12 @@ expect fun configureKoClientIdentity(appVersion: String, isWhitelabel: Boolean)
 
 /** Lightweight foreground presence heartbeat (`POST /api/v1/auth/heartbeat`). */
 expect suspend fun sendPresenceHeartbeat(serverUrl: String, token: String)
+
+/** Fetches fresh real-time Mobile & Web active presence, active versions, and platform trends (`GET /api/v1/admin/presence`). */
+expect suspend fun fetchAdminPresence(
+    serverUrl: String,
+    token: String,
+): Result<AdminPresenceRefreshPayload>
 
 /** Best-effort token revocation on sign-out. */
 expect suspend fun logoutFromKoAkademy(serverUrl: String, token: String)

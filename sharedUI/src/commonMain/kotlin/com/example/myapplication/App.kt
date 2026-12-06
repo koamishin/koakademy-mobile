@@ -204,21 +204,27 @@ fun App(
         ThemePreference.Dark -> true
     }
 
-    LaunchedEffect(brand.appVersionName, brand.isLocked) {
+    // Configure client identity synchronously during composition so no early API call
+    // can ever race ahead and report fallback CURRENT_MOBILE_VERSION ("1.0.0").
+    remember(brand.appVersionName, brand.isLocked) {
         configureKoClientIdentity(
             appVersion = brand.appVersionName,
             isWhitelabel = brand.isLocked,
         )
     }
 
-    LaunchedEffect(institution.serverUrl, institution.isDemo, authToken) {
+    LaunchedEffect(institution.serverUrl, institution.isDemo, authToken, brand.appVersionName, brand.isLocked) {
+        configureKoClientIdentity(
+            appVersion = brand.appVersionName,
+            isWhitelabel = brand.isLocked,
+        )
         val token = authToken?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         if (institution.isDemo || institution.serverUrl.isBlank()) return@LaunchedEffect
         while (true) {
             if (!preferences.offlineOnlyMode && platformActions.isNetworkAvailable()) {
                 sendPresenceHeartbeat(institution.serverUrl, token)
             }
-            delay(5 * 60_000L)
+            delay(2 * 60_000L)
         }
     }
 

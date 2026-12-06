@@ -2,7 +2,6 @@ package com.example.myapplication.ui
 
 import android.app.job.JobParameters
 import android.app.job.JobService
-import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import com.example.myapplication.server.buildNtfyPollUrl
 import java.net.HttpURLConnection
 import java.net.URL
@@ -75,7 +74,7 @@ internal fun pollNtfyJsonLines(pollUrl: String): List<NtfyMessage> {
             connectTimeout = 5_000
             readTimeout = 5_000
             setRequestProperty("Accept", "application/x-ndjson, application/json")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
         }
         if (conn.responseCode !in 200..299) return emptyList()
         val raw = conn.inputStream.bufferedReader().use { it.readText() }

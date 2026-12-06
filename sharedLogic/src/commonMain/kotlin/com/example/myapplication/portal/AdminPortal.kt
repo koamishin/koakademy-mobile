@@ -181,10 +181,56 @@ data class AdminPlatformTrendPoint(
     val mobile: Int,
 )
 
-/** Count of active mobile users on a given app version. */
+/** Count of active users on a given Mobile or Web version. */
 data class AdminAppVersionStat(
     val version: String,
     val users: Int,
+    val sharePercent: Int = 0,
+    val isLatest: Boolean = false,
+)
+
+/** Live online user entry showing exact active platform(s) and active version(s). */
+data class AdminOnlineUserItem(
+    val id: String,
+    val name: String,
+    val email: String = "",
+    val role: String = "",
+    val roleLabel: String = "User",
+    val onMobile: Boolean = false,
+    val onWeb: Boolean = false,
+    val mobilePlatform: String = "",
+    val activeMobileVersion: String = "",
+    val activeWebVersion: String = "",
+    val appVariant: String = "",
+    val lastSeenAt: String = "",
+    val lastSeenLabel: String = "Active now",
+)
+
+/** Real-time presence snapshot (15-minute sliding window) for Mobile & Web active users. */
+data class AdminLivePresence(
+    val windowMinutes: Int = 15,
+    val onlineTotal: Int = 0,
+    val onlineWeb: Int = 0,
+    val onlineMobile: Int = 0,
+    val onlineWebOnly: Int = 0,
+    val onlineMobileOnly: Int = 0,
+    val onlineBoth: Int = 0,
+    val onlineStudents: Int = 0,
+    val onlineFaculty: Int = 0,
+    val onlineAdmins: Int = 0,
+    val webCurrentVersion: String = "",
+    val latestMobileVersion: String = "",
+    val onlineAppVersions: List<AdminAppVersionStat> = emptyList(),
+    val onlineWebVersions: List<AdminAppVersionStat> = emptyList(),
+    val onlineUsers: List<AdminOnlineUserItem> = emptyList(),
+    val refreshedAt: String = "",
+)
+
+/** Lightweight live-refresh payload from `GET /api/v1/admin/presence`. */
+data class AdminPresenceRefreshPayload(
+    val livePresence: AdminLivePresence,
+    val platformUsage7d: AdminPlatformUsage,
+    val platformUsage30d: AdminPlatformUsage,
 )
 
 /** Historical platform popularity breakdown (Mobile vs. Web) over [periodDays]. */
@@ -199,6 +245,7 @@ data class AdminPlatformUsage(
     val popularPlatform: String = "tie",
     val dailyTrend: List<AdminPlatformTrendPoint> = emptyList(),
     val appVersions: List<AdminAppVersionStat> = emptyList(),
+    val webVersions: List<AdminAppVersionStat> = emptyList(),
 )
 
 /** Single labeled point for native mobile dashboard bar/trend charts. */
@@ -1159,6 +1206,7 @@ data class AdminPortalData(
     val totalUsers: Int = activeStudents + activeFaculty + 24,
     val suspendedUsers: Int = 2,
     val serverMetrics: AdminServerMetrics = AdminServerMetrics(),
+    val livePresence: AdminLivePresence = AdminLivePresence(),
     val platformUsage7d: AdminPlatformUsage = AdminPlatformUsage(),
     val platformUsage30d: AdminPlatformUsage = AdminPlatformUsage(periodDays = 30),
     val activitySeries: List<AdminChartPoint> = emptyList(),
@@ -1592,6 +1640,9 @@ val SampleAdminPortal = AdminPortalData(
         onlineStudents = 152,
         onlineFaculty = 26,
         onlineAdmins = 6,
+        onlineWeb = 74,
+        onlineMobile = 128,
+        onlineBoth = 18,
         phpVersion = "8.4.5",
         laravelVersion = "12.4",
         environment = "production",
@@ -1602,6 +1653,179 @@ val SampleAdminPortal = AdminPortalData(
         failedJobs = 0,
         diskUsedPercent = 48,
         memoryMb = 92,
+    ),
+    livePresence = AdminLivePresence(
+        windowMinutes = 15,
+        onlineTotal = 184,
+        onlineWeb = 74,
+        onlineMobile = 128,
+        onlineWebOnly = 56,
+        onlineMobileOnly = 110,
+        onlineBoth = 18,
+        onlineStudents = 152,
+        onlineFaculty = 26,
+        onlineAdmins = 6,
+        webCurrentVersion = "1.33.0",
+        latestMobileVersion = "0.5.23",
+        onlineAppVersions = listOf(
+            AdminAppVersionStat(version = "0.5.23", users = 104, sharePercent = 81, isLatest = true),
+            AdminAppVersionStat(version = "0.5.22", users = 19, sharePercent = 15, isLatest = false),
+            AdminAppVersionStat(version = "0.5.21", users = 5, sharePercent = 4, isLatest = false),
+        ),
+        onlineWebVersions = listOf(
+            AdminAppVersionStat(version = "1.33.0", users = 71, sharePercent = 96, isLatest = true),
+            AdminAppVersionStat(version = "Previous build", users = 3, sharePercent = 4, isLatest = false),
+        ),
+        onlineUsers = listOf(
+            AdminOnlineUserItem(
+                id = "101",
+                name = "Ada Santos",
+                email = "ada.santos@school.edu",
+                role = "student",
+                roleLabel = "Student",
+                onMobile = true,
+                onWeb = true,
+                mobilePlatform = "android",
+                activeMobileVersion = "0.5.23",
+                activeWebVersion = "1.33.0",
+                appVariant = "official",
+                lastSeenLabel = "Active now",
+            ),
+            AdminOnlineUserItem(
+                id = "102",
+                name = "Prof. Marisol Cruz",
+                email = "m.cruz@school.edu",
+                role = "instructor",
+                roleLabel = "Instructor",
+                onMobile = false,
+                onWeb = true,
+                activeWebVersion = "1.33.0",
+                lastSeenLabel = "Active now",
+            ),
+            AdminOnlineUserItem(
+                id = "108",
+                name = "Elena Reyes",
+                email = "elena.reyes@school.edu",
+                role = "admin",
+                roleLabel = "Administrator",
+                onMobile = true,
+                onWeb = true,
+                mobilePlatform = "android",
+                activeMobileVersion = "0.5.23",
+                activeWebVersion = "1.33.0",
+                appVariant = "official",
+                lastSeenLabel = "Active now",
+            ),
+            AdminOnlineUserItem(
+                id = "109",
+                name = "Liam Navarro",
+                email = "l.navarro@school.edu",
+                role = "student",
+                roleLabel = "Student",
+                onMobile = true,
+                onWeb = false,
+                mobilePlatform = "android",
+                activeMobileVersion = "0.5.23",
+                appVariant = "official",
+                lastSeenLabel = "1m ago",
+            ),
+            AdminOnlineUserItem(
+                id = "110",
+                name = "Sofia Dela Cruz",
+                email = "s.delacruz@school.edu",
+                role = "student",
+                roleLabel = "Student",
+                onMobile = true,
+                onWeb = false,
+                mobilePlatform = "ios",
+                activeMobileVersion = "0.5.22",
+                appVariant = "official",
+                lastSeenLabel = "3m ago",
+            ),
+            AdminOnlineUserItem(
+                id = "111",
+                name = "Engr. Rafael Mendoza",
+                email = "r.mendoza@school.edu",
+                role = "instructor",
+                roleLabel = "Faculty",
+                onMobile = false,
+                onWeb = true,
+                activeWebVersion = "Previous build",
+                lastSeenLabel = "4m ago",
+            ),
+            AdminOnlineUserItem(
+                id = "112",
+                name = "Katrina Villanueva",
+                email = "k.villanueva@school.edu",
+                role = "student",
+                roleLabel = "Student",
+                onMobile = true,
+                onWeb = false,
+                mobilePlatform = "android",
+                activeMobileVersion = "0.5.21",
+                appVariant = "official",
+                lastSeenLabel = "6m ago",
+            ),
+        ),
+        refreshedAt = "Just now",
+    ),
+    platformUsage7d = AdminPlatformUsage(
+        periodDays = 7,
+        webUsers = 412,
+        mobileUsers = 688,
+        bothUsers = 164,
+        totalActiveUsers = 936,
+        webSharePercent = 37,
+        mobileSharePercent = 63,
+        popularPlatform = "mobile",
+        dailyTrend = listOf(
+            AdminPlatformTrendPoint("Nov 30", web = 148, mobile = 264),
+            AdminPlatformTrendPoint("Dec 1", web = 212, mobile = 390),
+            AdminPlatformTrendPoint("Dec 2", web = 228, mobile = 432),
+            AdminPlatformTrendPoint("Dec 3", web = 196, mobile = 418),
+            AdminPlatformTrendPoint("Dec 4", web = 244, mobile = 468),
+            AdminPlatformTrendPoint("Dec 5", web = 182, mobile = 352),
+            AdminPlatformTrendPoint("Dec 6", web = 264, mobile = 514),
+        ),
+        appVersions = listOf(
+            AdminAppVersionStat("0.5.23", 512, sharePercent = 74, isLatest = true),
+            AdminAppVersionStat("0.5.22", 134, sharePercent = 19, isLatest = false),
+            AdminAppVersionStat("0.5.21", 42, sharePercent = 6, isLatest = false),
+        ),
+        webVersions = listOf(
+            AdminAppVersionStat("1.33.0", 398, sharePercent = 97, isLatest = true),
+            AdminAppVersionStat("Previous build", 14, sharePercent = 3, isLatest = false),
+        ),
+    ),
+    platformUsage30d = AdminPlatformUsage(
+        periodDays = 30,
+        webUsers = 980,
+        mobileUsers = 1480,
+        bothUsers = 420,
+        totalActiveUsers = 2040,
+        webSharePercent = 40,
+        mobileSharePercent = 60,
+        popularPlatform = "mobile",
+        dailyTrend = List(30) { idx ->
+            val dayNum = idx + 1
+            val isWeekend = (dayNum % 7 == 0) || (dayNum % 7 == 6)
+            val baseMobile = if (isWeekend) 240 + (idx * 5) else 410 + (idx * 6)
+            val baseWeb = if (isWeekend) 120 + (idx * 2) else 250 + (idx * 3)
+            AdminPlatformTrendPoint(
+                label = if (dayNum <= 24) "Nov ${dayNum + 6}" else "Dec ${dayNum - 24}",
+                web = baseWeb,
+                mobile = baseMobile,
+            )
+        },
+        appVersions = listOf(
+            AdminAppVersionStat("0.5.23", 1042, sharePercent = 70, isLatest = true),
+            AdminAppVersionStat("0.5.22", 318, sharePercent = 21, isLatest = false),
+            AdminAppVersionStat("0.5.21", 120, sharePercent = 8, isLatest = false),
+        ),
+        webVersions = listOf(
+            AdminAppVersionStat("1.33.0", 956, sharePercent = 98, isLatest = true),
+            AdminAppVersionStat("Previous build", 24, sharePercent = 2, isLatest = false),
+        ),
     ),
     activitySeries = listOf(
         AdminChartPoint("Wed", 612),

@@ -1086,8 +1086,20 @@ fun AdminUsersSection(
         filtered.forEach { user ->
             val initials = user.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "U" }
             val isEmailVerified = user.emailVerified || locallyVerifiedIds.contains(user.id)
+            val platformVersionLabel = remember(user.lastPlatform, user.lastAppVersion) {
+                val p = user.lastPlatform.lowercase()
+                val ver = user.lastAppVersion.trim().trimStart('v', 'V')
+                when {
+                    p.contains("ios") -> if (ver.isNotEmpty()) "iOS v$ver" else "iOS"
+                    p.contains("android") || p.contains("mobile") -> if (ver.isNotEmpty()) "Android v$ver" else "Mobile"
+                    p == "web" -> "Web"
+                    ver.isNotEmpty() -> "v$ver"
+                    else -> ""
+                }
+            }
             val metaLine = buildList {
                 add(if (user.isDeleted) "Archived" else if (user.isOnline) "Online now" else "Active ${user.lastActiveAt}")
+                if (platformVersionLabel.isNotBlank()) add(platformVersionLabel)
                 if (user.department.isNotBlank()) add(user.department)
                 else if (user.position.isNotBlank()) add(user.position)
                 add("${user.activeTokens} token${if (user.activeTokens == 1) "" else "s"}")

@@ -142,6 +142,7 @@ import com.example.myapplication.portal.AdminChartPoint
 import com.example.myapplication.portal.AdminHelpTicket
 import com.example.myapplication.portal.AdminPermission
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.AdminPresenceRefreshPayload
 import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketReply
@@ -162,6 +163,7 @@ import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
 import com.example.myapplication.ui.decideAdminApproval
+import com.example.myapplication.ui.fetchAdminPresence
 import com.example.myapplication.ui.formatTuitionAmount
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
@@ -186,6 +188,7 @@ import com.example.myapplication.ui.theme.onHero
 import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.updateAdminTicketStatus
 import com.example.myapplication.ui.verifyStudentOnServer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -261,6 +264,62 @@ fun AdminOverviewScreen(
     var showCampusSheet by remember { mutableStateOf(false) }
     var activeTermContext by remember(data.termContext) { mutableStateOf(data.termContext) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var presenceOverride by remember(data) { mutableStateOf<AdminPresenceRefreshPayload?>(null) }
+    var refreshingPresence by remember { mutableStateOf(false) }
+    var presenceFreshness by remember(data) { mutableStateOf("Live") }
+
+    val activeLivePresence = presenceOverride?.livePresence ?: data.livePresence
+    val activeUsage7d = presenceOverride?.platformUsage7d ?: data.platformUsage7d
+    val activeUsage30d = presenceOverride?.platformUsage30d ?: data.platformUsage30d
+    val activeServerMetrics = remember(data.serverMetrics, presenceOverride) {
+        val lp = presenceOverride?.livePresence ?: return@remember data.serverMetrics
+        data.serverMetrics.copy(
+            onlineTotal = lp.onlineTotal,
+            onlineWeb = lp.onlineWeb,
+            onlineMobile = lp.onlineMobile,
+            onlineBoth = lp.onlineBoth,
+            onlineStudents = lp.onlineStudents,
+            onlineFaculty = lp.onlineFaculty,
+            onlineAdmins = lp.onlineAdmins,
+        )
+    }
+
+    fun refreshLivePresence(silent: Boolean = false) {
+        if (!isLive) {
+            if (!silent) {
+                presenceFreshness = "Updated just now"
+            }
+            return
+        }
+        val token = authToken?.takeIf { it.isNotBlank() } ?: return
+        if (refreshingPresence) return
+        scope.launch {
+            if (!silent) refreshingPresence = true
+            fetchAdminPresence(institution.serverUrl, token)
+                .onSuccess { fresh ->
+                    presenceOverride = fresh
+                    presenceFreshness = "Updated just now"
+                }
+                .onFailure {
+                    if (!silent) {
+                        silentPortalRefresh()
+                        presenceFreshness = "Synced via portal"
+                    }
+                }
+            if (!silent) refreshingPresence = false
+        }
+    }
+
+    // Keep online user counts and active Mobile/Web versions quietly fresh while Admin Pulse is visible
+    LaunchedEffect(isLive, institution.serverUrl, authToken) {
+        if (!isLive) return@LaunchedEffect
+        while (true) {
+            delay(45_000L)
+            if (platformActions.isNetworkAvailable()) {
+                refreshLivePresence(silent = true)
+            }
+        }
+    }
 
     fun launchUniversalStudentScan() {
         platformActions.scanStudentCode(
@@ -321,12 +380,12 @@ fun AdminOverviewScreen(
         EditorialPulseStage(
             deskTitle = data.desk.title,
             greetingName = account.greetingName() ?: "Admin",
-            failedJobs = data.serverMetrics.failedJobs,
+            failedJobs = activeServerMetrics.failedJobs,
             semesterLabel = activeTermContext.semesterLabel,
-            onlineTotal = data.serverMetrics.onlineTotal,
-            onlineStudents = data.serverMetrics.onlineStudents,
-            onlineFaculty = data.serverMetrics.onlineFaculty,
-            onlineAdmins = data.serverMetrics.onlineAdmins,
+            onlineTotal = activeServerMetrics.onlineTotal,
+            onlineStudents = activeServerMetrics.onlineStudents,
+            onlineFaculty = activeServerMetrics.onlineFaculty,
+            onlineAdmins = activeServerMetrics.onlineAdmins,
             collectionRatePercent = effectiveFinance.collectionRatePercent,
             totalCollected = effectiveFinance.totalCollected,
             animatedCollectionRate = animatedCollectionRate,
@@ -544,11 +603,16 @@ fun AdminOverviewScreen(
             )
         }
 
-        // 3. Platform Popularity & Live Presence (Mobile vs. Web)
+        // 3. Revamped Material 3 Expressive Active Users (Mobile & Web) & Live Versions Chapter
         AdminPlatformAdoptionCard(
-            metrics = data.serverMetrics,
-            usage7d = data.platformUsage7d,
-            usage30d = data.platformUsage30d,
+            metrics = activeServerMetrics,
+            livePresence = activeLivePresence,
+            usage7d = activeUsage7d,
+            usage30d = activeUsage30d,
+            isRefreshing = refreshingPresence,
+            freshnessLabel = presenceFreshness,
+            onRefreshPresence = { refreshLivePresence(silent = false) },
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
 
         // 4. Cardless Editorial Latest Campus Alert (left accent rule + spring expand)

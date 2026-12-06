@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
-import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -577,7 +576,10 @@ private fun fetchRemoteBitmap(
             connectTimeout = 10_000
             readTimeout = 20_000
             setRequestProperty("Accept", "image/*, */*;q=0.8")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
+            setRequestProperty("X-KoAkademy-Client", "android")
+            setRequestProperty("X-KoAkademy-App-Version", currentKoClientAppVersion())
+            setRequestProperty("X-KoAkademy-App-Variant", currentKoClientAppVariant())
             if (!bearerToken.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $bearerToken")
             }

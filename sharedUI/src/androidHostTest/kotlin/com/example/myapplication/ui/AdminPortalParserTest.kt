@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.portal.AdminPermission
+import com.example.myapplication.portal.AdminPlatformTrendPoint
 import com.example.myapplication.portal.AdminTicketPriority
 import com.example.myapplication.portal.AdminTicketStatus
 import com.example.myapplication.portal.OfflineMutationKind
@@ -9,6 +10,10 @@ import com.example.myapplication.portal.PushDeepLinkTarget
 import com.example.myapplication.portal.parsePendingMutations
 import com.example.myapplication.portal.parsePushDeepLink
 import com.example.myapplication.portal.serializePendingMutations
+import com.example.myapplication.ui.admin.buildPresenceLinePoints
+import com.example.myapplication.ui.admin.formatVersionDisplay
+import com.example.myapplication.ui.admin.isUserMobileOutdated
+import com.example.myapplication.ui.admin.isUserWebOutdated
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -182,6 +187,119 @@ class AdminPortalParserTest {
         assertEquals("Lab 301", parsed.rooms.first().name)
         assertEquals(1, parsed.upcomingEvents.size)
         assertEquals("04", parsed.upcomingEvents.first().dayBadge)
+    }
+
+    @Test
+    fun parsesLivePresenceOnlineVersionsUsersAndBuckets30DayTrend() {
+        val json = """
+            {
+              "data": {
+                "server_metrics_presence": {
+                  "online_total": 3,
+                  "online_web": 2,
+                  "online_mobile": 2,
+                  "online_both": 1,
+                  "online_students": 2,
+                  "online_faculty": 0,
+                  "online_admins": 1
+                },
+                "live_presence": {
+                  "window_minutes": 15,
+                  "online_total": 3,
+                  "online_web": 2,
+                  "online_mobile": 2,
+                  "online_web_only": 1,
+                  "online_mobile_only": 1,
+                  "online_both": 1,
+                  "online_students": 2,
+                  "online_faculty": 0,
+                  "online_admins": 1,
+                  "web_current_version": "1.33.0",
+                  "latest_mobile_version": "0.5.23",
+                  "online_app_versions": [
+                    {"version": "0.5.23", "users": 2, "share_percent": 100, "is_latest": true}
+                  ],
+                  "online_web_versions": [
+                    {"version": "1.33.0", "users": 1, "share_percent": 50, "is_latest": true},
+                    {"version": "Previous build", "users": 1, "share_percent": 50, "is_latest": false}
+                  ],
+                  "online_users": [
+                    {
+                      "id": "7",
+                      "name": "Ada Santos",
+                      "email": "ada@school.edu",
+                      "role": "student",
+                      "role_label": "Student",
+                      "on_mobile": true,
+                      "on_web": true,
+                      "mobile_platform": "android",
+                      "active_mobile_version": "0.5.23",
+                      "active_web_version": "1.33.0",
+                      "app_variant": "official",
+                      "last_seen_label": "Active now"
+                    }
+                  ],
+                  "refreshed_at": "2026-12-06T05:20:00Z"
+                },
+                "platform_usage": {
+                  "period_days": 7,
+                  "web_users": 10,
+                  "mobile_users": 14,
+                  "both_users": 4,
+                  "total_active_users": 20,
+                  "web_share_percent": 42,
+                  "mobile_share_percent": 58,
+                  "popular_platform": "mobile",
+                  "app_versions": [{"version": "0.5.23", "users": 14}],
+                  "web_versions": [{"version": "1.33.0", "users": 10}]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<KoJson.Obj>(parseKoJson(json))
+        val payload = parseAdminPresencePayload(assertNotNull(root.obj("data")))
+        assertEquals(3, payload.livePresence.onlineTotal)
+        assertEquals("0.5.23", payload.livePresence.latestMobileVersion)
+        assertEquals("1.33.0", payload.livePresence.webCurrentVersion)
+        assertEquals(1, payload.livePresence.onlineAppVersions.size)
+        assertTrue(payload.livePresence.onlineAppVersions.first().isLatest)
+        assertEquals(2, payload.livePresence.onlineWebVersions.size)
+        assertEquals("Previous build", payload.livePresence.onlineWebVersions[1].version)
+        assertFalse(payload.livePresence.onlineWebVersions[1].isLatest)
+        assertEquals("Ada Santos", payload.livePresence.onlineUsers.first().name)
+        assertEquals("0.5.23", payload.livePresence.onlineUsers.first().activeMobileVersion)
+        assertEquals("1.33.0", payload.livePresence.onlineUsers.first().activeWebVersion)
+        assertEquals("1.33.0", payload.platformUsage7d.webVersions.first().version)
+
+        // Version display formatting handles semver and non-semver cleanly
+        assertEquals("v0.5.23", formatVersionDisplay("0.5.23"))
+        assertEquals("Previous build", formatVersionDisplay("Previous build"))
+
+        // Outdated version detectors flag older Mobile & stale Web users accurately
+        val currentUser = payload.livePresence.onlineUsers.first()
+        assertFalse(isUserMobileOutdated(currentUser, "0.5.23"))
+        assertFalse(isUserWebOutdated(currentUser, "1.33.0"))
+        assertTrue(isUserMobileOutdated(currentUser.copy(activeMobileVersion = "0.5.22"), "0.5.23"))
+        assertTrue(isUserWebOutdated(currentUser.copy(activeWebVersion = "Previous build"), "1.33.0"))
+
+        // 7D and 30D line series preserve every daily point cleanly with compact/full labels
+        val weekDays = List(7) { idx ->
+            AdminPlatformTrendPoint(label = "Dec ${idx + 1}", web = 10 + idx, mobile = 20 + idx)
+        }
+        val weekLine = buildPresenceLinePoints(weekDays)
+        assertEquals(7, weekLine.size)
+        assertEquals("1", weekLine.first().shortLabel)
+        assertEquals("Dec 1", weekLine.first().detailLabel)
+
+        val thirtyDays = List(30) { idx ->
+            AdminPlatformTrendPoint(label = "Nov ${idx + 1}", web = 10, mobile = 20)
+        }
+        val monthLine = buildPresenceLinePoints(thirtyDays)
+        assertEquals(30, monthLine.size)
+        assertEquals("Nov 1", monthLine.first().shortLabel)
+        assertEquals(20, monthLine.first().mobile)
+        assertEquals(10, monthLine.first().web)
     }
 
     @Test

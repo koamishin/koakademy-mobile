@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -112,7 +111,7 @@ object InstitutionIconStore {
                 connectTimeout = 6_000
                 readTimeout = 6_000
                 setRequestProperty("Accept", "image/*,*/*;q=0.8")
-                setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+                setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
             }
             if (conn.responseCode !in 200..299) return null
             val out = ByteArrayOutputStream()

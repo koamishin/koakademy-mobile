@@ -27,6 +27,7 @@ import com.example.myapplication.portal.PushDeepLinkTarget
 import com.example.myapplication.portal.parsePushDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
+import com.example.myapplication.ui.configureKoClientIdentity
 import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.widget.KoAkademyWidget
 import kotlinx.coroutines.launch
@@ -85,6 +86,10 @@ class MainActivity : ComponentActivity() {
         routeDeepLink(intent)
 
         val brand = buildConfigWhiteLabelBrand()
+        configureKoClientIdentity(
+            appVersion = brand.appVersionName,
+            isWhitelabel = brand.isLocked,
+        )
         val preferences = SharedPreferencesAppPreferences(applicationContext)
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

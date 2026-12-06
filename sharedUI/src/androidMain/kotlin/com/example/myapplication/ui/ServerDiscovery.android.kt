@@ -149,7 +149,7 @@ private fun fetchText(endpoint: String, accept: String): HttpResponse {
             readTimeout = 8_000
             setRequestProperty("Accept", accept)
             setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
         }
         val code = conn.responseCode
         val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
@@ -210,7 +210,7 @@ private fun urlExistsAsImage(endpoint: String): Boolean {
             instanceFollowRedirects = true
             connectTimeout = 3_500
             readTimeout = 3_500
-            setRequestProperty("User-Agent", "KoAkademyMobile/$CURRENT_MOBILE_VERSION")
+            setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
         }
         val code = conn.responseCode
         val type = conn.contentType?.lowercase().orEmpty()
