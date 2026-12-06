@@ -7,6 +7,13 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.28] - 2026-12-06
+
+### Security & Performance
+- **transport-security**: Hardened HTTP uploads, PDF/document downloads, remote image fetching, and background sync jobs against cleartext downgrade and cross-origin `Authorization: Bearer` token leaks; added bounded HTTP stream readers (`4 MB` JSON, `15 MB` images, `25 MB` binary downloads), redacted API diagnostic log paths, and preserved Android's TLS keep-alive socket pool
+- **privacy-lock & storage**: Hardened Biometric Privacy Lock with session-wide `FLAG_SECURE` Recents protection, 15-second background auto-relock, masked GWA/Balance/Grades/Documents across Student Home, Global Search, Documents Vault, and the Android Home Screen Widget; added thread-safe in-memory Keystore caching with zero plaintext disk fallback and automatic sensitive file cache wiping on sign-out or campus switch
+- **oauth & cold-start**: Required an active in-app PKCE verifier before exchanging social OAuth deep-link callbacks, hardened campus origin validation against scheme and userinfo spoofing, reused `student.avatar_url` directly from `/api/v1/student/portal`, delayed initial presence heartbeats by 2 minutes, and moved active-role portal cache hydration off the main UI thread
+
 ## [v0.5.27] - 2026-12-06
 
 ### What's New
