@@ -224,6 +224,7 @@ interface PlatformActions {
     fun openPdfBytesInViewer(fileName: String, bytes: ByteArray) {}
     fun sharePdfBytes(fileName: String, shareTitle: String, bytes: ByteArray) {}
     fun setSecureWindow(enabled: Boolean)
+    fun clearSensitiveFileCaches() {}
     fun setMaxBrightness(enabled: Boolean)
     fun deviceAuthCapability(): DeviceAuthCapability
     fun openDeviceLockSetup()

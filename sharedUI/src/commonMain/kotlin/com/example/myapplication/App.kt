@@ -39,6 +39,7 @@ import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.OfflineMutationQueueController
+import com.example.myapplication.ui.PlatformBackgroundRelockEffect
 import com.example.myapplication.ui.PortalSyncState
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
@@ -269,6 +270,7 @@ fun App(
             preferences.calendarSyncedHash = null
             preferences.calendarLastSyncedLabel = null
             mutationQueue.clearAll()
+            platformActions.clearSensitiveFileCaches()
             authToken = null
             liveAccount = null
             liveStudentData = null
@@ -330,6 +332,15 @@ fun App(
             else -> null
         }
         val portalState = remember(activeAccountId) { PortalSessionState() }
+
+        LaunchedEffect(biometricLockEnabled, activeAccountId) {
+            platformActions.setSecureWindow(biometricLockEnabled && activeAccountId != null)
+        }
+
+        PlatformBackgroundRelockEffect(
+            enabled = biometricLockEnabled && activeAccountId != null,
+            onRelock = { portalState.sensitiveAreaUnlocked = false },
+        )
 
         fun hasCachedDataForRole(role: PortalRole): Boolean = when (role) {
             PortalRole.Student -> liveStudentData != null
@@ -601,6 +612,9 @@ fun App(
             preferences.calendarSyncedHash = null
             preferences.calendarLastSyncedLabel = null
             mutationQueue.clearAll()
+            platformActions.clearSensitiveFileCaches()
+            platformActions.setSecureWindow(false)
+            portalState.sensitiveAreaUnlocked = false
             authToken = null
             liveAccount = null
             liveStudentData = null
@@ -691,6 +705,7 @@ fun App(
                             preferences.cachedAdminPortalJson = null
                             preferences.cachedPortalEtag = null
                             preferences.lastSyncedAt = null
+                            platformActions.clearSensitiveFileCaches()
                             liveStudentData = null
                             liveFacultyData = null
                             liveAdminData = null
@@ -808,6 +823,8 @@ fun App(
                             appTheme = chosen
                         },
                         biometricLockEnabled = biometricLockEnabled,
+                        sensitiveAreaUnlocked = portalState.sensitiveAreaUnlocked,
+                        onSensitiveAreaUnlocked = { portalState.sensitiveAreaUnlocked = true },
                         onBiometricLockChange = { enabled ->
                             preferences.biometricLockEnabled = enabled
                             biometricLockEnabled = enabled

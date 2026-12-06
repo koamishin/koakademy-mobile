@@ -142,6 +142,7 @@ fun StudentHomeScreen(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    privacyLocked: Boolean = false,
     onOpenDocuments: (() -> Unit)? = null,
     onOpenCampusId: (() -> Unit)? = null,
 ) {
@@ -334,13 +335,13 @@ fun StudentHomeScreen(
                                 )
                             }
                             Text(
-                                text = data.formattedTermGwa ?: "—",
+                                text = if (privacyLocked) "•••" else (data.formattedTermGwa ?: "—"),
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onTertiaryContainer,
                                 maxLines = 1,
                             )
                             Text(
-                                text = "${data.academicStanding} · ${data.units}u",
+                                text = if (privacyLocked) "Locked · Tap to view" else "${data.academicStanding} · ${data.units}u",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onTertiaryContainer.copy(alpha = 0.82f),
                                 maxLines = 1,
@@ -378,14 +379,14 @@ fun StudentHomeScreen(
                                 )
                             }
                             Text(
-                                text = data.tuitionBalance,
+                                text = if (privacyLocked) "Locked" else data.tuitionBalance,
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onSecondaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = data.tuitionDue,
+                                text = if (privacyLocked) "Tap to unlock tuition" else data.tuitionDue,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSecondaryContainer.copy(alpha = 0.82f),
                                 maxLines = 1,

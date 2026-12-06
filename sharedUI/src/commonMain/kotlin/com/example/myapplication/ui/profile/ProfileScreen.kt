@@ -232,6 +232,8 @@ fun ProfileScreen(
     canChangeServer: Boolean = true,
     onOpenServerConnect: () -> Unit = {},
     biometricLockEnabled: Boolean = preferences.biometricLockEnabled,
+    sensitiveAreaUnlocked: Boolean = false,
+    onSensitiveAreaUnlocked: () -> Unit = {},
     onBiometricLockChange: (Boolean) -> Unit = { preferences.biometricLockEnabled = it },
     offlineOnlyMode: Boolean = preferences.offlineOnlyMode,
     onOfflineModeChange: (Boolean) -> Unit = { preferences.offlineOnlyMode = it },
@@ -390,7 +392,13 @@ fun ProfileScreen(
         }
     }
 
-    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent) {
+    var documentsUnlockedLocally by remember(account.id, biometricLockEnabled, sensitiveAreaUnlocked) {
+        mutableStateOf(!biometricLockEnabled || sensitiveAreaUnlocked)
+    }
+    var documentsLockError by remember { mutableStateOf<String?>(null) }
+    val documentsPrivacyLocked = isStudent && biometricLockEnabled && !sensitiveAreaUnlocked && !documentsUnlockedLocally
+
+    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent, documentsPrivacyLocked) {
         if (liveToken == null) {
             profileLoading = false
             documentsLoading = false
@@ -409,7 +417,7 @@ fun ProfileScreen(
                 profileApiError = res.error
             }
         }
-        if (isStudent) {
+        if (isStudent && !documentsPrivacyLocked) {
             documentsLoading = true
             documentsError = null
             documentsApiError = null
@@ -689,16 +697,71 @@ fun ProfileScreen(
                     ) { tab ->
                         Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
                             when (tab) {
-                                ProfileTab.Documents -> StudentDocumentsTabContent(
-                                    vault = documentVault,
-                                    loading = documentsLoading,
-                                    errorMessage = documentsError,
-                                    apiError = documentsApiError,
-                                    liveToken = liveToken,
-                                    onRetry = { refreshNonce++ },
-                                    onInspectError = { err -> inspectedError = err },
-                                    onSelectSlot = { slot -> selectedDocumentKey = slot.key },
-                                )
+                                ProfileTab.Documents -> if (documentsPrivacyLocked) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = colors.surfaceContainerLow,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Security,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(36.dp),
+                                            )
+                                            Text(
+                                                text = "Documents Vault locked",
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                            Text(
+                                                text = "Verify with biometrics or your device screen lock to view registrar identity documents.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            documentsLockError?.let { err ->
+                                                Text(
+                                                    text = err,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.error,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    documentsLockError = null
+                                                    platformActions.authenticateBiometric(
+                                                        title = "Unlock Documents Vault",
+                                                        subtitle = "Confirm with biometrics or device screen lock",
+                                                        onSuccess = {
+                                                            documentsUnlockedLocally = true
+                                                            onSensitiveAreaUnlocked()
+                                                        },
+                                                        onError = { msg -> documentsLockError = msg },
+                                                    )
+                                                },
+                                            ) {
+                                                Text("Unlock documents")
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    StudentDocumentsTabContent(
+                                        vault = documentVault,
+                                        loading = documentsLoading,
+                                        errorMessage = documentsError,
+                                        apiError = documentsApiError,
+                                        liveToken = liveToken,
+                                        onRetry = { refreshNonce++ },
+                                        onInspectError = { err -> inspectedError = err },
+                                        onSelectSlot = { slot -> selectedDocumentKey = slot.key },
+                                    )
+                                }
 
                                 else -> PersonalTabContent(
                                     account = account,

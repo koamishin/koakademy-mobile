@@ -694,6 +694,19 @@ private class AndroidPlatformActions(
         }
     }
 
+    override fun clearSensitiveFileCaches() {
+        runCatching { RemotePhotoCache.clearMemory() }
+        val dirs = listOf("exports", "photo_cache", "document_previews", "uploads", "evidence")
+        dirs.forEach { name ->
+            runCatching {
+                val dir = File(context.cacheDir, name)
+                if (dir.exists()) {
+                    dir.deleteRecursively()
+                }
+            }
+        }
+    }
+
     override fun setMaxBrightness(enabled: Boolean) {
         val window = activity?.window ?: return
         val params = window.attributes

@@ -8,3 +8,14 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)
+
+/**
+ * Fires [onRelock] when the app returns to the foreground after staying in the background
+ * for at least [minBackgroundMs] milliseconds, preventing stale unlocked biometric sessions.
+ */
+@Composable
+expect fun PlatformBackgroundRelockEffect(
+    enabled: Boolean,
+    minBackgroundMs: Long = 15_000L,
+    onRelock: () -> Unit,
+)

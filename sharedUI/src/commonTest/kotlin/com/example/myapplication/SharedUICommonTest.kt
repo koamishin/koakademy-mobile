@@ -410,4 +410,33 @@ class SharedUICommonTest {
         assertEquals(DaySessionLiveState.UpNext, atAfternoon[2].first)
         assertEquals("Next", atAfternoon[2].second)
     }
+
+    @Test
+    fun studentGlobalSearchMasksGradesWhenPrivacyLocked() {
+        val sampleCourse = SampleStudentPortal.courses.first { it.finalGrade.isNotBlank() && it.finalGrade != "—" }
+        val unlockedHits = com.example.myapplication.ui.student.searchStudentPortal(
+            data = SampleStudentPortal,
+            query = sampleCourse.code,
+            category = com.example.myapplication.ui.student.StudentSearchCategory.Classes,
+            maskSensitiveGrades = false,
+        )
+        assertTrue(unlockedHits.any { it.meta.contains(sampleCourse.finalGrade) })
+
+        val lockedByCode = com.example.myapplication.ui.student.searchStudentPortal(
+            data = SampleStudentPortal,
+            query = sampleCourse.code,
+            category = com.example.myapplication.ui.student.StudentSearchCategory.Classes,
+            maskSensitiveGrades = true,
+        )
+        assertTrue(lockedByCode.isNotEmpty())
+        assertTrue(lockedByCode.none { it.meta.contains(sampleCourse.finalGrade) })
+
+        val lockedByGrade = com.example.myapplication.ui.student.searchStudentPortal(
+            data = SampleStudentPortal,
+            query = sampleCourse.finalGrade,
+            category = com.example.myapplication.ui.student.StudentSearchCategory.Classes,
+            maskSensitiveGrades = true,
+        )
+        assertTrue(lockedByGrade.isEmpty())
+    }
 }

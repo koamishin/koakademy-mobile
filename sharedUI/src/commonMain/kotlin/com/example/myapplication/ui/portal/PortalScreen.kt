@@ -635,11 +635,7 @@ fun PortalScreen(
         )
     }
 
-    DisposableEffect(platformActions, biometricLockEnabled, isSensitiveTab) {
-        val secure = biometricLockEnabled && isSensitiveTab
-        platformActions.setSecureWindow(secure)
-        onDispose { platformActions.setSecureWindow(false) }
-    }
+    val privacyLocked = biometricLockEnabled && !portalState.sensitiveAreaUnlocked
     val pendingAdminApprovals = portalState.applyAdminApprovals(adminData.approvals)
         .count { it.status == AdminApprovalStatus.Pending }
     val openAdminTickets = portalState.applyAdminTicketOverrides(adminData.tickets)
@@ -994,6 +990,7 @@ fun PortalScreen(
                                     preferences = preferences,
                                     isLiveSession = isLiveSession,
                                     portalState = portalState,
+                                    privacyLocked = privacyLocked,
                                     innerPadding = contentPadding,
                                     onOpenTab = ::openTab,
                                     onOpenFacultySection = ::openFacultySection,
@@ -1249,6 +1246,7 @@ fun PortalScreen(
     if (showStudentGlobalSearch && account.role == PortalRole.Student) {
         StudentGlobalSearchSheet(
             data = studentData,
+            maskSensitiveGrades = privacyLocked,
             onOpenTab = { tab ->
                 showStudentGlobalSearch = false
                 openTab(tab)
@@ -1467,6 +1465,7 @@ private fun PortalSection(
     preferences: AppPreferences,
     isLiveSession: Boolean,
     portalState: PortalSessionState,
+    privacyLocked: Boolean = false,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
@@ -1488,6 +1487,7 @@ private fun PortalSection(
                 data = studentData,
                 innerPadding = innerPadding,
                 institution = institution,
+                privacyLocked = privacyLocked,
                 onOpenTab = onOpenTab,
                 onOpenDocuments = onOpenDocuments,
                 onOpenCampusId = onOpenCampusId,

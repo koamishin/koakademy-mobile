@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.auth.AppTheme
 import com.example.myapplication.auth.ThemePreference
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Persists the onboarding flag, the signed-in user and the profile settings so they
@@ -13,14 +14,22 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
 
     private val storage = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
     private val secureStorage = context.getSharedPreferences(SECURE_FILE_NAME, Context.MODE_PRIVATE)
+    private val memorySecretCache = ConcurrentHashMap<String, String>()
+    private val missingSecretKeys = ConcurrentHashMap.newKeySet<String>()
 
     private fun readProtected(key: String): String? {
+        memorySecretCache[key]?.let { return it }
+        if (key in missingSecretKeys) return null
+
         val current = secureStorage.getString(key, null)
         if (current != null) {
             return if (SecureTokenCipher.isEncrypted(current)) {
                 val decrypted = SecureTokenCipher.decrypt(current)
                 if (decrypted == null) {
                     secureStorage.edit().remove(key).apply()
+                    missingSecretKeys.add(key)
+                } else {
+                    memorySecretCache[key] = decrypted
                 }
                 decrypted
             } else {
@@ -30,7 +39,11 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             }
         }
         // One-time transparent migration from legacy app_preferences.xml -> encrypted koakademy_secure_prefs.xml.
-        val legacy = storage.getString(key, null) ?: return null
+        val legacy = storage.getString(key, null)
+        if (legacy == null) {
+            missingSecretKeys.add(key)
+            return null
+        }
         writeProtected(key, legacy)
         storage.edit().remove(key).apply()
         return legacy
@@ -38,18 +51,22 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
 
     private fun writeProtected(key: String, value: String?) {
         if (value == null) {
+            memorySecretCache.remove(key)
+            missingSecretKeys.add(key)
             secureStorage.edit().remove(key).apply()
             storage.edit().remove(key).apply()
             return
         }
+        memorySecretCache[key] = value
+        missingSecretKeys.remove(key)
         val encrypted = SecureTokenCipher.encrypt(value)
         if (encrypted != null) {
             secureStorage.edit().putString(key, encrypted).apply()
             storage.edit().remove(key).apply()
         } else {
-            // Avoid silently losing sessions if Keystore is unavailable on a broken emulator image,
-            // while still keeping the value isolated in the backup-excluded secure prefs file.
-            secureStorage.edit().putString(key, value).apply()
+            // Never persist plaintext secrets/PII to disk if Android Keystore is unavailable;
+            // retain in process memory only for the active session.
+            secureStorage.edit().remove(key).apply()
             storage.edit().remove(key).apply()
         }
     }

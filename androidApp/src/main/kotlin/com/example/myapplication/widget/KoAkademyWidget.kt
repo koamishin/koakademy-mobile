@@ -35,15 +35,19 @@ import com.example.myapplication.MainActivity
 import com.example.myapplication.SharedPreferencesAppPreferences
 import com.example.myapplication.buildConfigWhiteLabelBrand
 import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.ui.InstitutionIconStore
 import com.example.myapplication.ui.parseCachedAccount
 import com.example.myapplication.ui.parseCachedAdminPortal
+import com.example.myapplication.ui.parseCachedFacultyPortal
+import com.example.myapplication.ui.parseCachedStudentPortal
 import kotlin.math.roundToInt
 
 /**
@@ -56,9 +60,15 @@ class KoAkademyWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = SharedPreferencesAppPreferences(context)
         val accountId = prefs.signedInAccount
-        val account = parseCachedAccount(prefs.cachedAccountJson)
-            ?: accountId?.let { PortalDirectory.resolve(it) }
+        val account = if (accountId != null) {
+            parseCachedAccount(prefs.cachedAccountJson) ?: PortalDirectory.resolve(accountId)
+        } else {
+            null
+        }
+        val studentData = parseCachedStudentPortal(prefs.cachedStudentPortalJson) ?: SampleStudentPortal
+        val facultyData = parseCachedFacultyPortal(prefs.cachedFacultyPortalJson) ?: SampleFacultyPortal
         val adminData = parseCachedAdminPortal(prefs.cachedAdminPortalJson) ?: SampleAdminPortal
+        val biometricLocked = prefs.biometricLockEnabled
         val institution = prefs.loadInstitutionConfig(buildConfigWhiteLabelBrand())
         val logoBitmap = InstitutionIconStore.loadCachedBitmap(context, institution.iconUrl)
 
@@ -69,7 +79,10 @@ class KoAkademyWidget : GlanceAppWidget() {
                     logoBitmap = logoBitmap,
                     accountRole = account?.role,
                     accountName = account?.name,
+                    studentData = studentData,
+                    facultyData = facultyData,
                     adminData = adminData,
+                    biometricLocked = biometricLocked,
                 )
             }
         }
@@ -82,7 +95,10 @@ private fun WidgetCard(
     logoBitmap: Bitmap?,
     accountRole: PortalRole?,
     accountName: String?,
+    studentData: StudentPortalData = SampleStudentPortal,
+    facultyData: FacultyPortalData = SampleFacultyPortal,
     adminData: AdminPortalData = SampleAdminPortal,
+    biometricLocked: Boolean = false,
 ) {
     val colors = GlanceTheme.colors
     val headerPrefix = institutionName.ifBlank { "KoAkademy" }.uppercase()
@@ -97,14 +113,14 @@ private fun WidgetCard(
     ) {
         when (accountRole) {
             PortalRole.Student -> {
-                val next = SampleStudentPortal.sessionsFor(SampleStudentPortal.today).firstOrNull()
-                val gpa = SampleStudentPortal.gpaOrNull?.let { g ->
+                val next = studentData.sessionsFor(studentData.today).firstOrNull()
+                val gpa = studentData.formattedTermGwa ?: studentData.gpaOrNull?.let { g ->
                     val scaled = (g * 100.0).roundToInt()
                     "${scaled / 100}.${(scaled % 100).toString().padStart(2, '0')}"
                 } ?: "—"
 
                 WidgetHeaderRow(
-                    title = "$headerPrefix · UP NEXT (${SampleStudentPortal.today.short.uppercase()})",
+                    title = "$headerPrefix · UP NEXT (${studentData.today.short.uppercase()})",
                     logoBitmap = logoBitmap,
                     institutionName = institutionName,
                     primaryColor = colors.primary,
@@ -136,7 +152,7 @@ private fun WidgetCard(
                 Spacer(GlanceModifier.height(10.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     Text(
-                        text = "GWA $gpa",
+                        text = if (biometricLocked) "GWA •••" else "GWA $gpa",
                         style = TextStyle(
                             color = colors.primary,
                             fontSize = 12.sp,
@@ -145,7 +161,7 @@ private fun WidgetCard(
                         modifier = GlanceModifier.defaultWeight(),
                     )
                     Text(
-                        text = "Bal ${SampleStudentPortal.tuitionBalance}",
+                        text = if (biometricLocked) "Bal Locked" else "Bal ${studentData.tuitionBalance}",
                         style = TextStyle(
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,
@@ -156,9 +172,9 @@ private fun WidgetCard(
             }
 
             PortalRole.Faculty -> {
-                val next = SampleFacultyPortal.sessionsFor(SampleFacultyPortal.today).firstOrNull()
+                val next = facultyData.sessionsFor(facultyData.today).firstOrNull()
                 WidgetHeaderRow(
-                    title = "$headerPrefix · TEACHING (${SampleFacultyPortal.today.short.uppercase()})",
+                    title = "$headerPrefix · TEACHING (${facultyData.today.short.uppercase()})",
                     logoBitmap = logoBitmap,
                     institutionName = institutionName,
                     primaryColor = colors.primary,
@@ -190,7 +206,7 @@ private fun WidgetCard(
                 Spacer(GlanceModifier.height(10.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
                     Text(
-                        text = "${SampleFacultyPortal.pendingGrading} to grade",
+                        text = "${facultyData.pendingGrading} to grade",
                         style = TextStyle(
                             color = colors.primary,
                             fontSize = 12.sp,
@@ -199,7 +215,7 @@ private fun WidgetCard(
                         modifier = GlanceModifier.defaultWeight(),
                     )
                     Text(
-                        text = "${SampleFacultyPortal.unreadMessages} unread",
+                        text = "${facultyData.unreadMessages} unread",
                         style = TextStyle(
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,
