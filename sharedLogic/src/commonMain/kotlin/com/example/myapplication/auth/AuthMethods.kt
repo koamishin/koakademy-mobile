@@ -146,12 +146,27 @@ fun isValidEmail(value: String): Boolean = EmailShape.matches(value.trim())
  */
 fun serverUrlsMatchCampus(callbackServer: String?, currentServer: String): Boolean {
     if (callbackServer.isNullOrBlank()) return true
-    val normCallback = normalizeServerUrl(callbackServer) ?: callbackServer.trim().trimEnd('/')
+    val rawCallback = callbackServer.trim()
+    val schemeEnd = rawCallback.indexOf("://")
+    if (schemeEnd > 0) {
+        val scheme = rawCallback.substring(0, schemeEnd).lowercase()
+        if (scheme != "http" && scheme != "https") return false
+    }
+    val normCallback = normalizeServerUrl(rawCallback) ?: rawCallback.trimEnd('/')
     val normCurrent = normalizeServerUrl(currentServer) ?: currentServer.trim().trimEnd('/')
-    if (normCallback.equals(normCurrent, ignoreCase = true)) return true
-    val cbAuthority = normCallback.substringAfter("://", normCallback).substringBefore('/').lowercase()
-    val curAuthority = normCurrent.substringAfter("://", normCurrent).substringBefore('/').lowercase()
-    return cbAuthority.isNotEmpty() && cbAuthority == curAuthority
+    val cbAuthority = normCallback.substringAfter("://", normCallback)
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .lowercase()
+    val curAuthority = normCurrent.substringAfter("://", normCurrent)
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .lowercase()
+    if (cbAuthority.isEmpty() || curAuthority.isEmpty()) return false
+    if ('@' in cbAuthority || cbAuthority.any { it.isWhitespace() }) return false
+    return cbAuthority == curAuthority
 }
 
 /** Password policy shared by the reset & change-password forms (mirrors the web portal's 8-char minimum). */

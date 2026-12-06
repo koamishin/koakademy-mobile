@@ -377,6 +377,7 @@ data class StudentPortalData(
     val adjustmentNote: String? = null,
     val enrollmentId: Long? = null,
     val hasAssessmentPdf: Boolean = false,
+    val avatarUrl: String? = null,
 ) {
     val units: Int get() = courses.sumOf { it.units }
 

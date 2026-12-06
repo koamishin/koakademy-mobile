@@ -68,8 +68,10 @@ import com.example.myapplication.ui.profile.ProfileScreen
 import com.example.myapplication.ui.profile.ProfileTab
 import com.example.myapplication.ui.theme.AppTheme
 import com.example.myapplication.ui.update.AppUpdateHost
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface Destination {
     data object Onboarding : Destination
@@ -162,15 +164,9 @@ fun App(
     var liveAccount by remember(preferences) {
         mutableStateOf(parseCachedAccount(preferences.cachedAccountJson))
     }
-    var liveStudentData by remember(preferences) {
-        mutableStateOf(parseCachedStudentPortal(preferences.cachedStudentPortalJson))
-    }
-    var liveFacultyData by remember(preferences) {
-        mutableStateOf(parseCachedFacultyPortal(preferences.cachedFacultyPortalJson))
-    }
-    var liveAdminData by remember(preferences) {
-        mutableStateOf(parseCachedAdminPortal(preferences.cachedAdminPortalJson))
-    }
+    var liveStudentData by remember(preferences) { mutableStateOf<StudentPortalData?>(null) }
+    var liveFacultyData by remember(preferences) { mutableStateOf<FacultyPortalData?>(null) }
+    var liveAdminData by remember(preferences) { mutableStateOf<AdminPortalData?>(null) }
     var offlineOnlyMode by remember(preferences) {
         mutableStateOf(preferences.offlineOnlyMode)
     }
@@ -222,10 +218,10 @@ fun App(
         val token = authToken?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         if (institution.isDemo || institution.serverUrl.isBlank()) return@LaunchedEffect
         while (true) {
+            delay(2 * 60_000L)
             if (!preferences.offlineOnlyMode && platformActions.isNetworkAvailable()) {
                 sendPresenceHeartbeat(institution.serverUrl, token)
             }
-            delay(2 * 60_000L)
         }
     }
 
@@ -239,10 +235,18 @@ fun App(
         }
     }
 
-    LaunchedEffect(authToken, institution.serverUrl, institution.isDemo) {
+    LaunchedEffect(authToken, institution.serverUrl, institution.isDemo, liveAccount?.role, liveStudentData?.avatarUrl) {
         val token = authToken
         if (institution.isDemo || institution.serverUrl.isBlank() || token.isNullOrBlank()) {
             liveAvatarUrl = null
+            return@LaunchedEffect
+        }
+        val portalAvatar = liveStudentData?.avatarUrl?.takeIf { it.isNotBlank() }
+        if (portalAvatar != null) {
+            liveAvatarUrl = portalAvatar
+            return@LaunchedEffect
+        }
+        if (liveAccount?.role == PortalRole.Student && liveStudentData == null) {
             return@LaunchedEffect
         }
         when (val res = fetchUserProfile(institution.serverUrl, token)) {
@@ -359,6 +363,36 @@ fun App(
             }
 
             val fallback = liveAccount ?: PortalDirectory.resolve(signedIn)
+
+            // Hydrate only the active role's cached portal JSON off the main UI thread before sync.
+            when (fallback.role) {
+                PortalRole.Student -> if (liveStudentData == null) {
+                    val cached = withContext(Dispatchers.Default) {
+                        parseCachedStudentPortal(preferences.cachedStudentPortalJson)
+                    }
+                    if (cached != null) {
+                        liveStudentData = cached
+                        cached.avatarUrl?.takeIf { it.isNotBlank() }?.let { liveAvatarUrl = it }
+                    }
+                }
+                PortalRole.Faculty -> if (liveFacultyData == null) {
+                    val cached = withContext(Dispatchers.Default) {
+                        parseCachedFacultyPortal(preferences.cachedFacultyPortalJson)
+                    }
+                    if (cached != null) {
+                        liveFacultyData = cached
+                    }
+                }
+                PortalRole.Admin -> if (liveAdminData == null) {
+                    val cached = withContext(Dispatchers.Default) {
+                        parseCachedAdminPortal(preferences.cachedAdminPortalJson)
+                    }
+                    if (cached != null) {
+                        liveAdminData = cached
+                    }
+                }
+            }
+
             val hasCache = hasCachedDataForRole(fallback.role)
             val isManualSync = manualSyncNonce > 0
 
@@ -396,6 +430,7 @@ fun App(
                         is KoPortalSyncResult.Success -> {
                             liveStudentData = res.data
                             liveAccount = res.account
+                            res.data.avatarUrl?.takeIf { it.isNotBlank() }?.let { liveAvatarUrl = it }
                             preferences.cachedStudentPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
                             preferences.cachedPortalEtag = res.etag
@@ -523,6 +558,7 @@ fun App(
                         is KoPortalSyncResult.Success -> {
                             liveStudentData = res.data
                             liveAccount = res.account
+                            res.data.avatarUrl?.takeIf { it.isNotBlank() }?.let { liveAvatarUrl = it }
                             preferences.cachedStudentPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
                             preferences.cachedPortalEtag = res.etag

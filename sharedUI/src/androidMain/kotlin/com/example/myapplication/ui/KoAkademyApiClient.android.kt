@@ -2381,6 +2381,7 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         adjustmentNote = finance?.optCleanStr("adjustment_note"),
         enrollmentId = finance?.optLong("enrollment_id"),
         hasAssessmentPdf = finance?.bool("has_assessment_pdf", false) ?: false,
+        avatarUrl = student?.optCleanStr("avatar_url"),
     )
 }
 
