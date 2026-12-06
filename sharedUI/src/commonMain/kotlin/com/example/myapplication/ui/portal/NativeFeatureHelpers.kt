@@ -137,41 +137,192 @@ private fun buildIcsDocument(calName: String, events: List<String>): String = bu
     append("END:VCALENDAR\r\n")
 }
 
+/**
+ * A recurring weekly class series grouped by `(startMinutes, endMinutes, room)` so a course with
+ * separate Lecture and Laboratory times or rooms syncs accurately without collapsing onto one slot.
+ */
+data class RecurringClassSeries(
+    val seriesKey: String,
+    val courseCode: String,
+    val courseTitle: String,
+    val instructor: String,
+    val section: String,
+    val units: Int,
+    val room: String,
+    val days: List<ClassDay>,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val rrule: String,
+)
+
+private fun normalizeIsoDateCompact(isoDate: String?): String? {
+    val clean = isoDate?.trim()?.take(10) ?: return null
+    if (clean.length != 10 || clean[4] != '-' || clean[7] != '-') return null
+    val digits = clean.replace("-", "")
+    return digits.takeIf { it.length == 8 && it.all(Char::isDigit) }
+}
+
+private fun sanitizeSeriesToken(raw: String): String = buildString {
+    raw.trim().forEach { ch ->
+        if (ch.isLetterOrDigit()) append(ch.uppercaseChar())
+    }
+}.ifEmpty { "CLASS" }
+
+/** Stable semester key used to scope synced calendar events (`koakademy://schedule/<termKey>/...`). */
+fun studentScheduleTermKey(data: StudentPortalData): String {
+    val sy = data.schoolYear.trim().ifEmpty {
+        data.term.substringAfter("A.Y.", "").trim().ifEmpty { data.termShort }
+    }
+    return "${sanitizeSeriesToken(sy)}-S${data.semester.coerceAtLeast(1)}"
+}
+
+/**
+ * Splits a student's current-semester courses into accurate recurring weekly series grouped by
+ * `(startMinutes, endMinutes, room)`. Uses `UNTIL=<termEndDate>` when the server exposes semester
+ * end dates, or falls back to `COUNT=48` for older/sample payloads.
+ */
+fun buildStudentRecurringSeries(data: StudentPortalData): List<RecurringClassSeries> {
+    val untilCompact = normalizeIsoDateCompact(data.termEndDate)
+    val rruleTail = if (untilCompact != null) {
+        ";UNTIL=${untilCompact}T235959Z"
+    } else {
+        ";COUNT=48"
+    }
+
+    return data.courses.flatMap { course ->
+        val grouped = course.sessions
+            .groupBy { session ->
+                val startMin = parseClockMinutes(session.start)
+                val endMin = parseClockMinutes(session.end).coerceAtLeast(startMin + 30)
+                Triple(startMin, endMin, session.room.trim().ifEmpty { "Campus" })
+            }
+            .entries
+            .sortedWith(
+                compareBy<Map.Entry<Triple<Int, Int, String>, List<ClassSession>>>(
+                    { it.value.minOf { s -> s.day.ordinal } },
+                    { it.key.first },
+                    { it.key.third },
+                ),
+            )
+
+        grouped.map { (key, matchingSessions) ->
+            val (startMin, endMin, room) = key
+            val orderedDays = matchingSessions.map { it.day }.distinct().sortedBy { it.ordinal }
+            val byDayToken = orderedDays.joinToString("") { classDayToIcsByDay(it) }
+            val seriesKey = listOf(
+                sanitizeSeriesToken(course.code),
+                startMin.toString(),
+                endMin.toString(),
+                sanitizeSeriesToken(room).take(16),
+                byDayToken,
+            ).joinToString("_")
+            RecurringClassSeries(
+                seriesKey = seriesKey,
+                courseCode = course.code,
+                courseTitle = course.title,
+                instructor = course.instructor,
+                section = data.section,
+                units = course.units,
+                room = room,
+                days = orderedDays,
+                startMinutes = startMin,
+                endMinutes = endMin,
+                rrule = "${buildWeeklyRRule(orderedDays)}$rruleTail",
+            )
+        }
+    }
+}
+
+/** Deterministic schedule fingerprint used to detect room, time, instructor, or course load changes. */
+fun computeStudentScheduleSyncHash(data: StudentPortalData): String {
+    val termKey = studentScheduleTermKey(data)
+    val payload = buildString {
+        append(termKey)
+        append('|')
+        append(data.termStartDate.orEmpty())
+        append('|')
+        append(data.termEndDate.orEmpty())
+        buildStudentRecurringSeries(data).forEach { s ->
+            append('\n')
+            append(s.seriesKey)
+            append('|')
+            append(s.courseTitle)
+            append('|')
+            append(s.instructor)
+            append('|')
+            append(s.room)
+            append('|')
+            append(s.rrule)
+        }
+    }
+    var hash = 1125899906842597L
+    for (ch in payload) {
+        hash = hash * 31L + ch.code.toLong()
+    }
+    return hash.toULong().toString(16)
+}
+
 private fun appendIcsEvent(
     uid: String,
     summary: String,
     location: String,
     description: String,
     sessions: List<ClassSession>,
+    rruleOverride: String? = null,
+    reminderMinutes: Int = 0,
 ): String? {
     if (sessions.isEmpty()) return null
     val first = sessions.minBy { it.day.ordinal }
     val date = anchorDateFor(first.day)
     val startStr = formatIcsTime(parseClockMinutes(first.start))
     val endStr = formatIcsTime(parseClockMinutes(first.end))
-    val rrule = buildWeeklyRRule(sessions.map { it.day })
+    val rrule = rruleOverride ?: "${buildWeeklyRRule(sessions.map { it.day })};COUNT=48"
     return buildString {
         append("BEGIN:VEVENT\r\n")
         append("UID:$uid@koakademy.local\r\n")
         append("DTSTART:${date}T$startStr\r\n")
         append("DTEND:${date}T$endStr\r\n")
-        append("RRULE:$rrule;COUNT=48\r\n")
+        append("RRULE:$rrule\r\n")
         append("SUMMARY:$summary\r\n")
         append("LOCATION:$location\r\n")
         append("DESCRIPTION:$description\r\n")
+        if (reminderMinutes > 0) {
+            append("BEGIN:VALARM\r\n")
+            append("TRIGGER:-PT${reminderMinutes}M\r\n")
+            append("ACTION:DISPLAY\r\n")
+            append("DESCRIPTION:$summary ($location)\r\n")
+            append("END:VALARM\r\n")
+        }
         append("END:VEVENT\r\n")
     }
 }
 
-fun buildStudentScheduleIcs(data: StudentPortalData): String {
-    val events = data.courses.mapNotNull { course ->
-        appendIcsEvent(
-            uid = "student-${course.code.replace(" ", "")}",
-            summary = "${course.code} — ${course.title}",
-            location = course.sessions.firstOrNull()?.room ?: "Campus",
-            description = "${course.instructor} (${data.section} · ${course.units} units)",
-            sessions = course.sessions,
-        )
+fun buildStudentScheduleIcs(data: StudentPortalData, reminderMinutes: Int = 15): String {
+    val events = buildStudentRecurringSeries(data).mapNotNull { series ->
+        val firstDay = series.days.firstOrNull() ?: return@mapNotNull null
+        val date = anchorDateFor(firstDay)
+        val startStr = formatIcsTime(series.startMinutes)
+        val endStr = formatIcsTime(series.endMinutes)
+        val summary = "${series.courseCode} — ${series.courseTitle}"
+        val description = "${series.instructor} (${series.section} · ${series.units} units)"
+        buildString {
+            append("BEGIN:VEVENT\r\n")
+            append("UID:student-${series.seriesKey}@koakademy.local\r\n")
+            append("DTSTART:${date}T$startStr\r\n")
+            append("DTEND:${date}T$endStr\r\n")
+            append("RRULE:${series.rrule}\r\n")
+            append("SUMMARY:$summary\r\n")
+            append("LOCATION:${series.room}\r\n")
+            append("DESCRIPTION:$description\r\n")
+            if (reminderMinutes > 0) {
+                append("BEGIN:VALARM\r\n")
+                append("TRIGGER:-PT${reminderMinutes}M\r\n")
+                append("ACTION:DISPLAY\r\n")
+                append("DESCRIPTION:$summary (${series.room})\r\n")
+                append("END:VALARM\r\n")
+            }
+            append("END:VEVENT\r\n")
+        }
     }
     return buildIcsDocument("KoAkademy (${data.section})", events)
 }
@@ -206,7 +357,7 @@ fun buildCourseCalendarEvent(
         day = first?.day ?: ClassDay.Mon,
         startMinutes = start,
         endMinutes = end.coerceAtLeast(start + 30),
-        rrule = if (sorted.size > 1) buildWeeklyRRule(sorted.map { it.day }) else null,
+        rrule = if (sorted.isNotEmpty()) buildWeeklyRRule(sorted.map { it.day }) else null,
     )
 }
 

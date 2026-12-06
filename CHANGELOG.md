@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.27] - 2026-12-06
+
+### What's New
+- **student-schedule & calendar-sync**: Added native Google / default device calendar sync and upgraded the Student Schedule UX
+  - **Device Calendar Sync (`ScheduleCalendarSyncSheet`)**: Syncs the current semester's recurring classes directly into Google Calendar, the device's default calendar, or an automatic local `"KoAkademy Schedule"` fallback via Android `CalendarContract` with just-in-time permissions, `None / 10m / 15m / 30m` reminder chips, optional automatic updates when rooms/times change, 1-tap unsync, and `.ics` share fallback
+  - **Accurate Lecture & Lab Recurrence**: Splits multi-room or multi-time courses (e.g. Mon/Wed Lecture + Fri Lab) into separate recurring series bounded by real semester end dates (`UNTIL=...`), with idempotent zero-duplicate upserts
+  - **Live-Aware Schedule UI**: Added real-time `Live · Xm left`, `Next`, and dimmed `Done` class states on Day Timeline, real weekday detection for live accounts, horizontal day-swipe navigation, dynamic Saturday & early/evening hour support (`6 AM – 10 PM`) plus a live **"Now"** line on Week Matrix, and a cleaner `CourseDetailSheet` with 1-tap course code & room copy
+
 ## [v0.5.26] - 2026-12-06
 
 ### What's New
@@ -309,7 +317,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.26...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.27...HEAD
+[v0.5.27]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.26...v0.5.27
 [v0.5.26]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.25...v0.5.26
 [v0.5.25]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.24...v0.5.25
 [v0.5.24]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.23...v0.5.24

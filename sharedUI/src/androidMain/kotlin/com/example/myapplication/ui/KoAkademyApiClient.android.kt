@@ -2294,12 +2294,22 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val serverTermGradedUnits = data.int("term_graded_units", -1).takeIf { it >= 0 }
     val checklist = parseStudentChecklist(data.obj("checklist"))
 
+    val todayFromDevice = when (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)) {
+        java.util.Calendar.MONDAY -> ClassDay.Mon
+        java.util.Calendar.TUESDAY -> ClassDay.Tue
+        java.util.Calendar.WEDNESDAY -> ClassDay.Wed
+        java.util.Calendar.THURSDAY -> ClassDay.Thu
+        java.util.Calendar.FRIDAY -> ClassDay.Fri
+        java.util.Calendar.SATURDAY -> ClassDay.Sat
+        else -> ClassDay.Mon
+    }
+
     return StudentPortalData(
         term = data.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         program = student?.str("program")?.trim()?.ifEmpty { "Enrolled Program" } ?: "Enrolled Program",
         yearLevel = student?.str("year_level")?.trim()?.ifEmpty { "Student" } ?: "Student",
         section = student?.str("section")?.trim()?.ifEmpty { "Section A" } ?: "Section A",
-        today = firstSessionDayOrDefault(courses.flatMap { it.sessions }),
+        today = todayFromDevice,
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
         tuitionPaid = finance?.double("tuition_paid", 0.0) ?: 0.0,
@@ -2311,6 +2321,10 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         announcements = announcements,
         termWeek = data.int("term_week", 12),
         termWeeks = data.int("term_weeks", 18),
+        schoolYear = data.optCleanStr("school_year").orEmpty(),
+        semester = data.int("semester", 1).coerceAtLeast(1),
+        termStartDate = data.optCleanStr("term_start_date"),
+        termEndDate = data.optCleanStr("term_end_date"),
         monthLabel = data.str("month_label")?.trim()?.ifEmpty { "October" } ?: "October",
         termShort = data.str("term_short")?.trim()?.ifEmpty { "Current semester" } ?: "Current semester",
         dayDates = if (parsedDayDates.isNotEmpty()) parsedDayDates else StudentPortalData(

@@ -14,6 +14,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
@@ -86,10 +87,15 @@ import com.example.myapplication.server.LauncherIconVariant
 import com.example.myapplication.server.buildNtfyPollUrl
 import com.example.myapplication.server.matchLauncherIconVariant
 import com.example.myapplication.server.parseConnectDeepLink
+import com.example.myapplication.ui.portal.RecurringClassSeries
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +124,7 @@ private fun ClassDay.toJavaCalendarDay(): Int = when (this) {
 private class AndroidPlatformActions(
     private val context: Context,
     private val onRequestNotificationPermission: ((Boolean) -> Unit) -> Unit,
+    private val onRequestCalendarPermission: ((Boolean) -> Unit) -> Unit,
     private val onRequestDeviceCredentialConfirm: (Intent, () -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchVoiceInput: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchPhotoCapture: (Uri, String, (String) -> Unit, (String) -> Unit) -> Unit,
@@ -230,6 +237,339 @@ private class AndroidPlatformActions(
     override fun exportIcsCalendar(fileName: String, icsContent: String, shareTitle: String) {
         shareExportedFile(fileName, "text/calendar", shareTitle) { file ->
             file.writeText(icsContent)
+        }
+    }
+
+    override fun currentClockMinutes(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+
+    override fun hasCalendarPermission(): Boolean =
+        context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+            context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    override fun requestCalendarPermission(onResult: (Boolean) -> Unit) {
+        if (hasCalendarPermission()) {
+            onResult(true)
+        } else {
+            onRequestCalendarPermission(onResult)
+        }
+    }
+
+    override suspend fun listWritableCalendars(): List<DeviceCalendarAccount> = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermission()) return@withContext emptyList()
+        val discovered = queryWritableCalendars()
+        if (discovered.isNotEmpty()) {
+            discovered
+        } else {
+            listOfNotNull(ensureLocalKoAkademyCalendar())
+        }
+    }
+
+    private fun queryWritableCalendars(): List<DeviceCalendarAccount> = runCatching {
+        val resolver = context.contentResolver
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+        )
+        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?"
+        val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+        val results = mutableListOf<DeviceCalendarAccount>()
+        resolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            null,
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(CalendarContract.Calendars._ID)
+            val nameIdx = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
+            val accNameIdx = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
+            val accTypeIdx = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_TYPE)
+            val primaryIdx = cursor.getColumnIndex(CalendarContract.Calendars.IS_PRIMARY)
+            while (cursor.moveToNext()) {
+                val id = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)?.trim().orEmpty()
+                val accountName = (if (accNameIdx >= 0) cursor.getString(accNameIdx) else null)?.trim().orEmpty()
+                val accountType = (if (accTypeIdx >= 0) cursor.getString(accTypeIdx) else null)?.trim().orEmpty()
+                val isPrimary = primaryIdx >= 0 && cursor.getInt(primaryIdx) == 1
+                val isGoogle = accountType.equals("com.google", ignoreCase = true)
+                val isLocalFallback = accountType == CalendarContract.ACCOUNT_TYPE_LOCAL &&
+                    accountName.equals("KoAkademy", ignoreCase = true)
+                // Skip read-only holiday/birthday calendars that happen to expose contributor bits
+                if (displayName.contains("Holidays", ignoreCase = true) ||
+                    displayName.equals("Birthdays", ignoreCase = true)
+                ) {
+                    continue
+                }
+                results += DeviceCalendarAccount(
+                    id = id,
+                    displayName = displayName.ifBlank { accountName.ifBlank { "Device Calendar" } },
+                    accountName = accountName,
+                    accountType = accountType,
+                    isPrimary = isPrimary,
+                    isGoogle = isGoogle,
+                    isLocalFallback = isLocalFallback,
+                )
+            }
+        }
+        results.sortedWith(
+            compareByDescending<DeviceCalendarAccount> { it.isGoogle && it.isPrimary }
+                .thenByDescending { it.isGoogle }
+                .thenByDescending { it.isPrimary }
+                .thenBy { it.isLocalFallback }
+                .thenBy { it.displayName.lowercase(Locale.US) },
+        )
+    }.getOrDefault(emptyList())
+
+    private fun ensureLocalKoAkademyCalendar(): DeviceCalendarAccount? = runCatching {
+        val resolver = context.contentResolver
+        val syncUri = CalendarContract.Calendars.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, "KoAkademy")
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            .build()
+        val values = ContentValues().apply {
+            put(CalendarContract.Calendars.ACCOUNT_NAME, "KoAkademy")
+            put(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            put(CalendarContract.Calendars.NAME, "koakademy_schedule")
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "KoAkademy Schedule")
+            put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF3B5BDB.toInt())
+            put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.CAL_ACCESS_OWNER)
+            put(CalendarContract.Calendars.OWNER_ACCOUNT, "KoAkademy")
+            put(CalendarContract.Calendars.CALENDAR_TIME_ZONE, TimeZone.getDefault().id)
+            put(CalendarContract.Calendars.VISIBLE, 1)
+            put(CalendarContract.Calendars.SYNC_EVENTS, 1)
+        }
+        val insertedUri = resolver.insert(syncUri, values) ?: return@runCatching null
+        val calId = ContentUris.parseId(insertedUri)
+        if (calId <= 0L) return@runCatching null
+        DeviceCalendarAccount(
+            id = calId,
+            displayName = "KoAkademy Schedule",
+            accountName = "KoAkademy",
+            accountType = CalendarContract.ACCOUNT_TYPE_LOCAL,
+            isPrimary = false,
+            isGoogle = false,
+            isLocalFallback = true,
+        )
+    }.getOrNull()
+
+    private fun parseIsoDateToCalendar(isoDate: String?): Calendar? {
+        val clean = isoDate?.trim()?.take(10) ?: return null
+        val parts = clean.split('-')
+        if (parts.size != 3) return null
+        val year = parts[0].toIntOrNull() ?: return null
+        val month = parts[1].toIntOrNull() ?: return null
+        val day = parts[2].toIntOrNull() ?: return null
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, (month - 1).coerceIn(0, 11))
+            set(Calendar.DAY_OF_MONTH, day.coerceIn(1, 31))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+
+    private fun computeSeriesFirstStartMillis(
+        firstDay: ClassDay,
+        startMinutes: Int,
+        termStartDateIso: String?,
+    ): Long {
+        val todayWeekStart = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val termStart = parseIsoDateToCalendar(termStartDateIso)
+        val anchor = if (termStart != null && termStart.timeInMillis > todayWeekStart.timeInMillis) {
+            termStart
+        } else {
+            todayWeekStart
+        }
+        val targetDow = firstDay.toJavaCalendarDay()
+        var guard = 0
+        while (anchor.get(Calendar.DAY_OF_WEEK) != targetDow && guard < 7) {
+            anchor.add(Calendar.DAY_OF_YEAR, 1)
+            guard++
+        }
+        anchor.set(Calendar.HOUR_OF_DAY, (startMinutes / 60).coerceIn(0, 23))
+        anchor.set(Calendar.MINUTE, (startMinutes % 60).coerceIn(0, 59))
+        anchor.set(Calendar.SECOND, 0)
+        anchor.set(Calendar.MILLISECOND, 0)
+        return anchor.timeInMillis
+    }
+
+    private fun replaceEventReminder(eventId: Long, reminderMinutes: Int) {
+        val resolver = context.contentResolver
+        runCatching {
+            resolver.delete(
+                CalendarContract.Reminders.CONTENT_URI,
+                "${CalendarContract.Reminders.EVENT_ID} = ?",
+                arrayOf(eventId.toString()),
+            )
+            if (reminderMinutes > 0) {
+                val reminderValues = ContentValues().apply {
+                    put(CalendarContract.Reminders.EVENT_ID, eventId)
+                    put(CalendarContract.Reminders.MINUTES, reminderMinutes)
+                    put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                }
+                resolver.insert(CalendarContract.Reminders.CONTENT_URI, reminderValues)
+            }
+        }
+    }
+
+    override suspend fun syncSemesterScheduleToCalendar(
+        termKey: String,
+        termLabel: String,
+        series: List<RecurringClassSeries>,
+        targetCalendarId: Long?,
+        reminderMinutes: Int,
+        termStartDateIso: String?,
+    ): Result<CalendarSyncResult> = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermission()) {
+            return@withContext Result.failure(SecurityException("Calendar permission is required to sync your schedule."))
+        }
+        if (series.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No scheduled class sessions to sync for this term."))
+        }
+        runCatching {
+            val calendars = listWritableCalendars()
+            val target = calendars.firstOrNull { it.id == targetCalendarId }
+                ?: calendars.firstOrNull()
+                ?: throw IllegalStateException("No writable calendar account was found on this device.")
+
+            val resolver = context.contentResolver
+            val prefix = "koakademy://schedule/$termKey/"
+            val existingByUri = linkedMapOf<String, Pair<Long, Long>>()
+            resolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Events._ID,
+                    CalendarContract.Events.CALENDAR_ID,
+                    CalendarContract.Events.CUSTOM_APP_URI,
+                ),
+                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
+                arrayOf(context.packageName, "$prefix%"),
+                null,
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
+                val calIdx = cursor.getColumnIndex(CalendarContract.Events.CALENDAR_ID)
+                val uriIdx = cursor.getColumnIndex(CalendarContract.Events.CUSTOM_APP_URI)
+                while (cursor.moveToNext()) {
+                    val eventId = if (idIdx >= 0) cursor.getLong(idIdx) else continue
+                    val calId = if (calIdx >= 0) cursor.getLong(calIdx) else -1L
+                    val uri = (if (uriIdx >= 0) cursor.getString(uriIdx) else null) ?: continue
+                    // Deduplicate any stray duplicate rows if they ever existed
+                    if (existingByUri.containsKey(uri)) {
+                        resolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), null, null)
+                    } else {
+                        existingByUri[uri] = eventId to calId
+                    }
+                }
+            }
+
+            val tzId = TimeZone.getDefault().id
+            val seenUris = mutableSetOf<String>()
+            var inserted = 0
+            var updated = 0
+            var removed = 0
+
+            series.forEach { item ->
+                val firstDay = item.days.firstOrNull() ?: return@forEach
+                val customUri = "$prefix${item.seriesKey}"
+                seenUris += customUri
+                val dtStartMillis = computeSeriesFirstStartMillis(
+                    firstDay = firstDay,
+                    startMinutes = item.startMinutes,
+                    termStartDateIso = termStartDateIso,
+                )
+                val durationMinutes = (item.endMinutes - item.startMinutes).coerceAtLeast(30)
+                val description = buildString {
+                    append("${item.instructor} · ${item.section} (${item.units} units)")
+                    if (termLabel.isNotBlank()) {
+                        append("\n$termLabel")
+                    }
+                    append("\nSynced by KoAkademy")
+                }
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.CALENDAR_ID, target.id)
+                    put(CalendarContract.Events.TITLE, "${item.courseCode} — ${item.courseTitle}")
+                    put(CalendarContract.Events.EVENT_LOCATION, item.room)
+                    put(CalendarContract.Events.DESCRIPTION, description)
+                    put(CalendarContract.Events.DTSTART, dtStartMillis)
+                    putNull(CalendarContract.Events.DTEND)
+                    put(CalendarContract.Events.DURATION, "PT${durationMinutes}M")
+                    put(CalendarContract.Events.RRULE, item.rrule)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
+                    put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
+                    put(CalendarContract.Events.HAS_ALARM, if (reminderMinutes > 0) 1 else 0)
+                    put(CalendarContract.Events.CUSTOM_APP_PACKAGE, context.packageName)
+                    put(CalendarContract.Events.CUSTOM_APP_URI, customUri)
+                }
+
+                val existing = existingByUri[customUri]
+                if (existing != null && existing.second == target.id) {
+                    val eventUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existing.first)
+                    resolver.update(eventUri, values, null, null)
+                    replaceEventReminder(existing.first, reminderMinutes)
+                    updated++
+                } else {
+                    if (existing != null) {
+                        val oldUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existing.first)
+                        resolver.delete(oldUri, null, null)
+                    }
+                    val createdUri = resolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                    val newId = createdUri?.let { ContentUris.parseId(it) } ?: -1L
+                    if (newId > 0L) {
+                        replaceEventReminder(newId, reminderMinutes)
+                        inserted++
+                    }
+                }
+            }
+
+            // Delete stale KoAkademy events for this semester (e.g. dropped or moved classes)
+            existingByUri.forEach { (uri, pair) ->
+                if (uri !in seenUris) {
+                    val staleUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, pair.first)
+                    val deletedCount = resolver.delete(staleUri, null, null)
+                    if (deletedCount > 0) removed += deletedCount
+                }
+            }
+
+            val syncedLabel = SimpleDateFormat("MMM d · h:mm a", Locale.US).format(Date())
+            CalendarSyncResult(
+                calendarId = target.id,
+                calendarLabel = target.displayName,
+                inserted = inserted,
+                updated = updated,
+                removed = removed,
+                syncedAtLabel = syncedLabel,
+            )
+        }
+    }
+
+    override suspend fun removeSyncedSemesterSchedule(termKey: String): Result<Int> = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermission()) {
+            return@withContext Result.failure(SecurityException("Calendar permission is required to remove synced events."))
+        }
+        runCatching {
+            val prefix = "koakademy://schedule/$termKey/"
+            context.contentResolver.delete(
+                CalendarContract.Events.CONTENT_URI,
+                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?",
+                arrayOf(context.packageName, "$prefix%"),
+            )
         }
     }
 
@@ -1647,6 +1987,7 @@ private fun renderA4Pdf(spec: PdfDocumentSpec, outputFile: File) {
 actual fun rememberPlatformActions(): PlatformActions {
     val context = LocalContext.current
     var pendingPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var pendingCalendarPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingCredentialCallbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
     var pendingVoiceCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
     var pendingPhotoCallbacks by remember { mutableStateOf<Triple<String, (String) -> Unit, (String) -> Unit>?>(null) }
@@ -1657,6 +1998,15 @@ actual fun rememberPlatformActions(): PlatformActions {
     ) { granted ->
         pendingPermissionCallback?.invoke(granted)
         pendingPermissionCallback = null
+    }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val allGranted = grants[Manifest.permission.READ_CALENDAR] == true &&
+            grants[Manifest.permission.WRITE_CALENDAR] == true
+        pendingCalendarPermissionCallback?.invoke(allGranted)
+        pendingCalendarPermissionCallback = null
     }
 
     val credentialLauncher = rememberLauncherForActivityResult(
@@ -1709,7 +2059,7 @@ actual fun rememberPlatformActions(): PlatformActions {
         )
     }
 
-    return remember(context, permissionLauncher, credentialLauncher, voiceLauncher, photoLauncher) {
+    return remember(context, permissionLauncher, calendarPermissionLauncher, credentialLauncher, voiceLauncher, photoLauncher) {
         AndroidPlatformActions(
             context = context,
             onRequestNotificationPermission = { callback ->
@@ -1719,6 +2069,15 @@ actual fun rememberPlatformActions(): PlatformActions {
                 } else {
                     callback(true)
                 }
+            },
+            onRequestCalendarPermission = { callback ->
+                pendingCalendarPermissionCallback = callback
+                calendarPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_CALENDAR,
+                        Manifest.permission.WRITE_CALENDAR,
+                    ),
+                )
             },
             onRequestDeviceCredentialConfirm = { intent, onSuccess, onError ->
                 pendingCredentialCallbacks = onSuccess to onError

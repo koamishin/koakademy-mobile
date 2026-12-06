@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.ui.portal.RecurringClassSeries
 
 data class CalendarEventSpec(
     val title: String,
@@ -14,6 +15,40 @@ data class CalendarEventSpec(
     val endMinutes: Int,
     val rrule: String? = null,
 )
+
+/** Writable calendar discovered on the device (Google Calendar, Samsung/system primary, or local). */
+data class DeviceCalendarAccount(
+    val id: Long,
+    val displayName: String,
+    val accountName: String,
+    val accountType: String,
+    val isPrimary: Boolean = false,
+    val isGoogle: Boolean = false,
+    val isLocalFallback: Boolean = false,
+) {
+    val providerSubtitle: String
+        get() = when {
+            isGoogle && accountName.isNotBlank() -> "Google Calendar · $accountName"
+            isGoogle -> "Google Calendar · Syncs across devices"
+            isLocalFallback -> "On-device calendar · KoAkademy"
+            isPrimary && accountName.isNotBlank() -> "Default calendar · $accountName"
+            isPrimary -> "Default device calendar"
+            accountName.isNotBlank() -> accountName
+            else -> "Device calendar"
+        }
+}
+
+/** Summary returned after reconciling a student's semester schedule into a device calendar. */
+data class CalendarSyncResult(
+    val calendarId: Long,
+    val calendarLabel: String,
+    val inserted: Int,
+    val updated: Int,
+    val removed: Int,
+    val syncedAtLabel: String,
+) {
+    val totalSyncedSeries: Int get() = inserted + updated
+}
 
 data class PdfTableRow(
     val label: String,
@@ -149,6 +184,38 @@ interface PlatformActions {
     fun openDialer(phone: String)
     fun addCalendarEvent(event: CalendarEventSpec)
     fun exportIcsCalendar(fileName: String, icsContent: String, shareTitle: String)
+
+    /** Local minutes since midnight (`0..1439`), or `-1` when unavailable in headless previews/tests. */
+    fun currentClockMinutes(): Int = -1
+
+    /** True when the OS has granted read/write access to device calendars (`CalendarContract`). */
+    fun hasCalendarPermission(): Boolean = false
+
+    /** Requests runtime calendar read/write permissions just-in-time before syncing. */
+    fun requestCalendarPermission(onResult: (Boolean) -> Unit) {
+        onResult(false)
+    }
+
+    /** Lists writable calendars on the device, sorted with Google & default primary calendars first. */
+    suspend fun listWritableCalendars(): List<DeviceCalendarAccount> = emptyList()
+
+    /**
+     * Reconciles all recurring class series for [termKey] into [targetCalendarId] (or auto-selected
+     * Google / primary calendar when null), updating existing KoAkademy events in place and removing
+     * stale classes without touching any personal events.
+     */
+    suspend fun syncSemesterScheduleToCalendar(
+        termKey: String,
+        termLabel: String,
+        series: List<RecurringClassSeries>,
+        targetCalendarId: Long? = null,
+        reminderMinutes: Int = 15,
+        termStartDateIso: String? = null,
+    ): Result<CalendarSyncResult> = Result.failure(UnsupportedOperationException("Calendar sync is unavailable on this platform."))
+
+    /** Deletes all KoAkademy-synced events for [termKey] from the device calendar. */
+    suspend fun removeSyncedSemesterSchedule(termKey: String): Result<Int> =
+        Result.failure(UnsupportedOperationException("Calendar sync is unavailable on this platform."))
     fun exportCsv(fileName: String, csvContent: String, shareTitle: String)
     fun exportAndSharePdf(spec: PdfDocumentSpec)
     fun openPdfInViewer(spec: PdfDocumentSpec) = exportAndSharePdf(spec)

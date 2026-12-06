@@ -342,6 +342,10 @@ data class StudentPortalData(
     val announcements: List<Announcement>,
     val termWeek: Int = 12,
     val termWeeks: Int = 18,
+    val schoolYear: String = "",
+    val semester: Int = 1,
+    val termStartDate: String? = null,
+    val termEndDate: String? = null,
     val monthLabel: String = "October",
     val termShort: String = "First semester",
     val dayDates: Map<ClassDay, String> = mapOf(
@@ -518,6 +522,8 @@ val SampleStudentPortal = StudentPortalData(
     yearLevel = "2nd Year",
     section = "CS-2A",
     today = ClassDay.Thu,
+    schoolYear = "2026-2027",
+    semester = 1,
     courses = listOf(
         Course(
             code = "CS 201",

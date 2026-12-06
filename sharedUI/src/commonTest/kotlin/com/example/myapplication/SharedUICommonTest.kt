@@ -6,6 +6,8 @@ import com.example.myapplication.portal.BillingTerm
 import com.example.myapplication.portal.ChecklistSubject
 import com.example.myapplication.portal.ChecklistSubjectStatus
 import com.example.myapplication.portal.ClassDay
+import com.example.myapplication.portal.ClassSession
+import com.example.myapplication.portal.Course
 import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.PortalDirectory
@@ -19,14 +21,17 @@ import com.example.myapplication.ui.portal.upcomingAssessmentFor
 import com.example.myapplication.ui.portal.buildFacultyScheduleIcs
 import com.example.myapplication.ui.portal.buildGradeSlipPdfSpec
 import com.example.myapplication.ui.portal.buildReceiptPdfSpec
+import com.example.myapplication.ui.portal.buildStudentRecurringSeries
 import com.example.myapplication.ui.portal.buildStudentScheduleIcs
 import com.example.myapplication.ui.portal.buildWeeklyRRule
 import com.example.myapplication.ui.portal.computeDayMinutes
+import com.example.myapplication.ui.portal.computeStudentScheduleSyncHash
 import com.example.myapplication.ui.portal.deriveInstitutionalEmail
 import com.example.myapplication.ui.portal.encodeCode128B
 import com.example.myapplication.ui.portal.formatDurationShort
 import com.example.myapplication.ui.portal.formatMeetingDays
 import com.example.myapplication.ui.portal.nextActiveDay
+import com.example.myapplication.ui.student.DaySessionLiveState
 import com.example.myapplication.ui.student.GradeTrend
 import com.example.myapplication.ui.student.academicStandingFor
 import com.example.myapplication.ui.student.buildBillingSummaryText
@@ -38,6 +43,7 @@ import com.example.myapplication.ui.student.formatGradeDelta
 import com.example.myapplication.ui.student.hasMeaningfulChecklistDetails
 import com.example.myapplication.ui.student.matchesChecklistFilter
 import com.example.myapplication.ui.student.parsePesoAmount
+import com.example.myapplication.ui.student.resolveDaySessionStates
 import com.example.myapplication.ui.student.stepRating
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -337,5 +343,71 @@ class SharedUICommonTest {
         assertTrue(next?.isPartiallyPaid == true)
         assertEquals(2_000.0, next?.paidAmount)
         assertEquals(4_500.0, next?.remainingAmount)
+    }
+
+    @Test
+    fun studentCalendarSyncSplitsLectureAndLabUsesUntilAndClassifiesLiveTime() {
+        val mixedCourse = Course(
+            code = "CS 301",
+            title = "Operating Systems",
+            units = 3,
+            instructor = "Prof. Ada Reyes",
+            sessions = listOf(
+                ClassSession(ClassDay.Mon, "9:00 AM", "10:30 AM", "Room 201"),
+                ClassSession(ClassDay.Wed, "9:00 AM", "10:30 AM", "Room 201"),
+                ClassSession(ClassDay.Fri, "1:00 PM", "4:00 PM", "Lab 2"),
+            ),
+            midtermRating = "—",
+            finalRating = "—",
+            finalGrade = "—",
+            attendancePercent = 100,
+        )
+        val portal = SampleStudentPortal.copy(
+            courses = listOf(mixedCourse),
+            termStartDate = "2026-08-10",
+            termEndDate = "2027-05-31",
+        )
+        val series = buildStudentRecurringSeries(portal)
+        assertEquals(2, series.size)
+        assertEquals(listOf(ClassDay.Mon, ClassDay.Wed), series[0].days)
+        assertEquals("Room 201", series[0].room)
+        assertEquals("FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270531T235959Z", series[0].rrule)
+        assertEquals(listOf(ClassDay.Fri), series[1].days)
+        assertEquals("Lab 2", series[1].room)
+        assertEquals("FREQ=WEEKLY;BYDAY=FR;UNTIL=20270531T235959Z", series[1].rrule)
+
+        // Hash detects room/time changes deterministically
+        val hashBefore = computeStudentScheduleSyncHash(portal)
+        val movedRoomPortal = portal.copy(
+            courses = listOf(
+                mixedCourse.copy(
+                    sessions = mixedCourse.sessions.map {
+                        if (it.room == "Lab 2") it.copy(room = "Lab 5") else it
+                    },
+                ),
+            ),
+        )
+        val hashAfter = computeStudentScheduleSyncHash(movedRoomPortal)
+        assertFalse(hashBefore == hashAfter)
+
+        // Real-time day session classification (Done / LiveNow / UpNext)
+        val daySessions = listOf(
+            ClassSession(ClassDay.Thu, "8:00 AM", "9:30 AM", "Room 201"),
+            ClassSession(ClassDay.Thu, "10:00 AM", "11:30 AM", "Room 118"),
+            ClassSession(ClassDay.Thu, "2:00 PM", "3:30 PM", "Lab 2"),
+        )
+        // At 10:45 AM (645 min): 8:00 is Done, 10:00 is LiveNow (45m left), 2:00 is Upcoming
+        val atMidMorning = resolveDaySessionStates(daySessions, isToday = true, nowMinutes = 10 * 60 + 45)
+        assertEquals(DaySessionLiveState.Done, atMidMorning[0].first)
+        assertEquals(DaySessionLiveState.LiveNow, atMidMorning[1].first)
+        assertEquals("Live · 45m left", atMidMorning[1].second)
+        assertEquals(DaySessionLiveState.Upcoming, atMidMorning[2].first)
+
+        // At 1:08 PM (788 min): 8:00 & 10:00 are Done, 2:00 is UpNext ("Next")
+        val atAfternoon = resolveDaySessionStates(daySessions, isToday = true, nowMinutes = 13 * 60 + 8)
+        assertEquals(DaySessionLiveState.Done, atAfternoon[0].first)
+        assertEquals(DaySessionLiveState.Done, atAfternoon[1].first)
+        assertEquals(DaySessionLiveState.UpNext, atAfternoon[2].first)
+        assertEquals("Next", atAfternoon[2].second)
     }
 }

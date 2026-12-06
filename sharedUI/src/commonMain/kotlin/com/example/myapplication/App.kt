@@ -265,6 +265,9 @@ fun App(
             preferences.cachedAdminPortalJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
+            preferences.calendarSyncedTermKey = null
+            preferences.calendarSyncedHash = null
+            preferences.calendarLastSyncedLabel = null
             mutationQueue.clearAll()
             authToken = null
             liveAccount = null
@@ -594,6 +597,9 @@ fun App(
             preferences.cachedAdminPortalJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
+            preferences.calendarSyncedTermKey = null
+            preferences.calendarSyncedHash = null
+            preferences.calendarLastSyncedLabel = null
             mutationQueue.clearAll()
             authToken = null
             liveAccount = null
@@ -730,6 +736,7 @@ fun App(
                         account = resolvedAccount,
                         portalState = portalState,
                         institution = institution,
+                        preferences = preferences,
                         biometricLockEnabled = biometricLockEnabled,
                         notifyClassesEnabled = preferences.notifyClasses,
                         onBiometricLockChange = { enabled ->

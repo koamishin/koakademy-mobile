@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Schedule
@@ -51,18 +55,26 @@ import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.theme.bento
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.auth.AppPreferences
+import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
@@ -102,7 +114,9 @@ import com.example.myapplication.ui.portal.WeeklyTimetableCanvas
 import com.example.myapplication.ui.portal.computeDayMinutes
 import com.example.myapplication.ui.portal.buildCourseCalendarEvent
 import com.example.myapplication.ui.portal.buildStudentScheduleIcs
+import com.example.myapplication.ui.portal.computeStudentScheduleSyncHash
 import com.example.myapplication.ui.portal.deriveInstitutionalEmail
+import com.example.myapplication.ui.portal.studentScheduleTermKey
 import com.example.myapplication.ui.portal.upcomingAssessmentFor
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.SquircleShape
@@ -709,11 +723,17 @@ private fun NoticeDetailSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
+internal fun CourseDetailSheet(
+    course: Course,
+    onDismiss: () -> Unit,
+    isLiveSession: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val haptics = LocalHapticFeedback.current
     val instructorEmail = deriveInstitutionalEmail(course.instructor)
     val assessment = upcomingAssessmentFor(course.code)
+    var copiedLabel by remember(course.code) { mutableStateOf<String?>(null) }
 
     KoBottomSheet(
         onDismissRequest = onDismiss,
@@ -727,14 +747,44 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = course.code, tone = StatusTone.Primary)
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            platformActions.copyToClipboard("Course code", course.code)
+                            copiedLabel = course.code
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = if (copiedLabel == course.code) "Copied ${course.code}" else course.code,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Icon(
+                            imageVector = if (copiedLabel == course.code) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = "Copy course code",
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 StatusPill(text = "${course.units} units", tone = StatusTone.Neutral)
-                Spacer(Modifier.weight(1f))
-                StatusPill(
-                    text = "${assessment.title} · ${assessment.dueLabel}",
-                    tone = StatusTone.Warning,
-                )
+                if (!isLiveSession) {
+                    Spacer(Modifier.weight(1f))
+                    StatusPill(
+                        text = "${assessment.title} · ${assessment.dueLabel}",
+                        tone = StatusTone.Warning,
+                    )
+                }
             }
             Column {
                 Text(text = course.title, style = MaterialTheme.typography.headlineSmall)
@@ -774,6 +824,11 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    platformActions.copyToClipboard("Class room", "${course.code} · ${session.room}")
+                                    copiedLabel = session.room
+                                }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -790,9 +845,13 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "${session.start} – ${session.end} · ${session.room}",
+                                text = if (copiedLabel == session.room) {
+                                    "Copied ${session.room}"
+                                } else {
+                                    "${session.start} – ${session.end} · ${session.room}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                color = if (copiedLabel == session.room) colors.primary else colors.onSurfaceVariant,
                             )
                         }
                     }
@@ -840,23 +899,103 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
     }
 }
 
+internal enum class DaySessionLiveState {
+    Done,
+    LiveNow,
+    UpNext,
+    Upcoming,
+}
+
+/**
+ * Classifies each session on a day relative to [nowMinutes] (minutes since midnight):
+ * ongoing classes get `LiveNow` with remaining duration, the next future class gets `UpNext`,
+ * and already-ended classes get `Done` instead of showing a stale `"Next"` badge.
+ */
+internal fun resolveDaySessionStates(
+    sessions: List<ClassSession>,
+    isToday: Boolean,
+    nowMinutes: Int,
+): List<Pair<DaySessionLiveState, String?>> {
+    if (sessions.isEmpty()) return emptyList()
+    if (!isToday) {
+        return List(sessions.size) { DaySessionLiveState.Upcoming to null }
+    }
+    if (nowMinutes < 0) {
+        return sessions.mapIndexed { idx, _ ->
+            if (idx == 0) DaySessionLiveState.UpNext to "Next" else DaySessionLiveState.Upcoming to null
+        }
+    }
+    val liveIndex = sessions.indexOfFirst { s ->
+        val start = parseClockMinutes(s.start)
+        val end = parseClockMinutes(s.end).coerceAtLeast(start + 30)
+        nowMinutes in start until end
+    }
+    val nextIndex = if (liveIndex < 0) {
+        sessions.indexOfFirst { s -> parseClockMinutes(s.start) > nowMinutes }
+    } else {
+        -1
+    }
+    return sessions.mapIndexed { idx, s ->
+        val start = parseClockMinutes(s.start)
+        val end = parseClockMinutes(s.end).coerceAtLeast(start + 30)
+        when {
+            idx == liveIndex -> {
+                val left = (end - nowMinutes).coerceAtLeast(1)
+                DaySessionLiveState.LiveNow to "Live · ${formatDurationShort(left)} left"
+            }
+            idx == nextIndex -> DaySessionLiveState.UpNext to "Next"
+            end <= nowMinutes -> DaySessionLiveState.Done to null
+            else -> DaySessionLiveState.Upcoming to null
+        }
+    }
+}
+
 private enum class StudentScheduleMode(val label: String) {
     Day("Day timeline"),
     Week("Week matrix"),
 }
 
-/** Clean schedule workspace: Day timeline with density ribbon vs interactive Week timetable matrix. */
+/** Clean schedule workspace: live-aware Day timeline, adaptive Week matrix, and native Device Calendar Sync. */
 @Composable
-fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) {
+fun StudentScheduleScreen(
+    data: StudentPortalData,
+    innerPadding: PaddingValues,
+    isLiveSession: Boolean = false,
+    preferences: AppPreferences = remember { InMemoryAppPreferences() },
+) {
     val platformActions = rememberPlatformActions()
+    val haptics = LocalHapticFeedback.current
     var mode by rememberSaveable { mutableStateOf(StudentScheduleMode.Day) }
     var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
     var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCalendarSyncSheet by remember { mutableStateOf(false) }
+    var syncStatusVersion by remember { mutableIntStateOf(0) }
+
     val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
     val sessions = data.sessionsFor(selectedDay)
     val minutes = computeDayMinutes(sessions.map { it.second })
     val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
     val colors = MaterialTheme.colorScheme
+    val nowMinutes = remember(selectedDay, mode) { platformActions.currentClockMinutes() }
+    val sessionStates = remember(sessions, selectedDay, data.today, nowMinutes) {
+        resolveDaySessionStates(
+            sessions = sessions.map { it.second },
+            isToday = selectedDay == data.today,
+            nowMinutes = nowMinutes,
+        )
+    }
+
+    val termKey = remember(data) { studentScheduleTermKey(data) }
+    val scheduleHash = remember(data) { computeStudentScheduleSyncHash(data) }
+    val isSyncedAndCurrent = remember(termKey, scheduleHash, syncStatusVersion) {
+        preferences.calendarSyncedTermKey == termKey && preferences.calendarSyncedHash == scheduleHash
+    }
+    val needsSyncUpdate = remember(termKey, scheduleHash, syncStatusVersion) {
+        preferences.calendarSyncedTermKey == termKey &&
+            !preferences.calendarSyncedHash.isNullOrBlank() &&
+            preferences.calendarSyncedHash != scheduleHash
+    }
+
     val timetableBlocks = data.courses.flatMapIndexed { courseIndex, course ->
         course.sessions.map { session ->
             TimetableBlock(
@@ -890,19 +1029,47 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                 )
             }
             Spacer(Modifier.width(8.dp))
-            KoButton(
-                text = "Export",
-                onClick = {
-                    platformActions.exportIcsCalendar(
-                        fileName = "koakademy-${data.section.lowercase()}.ics",
-                        icsContent = buildStudentScheduleIcs(data),
-                        shareTitle = "Export ${data.section} schedule (.ics)",
-                    )
-                },
-                variant = KoButtonVariant.Tonal,
-                size = KoButtonSize.Small,
-                leadingIcon = Icons.Outlined.CalendarToday,
-            )
+            if (isSyncedAndCurrent) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showCalendarSyncSheet = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.EventAvailable,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Synced",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            } else {
+                KoButton(
+                    text = if (needsSyncUpdate) "Update sync" else "Sync",
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showCalendarSyncSheet = true
+                    },
+                    variant = if (needsSyncUpdate) KoButtonVariant.Primary else KoButtonVariant.Tonal,
+                    size = KoButtonSize.Small,
+                    leadingIcon = Icons.Outlined.EventRepeat,
+                )
+            }
         }
 
         KoSegmentedTrack(
@@ -948,62 +1115,93 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                             }
                         }
 
-                        if (sessions.isEmpty()) {
-                            val nextDay = nextActiveDay(selectedDay) { data.sessionsFor(it).isNotEmpty() }
-                            GroupedCard {
-                                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconBadge(icon = Icons.Outlined.EventAvailable)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Open study day",
-                                                style = MaterialTheme.typography.titleSmall,
-                                            )
-                                            Text(
-                                                text = "No classes on ${selectedDay.long}.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.onSurfaceVariant,
+                        // Horizontal swipe gesture lets students swipe smoothly between Mon–Sat
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(selectedDay) {
+                                    var totalDrag = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { totalDrag = 0f },
+                                        onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                                        onDragEnd = {
+                                            val thresholdPx = 64.dp.toPx()
+                                            val idx = ClassDay.entries.indexOf(selectedDay)
+                                            if (totalDrag <= -thresholdPx && idx < ClassDay.entries.lastIndex) {
+                                                selectedDayName = ClassDay.entries[idx + 1].name
+                                            } else if (totalDrag >= thresholdPx && idx > 0) {
+                                                selectedDayName = ClassDay.entries[idx - 1].name
+                                            }
+                                        },
+                                    )
+                                },
+                        ) {
+                            if (sessions.isEmpty()) {
+                                val nextDay = nextActiveDay(selectedDay) { data.sessionsFor(it).isNotEmpty() }
+                                GroupedCard {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconBadge(icon = Icons.Outlined.EventAvailable)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Open study day",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = "No classes on ${selectedDay.long}.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        if (nextDay != null) {
+                                            Spacer(Modifier.height(10.dp))
+                                            KoButton(
+                                                text = "Jump to ${nextDay.long} →",
+                                                onClick = { selectedDayName = nextDay.name },
+                                                variant = KoButtonVariant.Tonal,
+                                                size = KoButtonSize.Medium,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
                                     }
-                                    if (nextDay != null) {
-                                        Spacer(Modifier.height(10.dp))
-                                        KoButton(
-                                            text = "Jump to ${nextDay.long} →",
-                                            onClick = { selectedDayName = nextDay.name },
-                                            variant = KoButtonVariant.Tonal,
-                                            size = KoButtonSize.Medium,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
                                 }
-                            }
-                        } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                sessions.forEachIndexed { index, (course, session) ->
-                                    val nextItem = sessions.getOrNull(index + 1)
-                                    val gapMinutes = nextItem?.let {
-                                        parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
-                                    } ?: 0
-                                    val breakLabel = if (gapMinutes >= 15) {
-                                        formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
-                                    } else {
-                                        null
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    sessions.forEachIndexed { index, (course, session) ->
+                                        val (liveState, liveBadge) = sessionStates.getOrElse(index) {
+                                            DaySessionLiveState.Upcoming to null
+                                        }
+                                        val nextItem = sessions.getOrNull(index + 1)
+                                        val gapMinutes = nextItem?.let {
+                                            parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
+                                        } ?: 0
+                                        val breakLabel = if (gapMinutes >= 15) {
+                                            formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
+                                        } else {
+                                            null
+                                        }
+                                        Box(
+                                            modifier = Modifier.alpha(
+                                                if (liveState == DaySessionLiveState.Done) 0.72f else 1f,
+                                            ),
+                                        ) {
+                                            TimelineSessionItem(
+                                                startTime = session.start,
+                                                endTime = session.end,
+                                                code = course.code,
+                                                title = course.title,
+                                                subtitle = "${session.room} · ${course.instructor}",
+                                                isNext = liveState == DaySessionLiveState.LiveNow || liveState == DaySessionLiveState.UpNext,
+                                                isFirst = index == 0,
+                                                isLast = index == sessions.lastIndex,
+                                                badgeText = liveBadge,
+                                                breakLabel = breakLabel,
+                                                onClick = { selectedCourseCode = course.code },
+                                            )
+                                        }
                                     }
-                                    TimelineSessionItem(
-                                        startTime = session.start,
-                                        endTime = session.end,
-                                        code = course.code,
-                                        title = course.title,
-                                        subtitle = "${session.room} · ${course.instructor}",
-                                        isNext = selectedDay == data.today && index == 0,
-                                        isFirst = index == 0,
-                                        isLast = index == sessions.lastIndex,
-                                        badgeText = if (selectedDay == data.today && index == 0) "Next" else null,
-                                        breakLabel = breakLabel,
-                                        onClick = { selectedCourseCode = course.code },
-                                    )
                                 }
                             }
                         }
@@ -1014,6 +1212,7 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
                             blocks = timetableBlocks,
                             today = data.today,
                             onBlockClick = { code -> selectedCourseCode = code },
+                            nowMinutes = nowMinutes,
                         )
                     }
                 }
@@ -1021,10 +1220,21 @@ fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) 
         }
     }
 
+    if (showCalendarSyncSheet) {
+        ScheduleCalendarSyncSheet(
+            data = data,
+            preferences = preferences,
+            platformActions = platformActions,
+            onSyncStateChanged = { syncStatusVersion++ },
+            onDismiss = { showCalendarSyncSheet = false },
+        )
+    }
+
     selectedCourse?.let { course ->
         CourseDetailSheet(
             course = course,
             onDismiss = { selectedCourseCode = null },
+            isLiveSession = isLiveSession,
         )
     }
 }

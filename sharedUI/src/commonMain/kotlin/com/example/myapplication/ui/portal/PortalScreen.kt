@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.auth.AppPreferences
+import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
 import com.example.myapplication.portal.AdminBroadcastItem
@@ -375,6 +377,7 @@ fun PortalScreen(
     localAvatarBytes: ByteArray? = null,
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    preferences: AppPreferences = remember { InMemoryAppPreferences() },
     biometricLockEnabled: Boolean = false,
     notifyClassesEnabled: Boolean = true,
     onBiometricLockChange: (Boolean) -> Unit = {},
@@ -557,6 +560,32 @@ fun PortalScreen(
             ),
             requestPermissionIfNeeded = allSessions.isNotEmpty() && notifyClassesEnabled,
         )
+    }
+
+    // Automatically reconcile synced device calendar events whenever the student schedule changes
+    LaunchedEffect(account.role, studentData, preferences.calendarAutoSyncEnabled) {
+        if (account.role != PortalRole.Student) return@LaunchedEffect
+        if (!preferences.calendarAutoSyncEnabled || !platformActions.hasCalendarPermission()) return@LaunchedEffect
+        val series = buildStudentRecurringSeries(studentData)
+        if (series.isEmpty()) return@LaunchedEffect
+        val termKey = studentScheduleTermKey(studentData)
+        val scheduleHash = computeStudentScheduleSyncHash(studentData)
+        if (preferences.calendarSyncedTermKey == termKey && preferences.calendarSyncedHash == scheduleHash) {
+            return@LaunchedEffect
+        }
+        platformActions.syncSemesterScheduleToCalendar(
+            termKey = termKey,
+            termLabel = studentData.term,
+            series = series,
+            targetCalendarId = preferences.calendarTargetId.takeIf { it > 0L },
+            reminderMinutes = preferences.calendarReminderMinutes,
+            termStartDateIso = studentData.termStartDate,
+        ).onSuccess { summary ->
+            preferences.calendarTargetId = summary.calendarId
+            preferences.calendarSyncedTermKey = termKey
+            preferences.calendarSyncedHash = scheduleHash
+            preferences.calendarLastSyncedLabel = summary.syncedAtLabel
+        }
     }
 
     LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifState.pusherConfig) {
@@ -962,6 +991,8 @@ fun PortalScreen(
                                     adminData = adminData,
                                     authToken = authToken,
                                     institution = institution,
+                                    preferences = preferences,
+                                    isLiveSession = isLiveSession,
                                     portalState = portalState,
                                     innerPadding = contentPadding,
                                     onOpenTab = ::openTab,
@@ -1433,6 +1464,8 @@ private fun PortalSection(
     adminData: AdminPortalData,
     authToken: String?,
     institution: InstitutionBrandConfig,
+    preferences: AppPreferences,
+    isLiveSession: Boolean,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
@@ -1463,6 +1496,8 @@ private fun PortalSection(
             PortalTab.StudentSchedule -> StudentScheduleScreen(
                 data = studentData,
                 innerPadding = innerPadding,
+                isLiveSession = isLiveSession,
+                preferences = preferences,
             )
 
             PortalTab.StudentGrades -> StudentGradesScreen(

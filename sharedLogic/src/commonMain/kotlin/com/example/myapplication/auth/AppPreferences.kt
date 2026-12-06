@@ -121,6 +121,24 @@ interface AppPreferences {
 
     /** Serialized JSON array of pending offline mutations queued for automatic retry on reconnect. */
     var pendingMutationsJson: String?
+
+    /** When true, silently reconcile synced device calendar events whenever the student schedule changes. */
+    var calendarAutoSyncEnabled: Boolean
+
+    /** Selected Android CalendarContract calendar ID (`-1L` = auto-select Google / primary device calendar). */
+    var calendarTargetId: Long
+
+    /** Reminder lead time in minutes before each synced class (`0` = off, `10`, `15`, `30`). */
+    var calendarReminderMinutes: Int
+
+    /** Term key (`schoolYear-S#`) last synced to the device calendar. */
+    var calendarSyncedTermKey: String?
+
+    /** Deterministic schedule hash last synced to the device calendar. */
+    var calendarSyncedHash: String?
+
+    /** Friendly timestamp label for the most recent successful device calendar sync. */
+    var calendarLastSyncedLabel: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -156,4 +174,10 @@ class InMemoryAppPreferences(
     override var cachedPortalEtag: String? = null,
     override var skippedUpdateVersion: String? = null,
     override var pendingMutationsJson: String? = null,
+    override var calendarAutoSyncEnabled: Boolean = false,
+    override var calendarTargetId: Long = -1L,
+    override var calendarReminderMinutes: Int = 15,
+    override var calendarSyncedTermKey: String? = null,
+    override var calendarSyncedHash: String? = null,
+    override var calendarLastSyncedLabel: String? = null,
 ) : AppPreferences

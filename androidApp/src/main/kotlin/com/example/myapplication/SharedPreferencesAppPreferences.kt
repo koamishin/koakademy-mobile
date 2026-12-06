@@ -244,6 +244,42 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             writeProtected(KEY_PENDING_MUTATIONS_JSON, value)
         }
 
+    override var calendarAutoSyncEnabled: Boolean
+        get() = storage.getBoolean(KEY_CALENDAR_AUTO_SYNC, false)
+        set(value) {
+            storage.edit().putBoolean(KEY_CALENDAR_AUTO_SYNC, value).apply()
+        }
+
+    override var calendarTargetId: Long
+        get() = storage.getLong(KEY_CALENDAR_TARGET_ID, -1L)
+        set(value) {
+            storage.edit().putLong(KEY_CALENDAR_TARGET_ID, value).apply()
+        }
+
+    override var calendarReminderMinutes: Int
+        get() = storage.getInt(KEY_CALENDAR_REMINDER_MINUTES, 15)
+        set(value) {
+            storage.edit().putInt(KEY_CALENDAR_REMINDER_MINUTES, value).apply()
+        }
+
+    override var calendarSyncedTermKey: String?
+        get() = storage.getString(KEY_CALENDAR_SYNCED_TERM_KEY, null)
+        set(value) {
+            storage.edit().putString(KEY_CALENDAR_SYNCED_TERM_KEY, value).apply()
+        }
+
+    override var calendarSyncedHash: String?
+        get() = storage.getString(KEY_CALENDAR_SYNCED_HASH, null)
+        set(value) {
+            storage.edit().putString(KEY_CALENDAR_SYNCED_HASH, value).apply()
+        }
+
+    override var calendarLastSyncedLabel: String?
+        get() = storage.getString(KEY_CALENDAR_LAST_SYNCED_LABEL, null)
+        set(value) {
+            storage.edit().putString(KEY_CALENDAR_LAST_SYNCED_LABEL, value).apply()
+        }
+
     private companion object {
         const val FILE_NAME = "app_preferences"
         const val SECURE_FILE_NAME = "koakademy_secure_prefs"
@@ -278,5 +314,11 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_OFFLINE_ONLY_MODE = "offline_only_mode"
         const val KEY_CACHED_PORTAL_ETAG = "cached_portal_etag"
         const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
+        const val KEY_CALENDAR_AUTO_SYNC = "calendar_auto_sync_enabled"
+        const val KEY_CALENDAR_TARGET_ID = "calendar_target_id"
+        const val KEY_CALENDAR_REMINDER_MINUTES = "calendar_reminder_minutes"
+        const val KEY_CALENDAR_SYNCED_TERM_KEY = "calendar_synced_term_key"
+        const val KEY_CALENDAR_SYNCED_HASH = "calendar_synced_hash"
+        const val KEY_CALENDAR_LAST_SYNCED_LABEL = "calendar_last_synced_label"
     }
 }
