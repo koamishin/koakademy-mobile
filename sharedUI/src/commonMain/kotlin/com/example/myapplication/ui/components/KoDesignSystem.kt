@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -1427,6 +1428,7 @@ fun KoPortalHeader(
     onToggleOfflineMode: ((Boolean) -> Unit)? = null,
     onRetrySync: (() -> Unit)? = null,
     onOpenCampusId: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
     onOpenNotifications: (() -> Unit)? = null,
 ) {
@@ -1466,17 +1468,16 @@ fun KoPortalHeader(
             )
         }
 
-        if (showLivePill && onToggleOfflineMode != null) {
-            val isSyncing = syncState is PortalSyncState.Syncing
-            val isError = syncState.hasSyncFailure
-            val isOffline = !isError && (offlineOnlyMode || syncState is PortalSyncState.OfflineCached)
+        val isSyncing = syncState is PortalSyncState.Syncing
+        val isError = syncState.hasSyncFailure
+        val isOffline = !isError && (offlineOnlyMode || syncState is PortalSyncState.OfflineCached)
 
+        if (showLivePill && onToggleOfflineMode != null && (isError || isOffline || isSyncing)) {
             val pillBg by animateColorAsState(
                 targetValue = when {
                     isError -> colors.errorContainer
                     isOffline -> colors.tertiaryContainer
-                    isSyncing -> colors.secondaryContainer
-                    else -> colors.surfaceContainerHigh
+                    else -> colors.secondaryContainer
                 },
                 animationSpec = KoMotion.color,
                 label = "headerPillBg",
@@ -1485,8 +1486,7 @@ fun KoPortalHeader(
                 targetValue = when {
                     isError -> colors.onErrorContainer
                     isOffline -> colors.onTertiaryContainer
-                    isSyncing -> colors.onSecondaryContainer
-                    else -> colors.onSurface
+                    else -> colors.onSecondaryContainer
                 },
                 animationSpec = KoMotion.color,
                 label = "headerPillFg",
@@ -1513,8 +1513,7 @@ fun KoPortalHeader(
                         contentDescription = when {
                             isError -> "Sync failed. Tap to retry"
                             isOffline -> "Offline mode active. Tap to go live"
-                            isSyncing -> "Syncing campus data"
-                            else -> "Live campus connection. Tap to work offline"
+                            else -> "Syncing campus data"
                         }
                     },
                 shape = CircleShape,
@@ -1523,7 +1522,10 @@ fun KoPortalHeader(
                 border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (onOpenSearch != null) 8.dp else 10.dp,
+                        vertical = 6.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -1547,7 +1549,7 @@ fun KoPortalHeader(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isError) colors.error else colors.primary),
+                                    .background(colors.error),
                             )
                         }
                     }
@@ -1555,11 +1557,41 @@ fun KoPortalHeader(
                         text = when {
                             isError -> "Retry"
                             isSyncing -> "Sync"
-                            isOffline -> "Offline"
-                            else -> "Live"
+                            else -> "Offline"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        if (onOpenSearch != null) {
+            val searchInteraction = remember { MutableInteractionSource() }
+            val searchScale = pressScale(searchInteraction)
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenSearch()
+                },
+                interactionSource = searchInteraction,
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        scaleX = searchScale
+                        scaleY = searchScale
+                    }
+                    .semantics { contentDescription = "Search portal" },
+                shape = SquircleShape,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurfaceVariant,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.42f)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }

@@ -406,10 +406,11 @@ fun StudentFinanceScreen(
             MinimalExpressiveBalanceHero(term = term)
         }
 
-        // 3. Clean 2-Action Bar: View SOA PDF & Request Update
+        // 3. Clean Action Bar: SOA PDF · Assessment PDF (when published) · Request Update
+        val showAssessmentBtn = isLive && activeTerm.hasAssessmentPdf
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             KoButton(
                 text = "SOA PDF",
@@ -422,30 +423,11 @@ fun StudentFinanceScreen(
                 leadingIcon = Icons.Outlined.PictureAsPdf,
                 modifier = Modifier.weight(1f),
             )
-            KoButton(
-                text = "Request update",
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    requestSubmitError = null
-                    composerPrefill = TuitionUpdateComposerPrefill(
-                        schoolYear = activeTerm.schoolYear,
-                        semester = activeTerm.semester,
-                    )
-                },
-                variant = KoButtonVariant.Tonal,
-                size = KoButtonSize.Medium,
-                leadingIcon = Icons.Outlined.EditNote,
-                modifier = Modifier.weight(1.15f),
-            )
-        }
-
-        // Official Enrollment Assessment Form PDF shortcut (when published on server)
-        if (isLive && activeTerm.hasAssessmentPdf) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(enabled = !assessmentDownloading) {
+            if (showAssessmentBtn) {
+                KoButton(
+                    text = if (assessmentDownloading) "Loading…" else "Assessment",
+                    onClick = {
+                        if (assessmentDownloading) return@KoButton
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         documentBannerMessage = null
                         assessmentDownloading = true
@@ -469,50 +451,27 @@ fun StudentFinanceScreen(
                             assessmentDownloading = false
                         }
                     },
-                shape = RoundedCornerShape(20.dp),
-                color = colors.secondaryContainer.copy(alpha = 0.65f),
-                contentColor = colors.onSecondaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = SquircleShape,
-                        color = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (assessmentDownloading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (assessmentDownloading) "Downloading Assessment Form…" else "Official Assessment Form PDF",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "Verified enrollment fee breakdown for ${activeTerm.termLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSecondaryContainer.copy(alpha = 0.78f),
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                        contentDescription = "Download Assessment Form PDF",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.Outlined.Description,
+                    modifier = Modifier.weight(1f),
+                )
             }
+            KoButton(
+                text = if (showAssessmentBtn) "Update" else "Request update",
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    requestSubmitError = null
+                    composerPrefill = TuitionUpdateComposerPrefill(
+                        schoolYear = activeTerm.schoolYear,
+                        semester = activeTerm.semester,
+                    )
+                },
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.Outlined.EditNote,
+                modifier = Modifier.weight(if (showAssessmentBtn) 0.95f else 1.15f),
+            )
         }
 
         AnimatedVisibility(visible = !documentBannerMessage.isNullOrBlank()) {
@@ -593,58 +552,6 @@ fun StudentFinanceScreen(
                                     splitCount = count
                                 },
                             )
-                        }
-
-                        // Quiet 1-row Past Semesters Archive shortcut
-                        if (billingTerms.size > 1) {
-                            val settledCount = billingTerms.count { it.isSettled }
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showTermArchiveSheet = true
-                                    },
-                                shape = RoundedCornerShape(22.dp),
-                                color = colors.surfaceContainerLow,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Surface(
-                                        shape = SquircleShape,
-                                        color = colors.surfaceContainerHigh,
-                                        contentColor = colors.primary,
-                                        modifier = Modifier.size(38.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Past semester billings",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = "${billingTerms.size} terms · $settledCount settled · View any SOA PDF",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Outlined.ChevronRight,
-                                        contentDescription = "Open billing archive",
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
                         }
                     }
                 }

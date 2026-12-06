@@ -100,6 +100,7 @@ import com.example.myapplication.ui.portal.formatMeetingDays
 import com.example.myapplication.ui.portal.upcomingAssessmentFor
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.KoMotion
+import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.TicketCutoutShape
 import com.example.myapplication.ui.theme.onHero
@@ -268,9 +269,8 @@ internal fun buildReceiptShareText(
 }
 
 /**
- * Redesigned Grades screen: perforated academic standing ticket, concise summary metrics,
- * tap-to-expand course rows with midterm-to-final progression badges, curriculum checklist,
- * and native grade slip sharing.
+ * Streamlined Grades screen: compact header + PDF slip pill, immediate This Term | Checklist switch,
+ * single slim GWA summary strip, and collapsed-by-default course grades visible above the fold.
  */
 @Composable
 fun StudentGradesScreen(
@@ -279,209 +279,44 @@ fun StudentGradesScreen(
     account: PortalAccount = PortalDirectory.resolve("2024-00123"),
 ) {
     val colors = MaterialTheme.colorScheme
-    val onHero = colors.onHero()
     val haptics = LocalHapticFeedback.current
     val platformActions = rememberPlatformActions()
 
     var mode by rememberSaveable { mutableStateOf(GradesViewMode.ThisTerm) }
-    var improvedOnly by rememberSaveable { mutableStateOf(false) }
-    var expandedCode by rememberSaveable { mutableStateOf<String?>(data.courses.firstOrNull()?.code) }
-
+    var expandedCode by rememberSaveable { mutableStateOf<String?>(null) }
     val higherIsBetter = data.isHigherBetterGrading
-    val gpa = data.gpaOrNull
-    val improvedCount = remember(data.courses, higherIsBetter) {
-        data.courses.count { computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved }
-    }
-    val bestRating = remember(data.courses, higherIsBetter) {
-        val numericGrades = data.courses.mapNotNull { it.finalGrade.trim().toDoubleOrNull() }
-        val best = if (higherIsBetter) numericGrades.maxOrNull() else numericGrades.minOrNull()
-        best?.let(::formatRating) ?: "—"
-    }
-    val avgAttendance = remember(data.courses) {
-        if (data.courses.isEmpty()) 0 else (data.courses.sumOf { it.attendancePercent }.toFloat() / data.courses.size).roundToInt()
-    }
 
     PortalPage(innerPadding) {
-        ScreenHeader(
-            eyebrow = "Academic standing",
-            title = "Grades",
-            subtitle = "${data.program} · ${data.section} · ${data.termShort}",
-        )
-
-        TicketHeroCard(
-            topContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Term GWA · ${data.units} units",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = onHero.copy(alpha = 0.82f),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = data.academicStanding,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = onHero,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onHero.copy(alpha = 0.8f),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    SemiCircleGauge(
-                        progress = gpa?.let { ratingProgress(it, higherIsBetter) } ?: 0f,
-                        valueText = data.formattedTermGwa ?: "—",
-                        caption = "GWA",
-                        color = onHero,
-                        trackColor = onHero.copy(alpha = 0.24f),
-                        modifier = Modifier.width(116.dp),
-                    )
-                }
-            },
-            bottomContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Best $bestRating · Avg att. $avgAttendance%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = onHero.copy(alpha = 0.9f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = onHero.copy(alpha = 0.16f),
-                        contentColor = onHero,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            platformActions.exportAndSharePdf(
-                                buildGradeSlipPdfSpec(account, data),
-                            )
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PictureAsPdf,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "PDF slip",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
-            },
-        )
-
-        AnimatedVisibility(
-            visible = mode != GradesViewMode.Checklist,
-            enter = fadeIn(tween(200)) + expandVertically(
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
-            ),
-            exit = fadeOut(tween(130)) + shrinkVertically(
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 440f),
-            ),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CompactMetricTile(
-                        label = "Improved",
-                        value = "$improvedCount up",
-                        accent = improvedCount > 0,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactMetricTile(
-                        label = "Best mark",
-                        value = bestRating,
-                        accent = false,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactMetricTile(
-                        label = "Attendance",
-                        value = "$avgAttendance%",
-                        accent = false,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                val checklistSummary = data.checklist.summary
-                val hasChecklist = !data.checklist.isEmpty && checklistSummary.totalUnits > 0
-                val completedUnits = if (hasChecklist) checklistSummary.completedUnits else 0
-                val totalDegreeUnits = if (hasChecklist) checklistSummary.totalUnits else data.units
-                val inProgressUnits = if (hasChecklist) checklistSummary.inProgressUnits else data.units
-                val progressPercent = if (hasChecklist) {
-                    checklistSummary.progressPercentage.roundToInt()
-                } else {
-                    0
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        mode = GradesViewMode.Checklist
-                    },
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${data.program} progress",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (hasChecklist) {
-                                    "$completedUnits / $totalDegreeUnits units"
-                                } else {
-                                    "${data.units}u this term"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.primary,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = "Open curriculum checklist",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        KoProgressTrack(
-                            progress = if (hasChecklist) data.checklist.progressFraction else 0f,
-                            color = colors.primary,
-                            trackColor = colors.surfaceContainerHighest,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (hasChecklist) {
-                                "$progressPercent% completed · ${checklistSummary.completedSubjects}/${checklistSummary.totalSubjects} subjects finished · +${inProgressUnits}u in progress"
-                            } else {
-                                "Tap to view curriculum checklist · ${data.courses.size} enrolled this term"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Grades",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onBackground,
+                )
+                Text(
+                    text = "${data.termShort} · ${data.units} units",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
+            Spacer(Modifier.width(10.dp))
+            KoButton(
+                text = "PDF slip",
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    platformActions.exportAndSharePdf(
+                        buildGradeSlipPdfSpec(account, data),
+                    )
+                },
+                variant = KoButtonVariant.Tonal,
+                size = KoButtonSize.Small,
+                leadingIcon = Icons.Outlined.PictureAsPdf,
+            )
         }
 
         KoSegmentedTrack(
@@ -508,49 +343,61 @@ fun StudentGradesScreen(
         ) { currentMode ->
             when (currentMode) {
                 GradesViewMode.ThisTerm -> {
-                    val displayedCourses = remember(data.courses, improvedOnly, higherIsBetter) {
-                        if (improvedOnly) {
-                            data.courses.filter {
-                                computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved
-                            }
-                        } else {
-                            data.courses
-                        }
-                    }
-
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (improvedCount > 0) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = NotchShape,
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                KoMorphChip(
-                                    label = "All",
-                                    selected = !improvedOnly,
-                                    onClick = { improvedOnly = false },
-                                    count = data.courses.size,
-                                )
-                                KoMorphChip(
-                                    label = "Improved",
-                                    selected = improvedOnly,
-                                    onClick = { improvedOnly = true },
-                                    count = improvedCount,
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Term GWA",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = data.formattedTermGwa ?: "—",
+                                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.primary,
+                                        )
+                                        StatusPill(text = data.academicStanding, tone = StatusTone.Primary)
+                                    }
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "${data.courses.size} courses · ${data.units}u",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = "${data.gradingScaleLabel} scale",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
 
-                        if (displayedCourses.isEmpty()) {
-                            InfoNote(
-                                if (improvedOnly) {
-                                    "No courses show an upward change from midterm to final yet."
-                                } else {
-                                    "No enrolled courses for the current term yet."
-                                },
-                            )
+                        if (data.courses.isEmpty()) {
+                            InfoNote("No enrolled courses for the current term yet.")
                         } else {
                             GroupedCard {
-                                displayedCourses.forEachIndexed { index, course ->
+                                data.courses.forEachIndexed { index, course ->
                                     if (index > 0) {
                                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
                                     }
@@ -574,15 +421,6 @@ fun StudentGradesScreen(
                 }
             }
         }
-
-        val scaleNote = if (!data.checklist.isEmpty) {
-            "Checklist grades reflect published registrar records (${data.gradingScaleLabel} scale). GWA is weighted by subject units. Registrar grade review window is five days after posting."
-        } else if (higherIsBetter) {
-            "Grades follow the ${data.gradingScaleLabel} scale where higher scores are better. GWA is weighted by subject units. Registrar grade review window is five days after posting."
-        } else {
-            "Ratings follow the ${data.gradingScaleLabel} scale where 1.00 is highest. GWA is weighted by subject units. Registrar grade review window is five days after posting."
-        }
-        InfoNote(scaleNote)
     }
 }
 

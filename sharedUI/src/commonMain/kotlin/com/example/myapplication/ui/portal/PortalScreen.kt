@@ -134,6 +134,7 @@ import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
 import com.example.myapplication.ui.student.StudentFinanceScreen
+import com.example.myapplication.ui.student.StudentGlobalSearchSheet
 import com.example.myapplication.ui.student.StudentGradesScreen
 import com.example.myapplication.ui.student.StudentHomeScreen
 import com.example.myapplication.ui.student.StudentScheduleScreen
@@ -441,6 +442,7 @@ fun PortalScreen(
         selectedTab == PortalTab.AdminApprovals
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
+    var showStudentGlobalSearch by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
     var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -830,7 +832,8 @@ fun PortalScreen(
                         offlineOnlyMode = offlineOnlyMode,
                         onToggleOfflineMode = onToggleOfflineMode,
                         onRetrySync = onRetrySync,
-                        onOpenCampusId = { showCampusId = true },
+                        onOpenCampusId = if (account.role == PortalRole.Student) null else ({ showCampusId = true }),
+                        onOpenSearch = if (account.role == PortalRole.Student) ({ showStudentGlobalSearch = true }) else null,
                         unreadNotificationCount = notifState.unreadCount,
                         onOpenNotifications = {
                             notifState.dismissStatus()
@@ -964,6 +967,7 @@ fun PortalScreen(
                                     onOpenTab = ::openTab,
                                     onOpenFacultySection = ::openFacultySection,
                                     onOpenDocuments = onOpenDocuments,
+                                    onOpenCampusId = { showCampusId = true },
                                     onOpenAdminPushStudio = ::openAdminPushStudio,
                                     onOpenAdminToolPage = ::openAdminToolPage,
                                     onOpenAdminTuitionQueue = { openAdminTuitionQueue() },
@@ -1211,6 +1215,23 @@ fun PortalScreen(
         )
     }
 
+    if (showStudentGlobalSearch && account.role == PortalRole.Student) {
+        StudentGlobalSearchSheet(
+            data = studentData,
+            onOpenTab = { tab ->
+                showStudentGlobalSearch = false
+                openTab(tab)
+            },
+            onOpenDocuments = onOpenDocuments?.let { openDocs ->
+                {
+                    showStudentGlobalSearch = false
+                    openDocs()
+                }
+            },
+            onDismiss = { showStudentGlobalSearch = false },
+        )
+    }
+
     if (showCampusId) {
         DigitalCampusIdSheet(
             account = account,
@@ -1417,6 +1438,7 @@ private fun PortalSection(
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
     onOpenDocuments: (() -> Unit)? = null,
+    onOpenCampusId: (() -> Unit)? = null,
     onOpenAdminPushStudio: (String?) -> Unit = {},
     onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
@@ -1435,6 +1457,7 @@ private fun PortalSection(
                 institution = institution,
                 onOpenTab = onOpenTab,
                 onOpenDocuments = onOpenDocuments,
+                onOpenCampusId = onOpenCampusId,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(

@@ -7,6 +7,17 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.25] - 2026-12-06
+
+### What's New
+- **student-portal**: Streamlined and decluttered all student screens so primary content is visible immediately above the fold
+  - **Top Header**: Added a global **Search (`🔍`)** icon button for students across all tabs, hid the healthy `"Live"` pill unless syncing/offline/error, and kept the bar clean with Search, Notifications, and Avatar
+  - **Home**: Trimmed from 9 stacked blocks to 4 focused sections — compact greeting + week indicator, **Up Next** hero pass, balanced **Term GWA + Balance** tiles with slim **Campus ID** / **Documents** pills, **Later today** (no duplicate hero class), and **Notices** capped to the latest 2 with a **See all** sheet
+  - **Schedule**: Focused into a pure timetable (`Day` / `Week` + `.ics` Export) without redundant enrolled-course lists or horizon bars
+  - **Grades & Checklist**: Moved **This Term | Checklist** right below the header, replaced stacked metric cards with a single slim GWA strip, collapsed course rows by default so all term subjects appear above the fold, and collapsed past curriculum years by default
+  - **Finance**: Merged the **Official Assessment Form PDF** shortcut into the main action bar and removed the duplicate past-terms card
+- **profile & settings**: Separated **Student Profile** (`Personal` | `Documents` + top-right **`⚙️ Settings`** button) from a dedicated full-screen **Settings** hub with focused subpages (**Security & sign-in**, **Appearance**, **Notifications**, **Campus & offline sync**), **Support & about**, and **Sign out**
+
 ## [v0.5.24] - 2026-12-06
 
 ### What's New
