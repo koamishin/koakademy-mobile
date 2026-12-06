@@ -7,6 +7,15 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.24] - 2026-12-06
+
+### What's New
+- **presence**: Fix real-time Mobile & Web active version tracking and revamp Admin **Active Users** analytics with a minimalist interactive line chart (`47f114f`)
+  - Show currently online users' active **Mobile** and **Web** versions (never stale historical versions), wired to the new live `GET /api/v1/admin/presence` refresh action and 45s silent foreground sync
+  - Replace the bar chart with a cardless smooth dual-series cubic Bezier **line chart** supporting tap and horizontal drag scrubbing across all 7D and 30D daily points
+  - Add a minimalist **Online Right Now** inspector sheet with `All` / `Mobile` / `Web` / `Both` / `Outdated` filters, search, version drill-down, and amber highlighting for older Mobile & pending-reload Web sessions
+  - Configure `X-KoAkademy-App-Version` synchronously at Android startup and across media/sync clients so cold-start and image requests never report the fallback `"1.0.0"` version
+
 ## [v0.5.23] - 2026-12-04
 
 ### What's New
@@ -279,7 +288,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.23...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.24...HEAD
+[v0.5.24]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.23...v0.5.24
 [v0.5.23]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.22...v0.5.23
 [v0.5.22]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.21...v0.5.22
 [v0.5.21]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.20...v0.5.21
