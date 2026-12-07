@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.29] - 2026-12-07
+
+### What's New
+- **student-enrollment**: Added honest non-enrolled returning student states and an in-app **Continuing Student Re-Enrollment / Pre-Advising** workflow (`7e51073`, `34803ba`, `ac06484`)
+  - **Authoritative Current-Term Enrollment States**: Surfaces dedicated minimalist Material 3 Expressive status cards on Student Home for `eligible` (with closing-window countdown), `in_progress` (4-step `Submitted → Advising → Cashier → Enrolled` stepper + downpayment CTA), `blocked` (actionable hold/balance/document checklist), `closed`, `on_leave`, and `former` (`Graduated` / alumni archive) instead of silently showing finished past-term classes as active
+  - **In-App Continuing Student Pre-Advising (`StudentContinuingEnrollmentSheet`)**: Fetches eligible curriculum subjects with prerequisite locks, open-class flags, `Y·S` tags, pre-selected recommended load, live unit-cap & estimated assessment totals (including miscellaneous fee transparency), advising notes, graceful web-portal fallback on older servers, and immediate portal sync into the 4-step stepper upon submission
+  - **Archive, Safety & Digital ID Polish**: Automatically suppresses weekly class reminder alarms when not enrolled this term; aligns Digital Campus ID with compact inactive status badges (`Not Enrolled`, `In Progress`, `On Leave`, `Graduated`) and Registrar/Cashier counter guidance; defaults unenrolled Grades to **Checklist** with **Overall GWA** fallback and archived **PDF Grade Slip** export; adds **Current Term | Past Term** schedule archiving with clean `Archived` course detail sheets; indexes past-term courses in Global Search; and wires Finance's **Enrollment Downpayment Due** banner directly to the receipt upload composer
+
 ## [v0.5.28] - 2026-12-06
 
 ### Security & Performance
