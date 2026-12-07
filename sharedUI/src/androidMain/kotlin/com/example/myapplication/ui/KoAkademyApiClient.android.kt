@@ -74,6 +74,8 @@ import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentChecklistData
+import com.example.myapplication.portal.CampusEventItem
+import com.example.myapplication.portal.StudentAlumniProfile
 import com.example.myapplication.portal.StudentEnrollmentBlocker
 import com.example.myapplication.portal.StudentEnrollmentJourney
 import com.example.myapplication.portal.StudentEnrollmentPeriod
@@ -2357,6 +2359,9 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val previousTermLabel = data.optCleanStr("previous_term_label")
         ?: enrollmentStatus.lastCompletedTerm?.termLabel
     val termGwaIsHistorical = data.bool("term_gwa_is_historical", false)
+    val alumniProfile = parseStudentAlumniProfile(data.obj("alumni"))
+        ?: enrollmentStatus.alumniProfile
+    val campusEvents = parseCampusEventsList(data.arr("events"))
 
     val todayFromDevice = when (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)) {
         java.util.Calendar.MONDAY -> ClassDay.Mon
@@ -2421,6 +2426,8 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         hasAssessmentPdf = finance?.bool("has_assessment_pdf", false) ?: false,
         isEnrolledCurrentTerm = isEnrolledCurrentTerm,
         enrollmentStatus = enrollmentStatus,
+        alumni = alumniProfile,
+        events = campusEvents,
         previousTermLabel = previousTermLabel,
         previousTermCourses = previousTermCourses,
         termGwaIsHistorical = termGwaIsHistorical,
@@ -2522,6 +2529,9 @@ internal fun parseStudentEnrollmentStatus(
         )
     }
 
+    val alumniObj = statusObj.obj("alumni")
+    val alumniProfile = parseStudentAlumniProfile(alumniObj)
+
     return StudentEnrollmentStatus(
         state = state,
         isEnrolledCurrentTerm = isEnrolled,
@@ -2535,10 +2545,69 @@ internal fun parseStudentEnrollmentStatus(
         period = period,
         blockers = blockers,
         lastCompletedTerm = lastCompletedTerm,
+        alumniProfile = alumniProfile,
         digitalIdValid = statusObj.bool("digital_id_valid", isEnrolled),
         digitalIdBadge = statusObj.cleanStr("digital_id_badge")
             ?: if (isEnrolled) "Enrolled" else "Not Enrolled (Current Term)",
     )
+}
+
+internal fun parseStudentAlumniProfile(obj: KoJson.Obj?): StudentAlumniProfile? {
+    if (obj == null) return null
+    fun KoJson.Obj.cleanStr(key: String): String? =
+        str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    val yearGrad = obj.cleanStr("year_graduated")?.toIntOrNull()
+        ?: obj.int("year_graduated", -1).takeIf { it > 1900 }
+    val gradSem = obj.cleanStr("graduation_semester")?.toIntOrNull()
+        ?: obj.int("graduation_semester", -1).takeIf { it > 0 }
+    val unpaidBalance = obj.double("unpaid_balance", 0.0).coerceAtLeast(0.0)
+
+    return StudentAlumniProfile(
+        yearGraduated = yearGrad,
+        graduationSchoolYear = obj.cleanStr("graduation_school_year"),
+        graduationSemester = gradSem,
+        graduationTermLabel = obj.cleanStr("graduation_term_label"),
+        employmentStatus = obj.cleanStr("employment_status"),
+        employmentStatusLabel = obj.cleanStr("employment_status_label"),
+        employerName = obj.cleanStr("employer_name"),
+        employmentDate = obj.cleanStr("employment_date"),
+        employedByInstitution = obj.bool("employed_by_institution", false),
+        clearanceStatus = obj.cleanStr("clearance_status"),
+        unpaidBalance = unpaidBalance,
+        unpaidBalanceFormatted = obj.cleanStr("unpaid_balance_formatted"),
+        hasUnpaidBalance = obj.bool("has_unpaid_balance", unpaidBalance > 0.01),
+        hasActiveHolds = obj.bool("has_active_holds", false),
+        careerProfileComplete = obj.bool("career_profile_complete", false),
+    )
+}
+
+internal fun parseCampusEventsList(items: List<KoJson>): List<CampusEventItem> {
+    fun KoJson.Obj.cleanStr(key: String): String? =
+        str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    return items.filterIsInstance<KoJson.Obj>().mapNotNull { e ->
+        val id = e.cleanStr("id")?.toLongOrNull() ?: e.int("id", 0).toLong()
+        val title = e.cleanStr("title") ?: return@mapNotNull null
+        if (id <= 0L) return@mapNotNull null
+        val rsvpStatus = e.cleanStr("rsvp_status")
+        val maxAtt = e.cleanStr("max_attendees")?.toIntOrNull()
+            ?: e.int("max_attendees", -1).takeIf { it > 0 }
+        CampusEventItem(
+            id = id,
+            title = title,
+            description = e.cleanStr("description").orEmpty(),
+            category = e.cleanStr("category") ?: "Campus Event",
+            location = e.cleanStr("location") ?: "Campus Grounds",
+            dateLabel = e.cleanStr("date_label") ?: "Upcoming",
+            timeLabel = e.cleanStr("time_label").orEmpty(),
+            requiresRsvp = e.bool("requires_rsvp", false),
+            rsvpStatus = rsvpStatus,
+            isAttending = e.bool("is_attending", rsvpStatus == "attending"),
+            attendeesCount = e.int("attendees_count", 0).coerceAtLeast(0),
+            maxAttendees = maxAtt,
+        )
+    }
 }
 
 private fun parseStudentChecklist(obj: KoJson.Obj?): StudentChecklistData {

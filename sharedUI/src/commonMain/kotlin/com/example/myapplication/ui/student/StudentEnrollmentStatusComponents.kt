@@ -17,12 +17,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CardMembership
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +76,7 @@ internal fun StudentEnrollmentStatusHero(
         StudentEnrollmentState.Blocked -> colors.error
         StudentEnrollmentState.InProgress -> colors.primary
         StudentEnrollmentState.Eligible -> colors.primary
+        StudentEnrollmentState.Graduated -> colors.primary
         StudentEnrollmentState.Closed,
         StudentEnrollmentState.OnLeave,
         StudentEnrollmentState.Former,
@@ -85,6 +89,10 @@ internal fun StudentEnrollmentStatusHero(
         StudentEnrollmentState.Blocked -> "ACTION REQUIRED BEFORE ENROLLMENT"
         StudentEnrollmentState.Closed -> "REGISTRATION CLOSED"
         StudentEnrollmentState.OnLeave -> "ON LEAVE OF ABSENCE"
+        StudentEnrollmentState.Graduated -> {
+            val year = data.effectiveAlumniProfile?.yearGraduated
+            if (year != null) "ALUMNI · CLASS OF $year" else "ALUMNI · GRADUATED"
+        }
         StudentEnrollmentState.Former -> "${status.studentStatusLabel.uppercase()} · ARCHIVE"
         StudentEnrollmentState.Eligible -> "CURRENT TERM · NOT ENROLLED"
         StudentEnrollmentState.Enrolled -> "CURRENT TERM"
@@ -98,6 +106,7 @@ internal fun StudentEnrollmentStatusHero(
         }
         StudentEnrollmentState.InProgress,
         StudentEnrollmentState.Eligible,
+        StudentEnrollmentState.Graduated,
         -> colors.surfaceContainerLow
         else -> colors.surfaceContainerLowest
     }
@@ -273,6 +282,7 @@ internal fun StudentEnrollmentStatusHero(
 
                 StudentEnrollmentState.Closed,
                 StudentEnrollmentState.OnLeave,
+                StudentEnrollmentState.Graduated,
                 StudentEnrollmentState.Former,
                 -> {
                     status.lastCompletedTerm?.let { lastTerm ->
@@ -788,6 +798,262 @@ internal fun StudentPastTermArchiveList(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+    }
+}
+
+/**
+ * Dignified Material 3 Expressive hero surface dedicated to Graduated / Alumni accounts.
+ */
+@Composable
+internal fun StudentAlumniHero(
+    data: StudentPortalData,
+    onRequestCredentials: () -> Unit,
+    onOpenCareer: () -> Unit,
+    onOpenFinance: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val alumni = data.effectiveAlumniProfile
+    val year = alumni?.yearGraduated
+    val hasClearanceAlert = (alumni?.hasUnpaidBalance == true) || (alumni?.hasActiveHolds == true) || data.activeHolds.isNotEmpty()
+    val unitsSummary = when {
+        !data.checklist.isEmpty && data.checklist.summary.totalUnits > 0 ->
+            "${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits}u"
+        !data.checklist.isEmpty && data.checklist.summary.completedUnits > 0 ->
+            "${data.checklist.summary.completedUnits}u"
+        else -> "Completed"
+    }
+    val clearanceText = when {
+        alumni?.hasUnpaidBalance == true -> "Balance due"
+        alumni?.hasActiveHolds == true || data.activeHolds.isNotEmpty() -> "Hold active"
+        else -> "Cleared"
+    }
+    val careerText = alumni?.employmentStatusLabel?.takeIf { it.isNotBlank() } ?: "Add update"
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                    )
+                    Text(
+                        text = "DEGREE CONFERRED",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 0.9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasClearanceAlert) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.errorContainer,
+                        contentColor = colors.onErrorContainer,
+                    ) {
+                        Text(
+                            text = clearanceText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                } else if (year != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                    ) {
+                        Text(
+                            text = "Class of $year",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = data.program.ifBlank { "Graduated Alumni" },
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = alumni?.graduationTermLabel?.let { "Graduated $it" }
+                        ?: "Permanent academic archive & official alumni services.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AlumniHeroMetric(
+                    label = "UNITS",
+                    value = unitsSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                AlumniHeroMetric(
+                    label = "CLEARANCE",
+                    value = clearanceText,
+                    accent = hasClearanceAlert,
+                    onClick = if (hasClearanceAlert) onOpenFinance else null,
+                    modifier = Modifier.weight(1f),
+                )
+                AlumniHeroMetric(
+                    label = "CAREER",
+                    value = careerText,
+                    accent = alumni?.careerProfileComplete != true,
+                    onClick = onOpenCareer,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            KoButton(
+                text = "Request official credentials",
+                onClick = onRequestCredentials,
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlumniHeroMetric(
+    label: String,
+    value: String,
+    accent: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.7.sp),
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = if (accent) colors.primary else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Minimalist hairline-divided alumni services shortcuts on Alumni Home.
+ */
+@Composable
+internal fun StudentAlumniQuickLinks(
+    alumniCareerSummary: String?,
+    upcomingEventsCount: Int,
+    onOpenServices: () -> Unit,
+    onOpenHelpDesk: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val items = buildList {
+        if (upcomingEventsCount > 0) {
+            add(
+                Triple(
+                    "Campus & Alumni Events",
+                    "$upcomingEventsCount upcoming event${if (upcomingEventsCount == 1) "" else "s"} · Tap to RSVP",
+                    Icons.Outlined.Event to onOpenServices,
+                ),
+            )
+        }
+        add(
+            Triple(
+                "Career & Graduate Tracer",
+                alumniCareerSummary?.takeIf { it.isNotBlank() } ?: "Update your post-graduation employment status",
+                Icons.Outlined.WorkOutline to onOpenServices,
+            ),
+        )
+        if (onOpenHelpDesk != null) {
+            add(
+                Triple(
+                    "Student Help Desk",
+                    "Track Registrar replies & support inquiries",
+                    Icons.Outlined.SupportAgent to onOpenHelpDesk,
+                ),
+            )
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "ALUMNI SERVICES",
+            style = MaterialTheme.typography.labelSmall.copy(
+                letterSpacing = 0.9.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+        items.forEachIndexed { idx, (title, subtitle, iconAndAction) ->
+            val (icon, action) = iconAndAction
+            if (idx > 0) {
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+            }
+            QuickLinkRow(
+                icon = icon,
+                title = title,
+                subtitle = subtitle,
+                onClick = action,
+            )
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
     }

@@ -329,6 +329,7 @@ enum class StudentEnrollmentState(val key: String) {
     Blocked("blocked"),
     Closed("closed"),
     OnLeave("on_leave"),
+    Graduated("graduated"),
     Former("former");
 
     companion object {
@@ -338,11 +339,48 @@ enum class StudentEnrollmentState(val key: String) {
             "blocked" -> Blocked
             "closed" -> Closed
             "on_leave" -> OnLeave
+            "graduated" -> Graduated
             "former" -> Former
             else -> Enrolled
         }
     }
 }
+
+data class StudentAlumniProfile(
+    val yearGraduated: Int? = null,
+    val graduationSchoolYear: String? = null,
+    val graduationSemester: Int? = null,
+    val graduationTermLabel: String? = null,
+    val employmentStatus: String? = null,
+    val employmentStatusLabel: String? = null,
+    val employerName: String? = null,
+    val employmentDate: String? = null,
+    val employedByInstitution: Boolean = false,
+    val clearanceStatus: String? = null,
+    val unpaidBalance: Double = 0.0,
+    val unpaidBalanceFormatted: String? = null,
+    val hasUnpaidBalance: Boolean = false,
+    val hasActiveHolds: Boolean = false,
+    val careerProfileComplete: Boolean = false,
+) {
+    val classLabel: String
+        get() = yearGraduated?.let { "Class of $it" } ?: "Alumni"
+}
+
+data class CampusEventItem(
+    val id: Long,
+    val title: String,
+    val description: String = "",
+    val category: String = "Campus Event",
+    val location: String = "Campus Grounds",
+    val dateLabel: String = "Upcoming",
+    val timeLabel: String = "",
+    val requiresRsvp: Boolean = false,
+    val rsvpStatus: String? = null,
+    val isAttending: Boolean = false,
+    val attendeesCount: Int = 0,
+    val maxAttendees: Int? = null,
+)
 
 data class StudentEnrollmentStep(
     val key: String,
@@ -416,6 +454,7 @@ data class StudentEnrollmentStatus(
     val period: StudentEnrollmentPeriod = StudentEnrollmentPeriod(),
     val blockers: List<StudentEnrollmentBlocker> = emptyList(),
     val lastCompletedTerm: StudentLastTermSummary? = null,
+    val alumniProfile: StudentAlumniProfile? = null,
     val digitalIdValid: Boolean = true,
     val digitalIdBadge: String = "Enrolled",
 )
@@ -477,12 +516,16 @@ data class StudentPortalData(
     val hasAssessmentPdf: Boolean = false,
     val isEnrolledCurrentTerm: Boolean = true,
     val enrollmentStatus: StudentEnrollmentStatus = StudentEnrollmentStatus(),
+    val alumni: StudentAlumniProfile? = null,
+    val events: List<CampusEventItem> = emptyList(),
     val previousTermLabel: String? = null,
     val previousTermCourses: List<Course> = emptyList(),
     val termGwaIsHistorical: Boolean = false,
     val avatarUrl: String? = null,
 ) {
     val units: Int get() = courses.sumOf { it.units }
+    val isGraduated: Boolean get() = enrollmentStatus.state == StudentEnrollmentState.Graduated
+    val effectiveAlumniProfile: StudentAlumniProfile? get() = alumni ?: enrollmentStatus.alumniProfile
 
     /** All billing semesters (current + previous), synthesizing the active term when connected to older servers. */
     val effectiveBillingTerms: List<BillingTerm>
@@ -615,7 +658,11 @@ data class StudentPortalData(
 
     val displayAcademicStanding: String
         get() = when (val avg = displayGwaOrNull) {
-            null -> if (!isEnrolledCurrentTerm) "Archive" else "In progress"
+            null -> when {
+                isGraduated -> "Graduated"
+                !isEnrolledCurrentTerm -> "Archive"
+                else -> "In progress"
+            }
             else -> if (isHigherBetterGrading) {
                 when {
                     avg >= 90.0 -> "Dean's list"

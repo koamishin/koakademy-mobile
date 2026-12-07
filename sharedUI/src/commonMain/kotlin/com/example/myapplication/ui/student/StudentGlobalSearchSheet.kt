@@ -289,11 +289,18 @@ internal fun StudentGlobalSearchSheet(
                 singleLine = true,
             )
 
+            val visibleCategories = remember(data.isGraduated) {
+                if (data.isGraduated) {
+                    StudentSearchCategory.entries.filter { it != StudentSearchCategory.Schedule }
+                } else {
+                    StudentSearchCategory.entries
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StudentSearchCategory.entries.forEach { cat ->
+                visibleCategories.forEach { cat ->
                     val selected = cat == category
                     val corner by animateDpAsState(
                         targetValue = if (selected) 20.dp else 12.dp,
@@ -399,8 +406,12 @@ internal fun StudentGlobalSearchSheet(
                                 onClick = {
                                     onDismiss()
                                     when (hit.category) {
-                                        StudentSearchCategory.Classes -> onOpenTab(PortalTab.StudentGrades)
-                                        StudentSearchCategory.Schedule -> onOpenTab(PortalTab.StudentSchedule)
+                                        StudentSearchCategory.Classes -> onOpenTab(
+                                            if (data.isGraduated) PortalTab.StudentRecords else PortalTab.StudentGrades,
+                                        )
+                                        StudentSearchCategory.Schedule -> onOpenTab(
+                                            if (data.isGraduated) PortalTab.StudentRecords else PortalTab.StudentSchedule,
+                                        )
                                         StudentSearchCategory.Documents -> onOpenDocuments?.invoke()
                                         StudentSearchCategory.Announcements,
                                         StudentSearchCategory.All,

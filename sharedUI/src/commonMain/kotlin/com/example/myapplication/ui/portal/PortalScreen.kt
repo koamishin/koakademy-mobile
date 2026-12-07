@@ -136,6 +136,7 @@ import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
 import com.example.myapplication.ui.profile.StudentHelpDeskSheet
+import com.example.myapplication.ui.student.StudentAlumniServicesScreen
 import com.example.myapplication.ui.student.StudentContinuingEnrollmentSheet
 import com.example.myapplication.ui.student.StudentFinanceScreen
 import com.example.myapplication.ui.student.StudentGlobalSearchSheet
@@ -340,12 +341,22 @@ class PortalSessionState {
 fun tabsFor(
     role: PortalRole,
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    isGraduatedStudent: Boolean = false,
 ): List<PortalTab> = when (role) {
-    PortalRole.Student -> buildList {
-        add(PortalTab.StudentHome)
-        if (institution.supports(KoCapabilities.STUDENT_SCHEDULE)) add(PortalTab.StudentSchedule)
-        if (institution.supports(KoCapabilities.STUDENT_GRADES)) add(PortalTab.StudentGrades)
-        if (institution.supports(KoCapabilities.STUDENT_FINANCE)) add(PortalTab.StudentFinance)
+    PortalRole.Student -> if (isGraduatedStudent) {
+        buildList {
+            add(PortalTab.StudentHome)
+            if (institution.supports(KoCapabilities.STUDENT_GRADES)) add(PortalTab.StudentRecords)
+            add(PortalTab.StudentServices)
+            if (institution.supports(KoCapabilities.STUDENT_FINANCE)) add(PortalTab.StudentFinance)
+        }
+    } else {
+        buildList {
+            add(PortalTab.StudentHome)
+            if (institution.supports(KoCapabilities.STUDENT_SCHEDULE)) add(PortalTab.StudentSchedule)
+            if (institution.supports(KoCapabilities.STUDENT_GRADES)) add(PortalTab.StudentGrades)
+            if (institution.supports(KoCapabilities.STUDENT_FINANCE)) add(PortalTab.StudentFinance)
+        }
     }
 
     PortalRole.Faculty -> buildList {
@@ -403,8 +414,9 @@ fun PortalScreen(
     val platformActions = rememberPlatformActions()
     val facultyData = portalState.applyTo(facultyDataOverride ?: SampleFacultyPortal)
     val adminData = adminDataOverride ?: SampleAdminPortal
-    val tabs = remember(account.role, institution.capabilities, adminData.permissions) {
-        val base = tabsFor(account.role, institution)
+    val isGraduatedStudent = account.role == PortalRole.Student && studentData.isGraduated
+    val tabs = remember(account.role, institution.capabilities, adminData.permissions, isGraduatedStudent) {
+        val base = tabsFor(account.role, institution, isGraduatedStudent = isGraduatedStudent)
         if (account.role != PortalRole.Admin) {
             base
         } else {
@@ -442,6 +454,7 @@ fun PortalScreen(
     }
     val selectedTab = tabs[portalState.selectedTabIndex.coerceIn(0, tabs.lastIndex)]
     val isSensitiveTab = selectedTab == PortalTab.StudentGrades ||
+        selectedTab == PortalTab.StudentRecords ||
         selectedTab == PortalTab.StudentFinance ||
         selectedTab == PortalTab.FacultyGrading ||
         selectedTab == PortalTab.AdminApprovals
@@ -574,7 +587,7 @@ fun PortalScreen(
 
     // Automatically reconcile synced device calendar events whenever the student schedule changes
     LaunchedEffect(account.role, studentData, preferences.calendarAutoSyncEnabled) {
-        if (account.role != PortalRole.Student) return@LaunchedEffect
+        if (account.role != PortalRole.Student || !studentData.isEnrolledCurrentTerm) return@LaunchedEffect
         if (!preferences.calendarAutoSyncEnabled || !platformActions.hasCalendarPermission()) return@LaunchedEffect
         val series = buildStudentRecurringSeries(studentData)
         if (series.isEmpty()) return@LaunchedEffect
@@ -662,9 +675,14 @@ fun PortalScreen(
     }
 
     fun openTab(tab: PortalTab) {
-        val index = tabs.indexOf(tab)
+        val resolvedTab = if (isGraduatedStudent && (tab == PortalTab.StudentGrades || tab == PortalTab.StudentSchedule)) {
+            PortalTab.StudentRecords
+        } else {
+            tab
+        }
+        val index = tabs.indexOf(resolvedTab)
         if (index >= 0) {
-            if (tab != PortalTab.FacultyClasses) {
+            if (resolvedTab != PortalTab.FacultyClasses) {
                 portalState.selectedFacultySectionCode = null
             }
             portalState.selectedTabIndex = index
@@ -833,7 +851,11 @@ fun PortalScreen(
                 topBar = {
                     val subtitle = when {
                         !institution.isDemo && institution.serverUrl.isNotBlank() -> when (account.role) {
-                            PortalRole.Student -> "${studentData.program} · ${studentData.section}"
+                            PortalRole.Student -> if (studentData.isGraduated) {
+                                "Alumni · ${studentData.effectiveAlumniProfile?.classLabel ?: studentData.section}"
+                            } else {
+                                "${studentData.program} · ${studentData.section}"
+                            }
                             PortalRole.Faculty -> "Faculty · ${facultyData.department}"
                             PortalRole.Admin -> "Admin · ${adminData.office}"
                         }
@@ -960,7 +982,13 @@ fun PortalScreen(
                     ) { tab ->
                         val tabLocked = biometricLockEnabled &&
                             !portalState.sensitiveAreaUnlocked &&
-                            (tab == PortalTab.StudentGrades || tab == PortalTab.StudentFinance || tab == PortalTab.FacultyGrading || tab == PortalTab.AdminApprovals)
+                            (
+                                tab == PortalTab.StudentGrades ||
+                                    tab == PortalTab.StudentRecords ||
+                                    tab == PortalTab.StudentFinance ||
+                                    tab == PortalTab.FacultyGrading ||
+                                    tab == PortalTab.AdminApprovals
+                                )
 
                         if (tabLocked) {
                             val authCapability = rememberDeviceAuthCapability(platformActions)
@@ -1012,6 +1040,8 @@ fun PortalScreen(
                                         openTab(PortalTab.StudentFinance)
                                     },
                                     onOpenCampusId = { showCampusId = true },
+                                    onSilentPortalRefresh = onSilentPortalRefresh,
+                                    onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                                     onOpenAdminPushStudio = ::openAdminPushStudio,
                                     onOpenAdminToolPage = ::openAdminToolPage,
                                     onOpenAdminTuitionQueue = { openAdminTuitionQueue() },
@@ -1193,6 +1223,14 @@ fun PortalScreen(
                         "/finance" in lower || "/tuition" in lower || "/billing" in lower || "/assessment" in lower -> {
                             openTab(PortalTab.StudentFinance)
                             true
+                        }
+                        "/services" in lower || "credential" in lower || "/alumni" in lower || "/events" in lower -> {
+                            if (isGraduatedStudent) {
+                                openTab(PortalTab.StudentServices)
+                                true
+                            } else {
+                                false
+                            }
                         }
                         "/document" in lower && onOpenDocuments != null -> {
                             onOpenDocuments()
@@ -1534,6 +1572,8 @@ private fun PortalSection(
     onStartStudentEnrollment: (() -> Unit)? = null,
     onOpenStudentFinanceRequests: () -> Unit = {},
     onOpenCampusId: (() -> Unit)? = null,
+    onSilentPortalRefresh: () -> Unit = {},
+    onShowSnackbar: (String) -> Unit = {},
     onOpenAdminPushStudio: (String?) -> Unit = {},
     onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
@@ -1568,10 +1608,30 @@ private fun PortalSection(
                 preferences = preferences,
             )
 
-            PortalTab.StudentGrades -> StudentGradesScreen(
+            PortalTab.StudentGrades,
+            PortalTab.StudentRecords,
+            -> StudentGradesScreen(
                 data = studentData,
                 innerPadding = innerPadding,
                 account = account,
+                onOpenAlumniServices = if (studentData.isGraduated) {
+                    { onOpenTab(PortalTab.StudentServices) }
+                } else {
+                    null
+                },
+            )
+
+            PortalTab.StudentServices -> StudentAlumniServicesScreen(
+                account = account,
+                data = studentData,
+                innerPadding = innerPadding,
+                institution = institution,
+                authToken = authToken,
+                onOpenFinance = { onOpenTab(PortalTab.StudentFinance) },
+                onOpenDocuments = onOpenDocuments,
+                onOpenHelpDesk = onOpenStudentHelpDesk,
+                onSilentPortalRefresh = onSilentPortalRefresh,
+                onShowSnackbar = onShowSnackbar,
             )
 
             PortalTab.StudentFinance -> StudentFinanceScreen(

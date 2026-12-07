@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CardMembership
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Folder
@@ -51,11 +52,13 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CardMembership
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FactCheck
@@ -65,6 +68,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -137,6 +141,8 @@ enum class PortalTab(
     StudentHome("Home", Icons.Outlined.Home, Icons.Filled.Home),
     StudentSchedule("Schedule", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
     StudentGrades("Grades", Icons.Outlined.BarChart, Icons.Filled.BarChart),
+    StudentRecords("Records", Icons.Outlined.School, Icons.Filled.School),
+    StudentServices("Services", Icons.Outlined.CardMembership, Icons.Filled.CardMembership),
     StudentFinance("Finance", Icons.Outlined.AccountBalanceWallet, Icons.Filled.AccountBalanceWallet),
     FacultyHome("Home", Icons.Outlined.Home, Icons.Filled.Home),
     FacultyClasses("Classes", Icons.Outlined.Groups, Icons.Filled.Groups),

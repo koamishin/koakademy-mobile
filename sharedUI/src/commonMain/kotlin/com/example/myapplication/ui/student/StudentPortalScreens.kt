@@ -168,15 +168,18 @@ fun StudentHomeScreen(
     val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
         ?: data.previousTermCourses.firstOrNull { it.code == selectedCourseCode }
     val isEnrolled = data.isEnrolledCurrentTerm
+    val isGraduated = data.isGraduated
+    val alumni = data.effectiveAlumniProfile
     val isInitialSync = data.section == "Syncing" && data.courses.isEmpty() && data.previousTermCourses.isEmpty() && data.tuitionBalance == "—"
     val lastTerm = data.enrollmentStatus.lastCompletedTerm
 
     PortalPage(innerPadding) {
-        // 1. Compact Greeting + Week Eyebrow
+        // 1. Compact Greeting + Week / Alumni Eyebrow
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = when {
                     isInitialSync -> data.term
+                    isGraduated -> "Alumni Portal"
                     isEnrolled -> "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""} · Week ${data.termWeek} of ${data.termWeeks}"
                     else -> data.term
                 },
@@ -185,7 +188,7 @@ fun StudentHomeScreen(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "Hello, ${account.greetingName() ?: "student"}",
+                text = "Hello, ${account.greetingName() ?: if (isGraduated) "alumni" else "student"}",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = colors.onBackground,
             )
@@ -335,6 +338,13 @@ fun StudentHomeScreen(
                 }
             },
         )
+        } else if (isGraduated) {
+            StudentAlumniHero(
+                data = data,
+                onRequestCredentials = { onOpenTab(PortalTab.StudentServices) },
+                onOpenCareer = { onOpenTab(PortalTab.StudentServices) },
+                onOpenFinance = { onOpenTab(PortalTab.StudentFinance) },
+            )
         } else {
             StudentEnrollmentStatusHero(
                 data = data,
@@ -358,7 +368,7 @@ fun StudentHomeScreen(
                     KoBentoTile(
                         tone = BentoTone.Mint,
                         shape = NotchShape,
-                        onClick = { onOpenTab(PortalTab.StudentGrades) },
+                        onClick = { onOpenTab(if (isGraduated) PortalTab.StudentRecords else PortalTab.StudentGrades) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -370,6 +380,7 @@ fun StudentHomeScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = when {
+                                        isGraduated -> "OVERALL GWA"
                                         isEnrolled && !data.termGwaIsHistorical -> "TERM GWA"
                                         data.isDisplayingOverallGwa -> "OVERALL GWA"
                                         else -> "LAST TERM"
@@ -386,7 +397,13 @@ fun StudentHomeScreen(
                                 )
                             }
                             Text(
-                                text = if (privacyLocked) "•••" else (data.formattedDisplayGwa ?: "—"),
+                                text = if (privacyLocked) "•••" else (
+                                    if (isGraduated) {
+                                        data.checklist.summary.overallGwa?.takeIf { it.isNotBlank() } ?: data.formattedDisplayGwa ?: "—"
+                                    } else {
+                                        data.formattedDisplayGwa ?: "—"
+                                    }
+                                ),
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onTertiaryContainer,
                                 maxLines = 1,
@@ -394,6 +411,9 @@ fun StudentHomeScreen(
                             Text(
                                 text = when {
                                     privacyLocked -> "Locked · Tap to view"
+                                    isGraduated && !data.checklist.isEmpty && data.checklist.summary.completedUnits > 0 ->
+                                        "${data.displayAcademicStanding} · ${data.checklist.summary.completedUnits}u"
+                                    isGraduated -> data.displayAcademicStanding
                                     isEnrolled -> "${data.academicStanding} · ${data.units}u"
                                     data.isDisplayingOverallGwa && !data.checklist.isEmpty ->
                                         "${data.displayAcademicStanding} · ${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits}u"
@@ -410,6 +430,8 @@ fun StudentHomeScreen(
                 }
 
                 if (canViewFinance) {
+                    val alumniBalanceDisplay = alumni?.unpaidBalanceFormatted ?: data.tuitionBalance
+                    val alumniSettled = alumni?.hasUnpaidBalance == false
                     KoBentoTile(
                         tone = BentoTone.Coral,
                         shape = RoundedCornerShape(24.dp),
@@ -424,7 +446,7 @@ fun StudentHomeScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "BALANCE",
+                                    text = if (isGraduated) "FINANCE" else "BALANCE",
                                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                                     color = colors.onSecondaryContainer.copy(alpha = 0.78f),
                                     modifier = Modifier.weight(1f),
@@ -437,14 +459,19 @@ fun StudentHomeScreen(
                                 )
                             }
                             Text(
-                                text = if (privacyLocked) "Locked" else data.tuitionBalance,
+                                text = if (privacyLocked) "Locked" else if (isGraduated) alumniBalanceDisplay else data.tuitionBalance,
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onSecondaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (privacyLocked) "Tap to unlock tuition" else data.tuitionDue,
+                                text = when {
+                                    privacyLocked -> "Tap to unlock tuition"
+                                    isGraduated && alumniSettled -> "Cleared for credentials"
+                                    isGraduated -> "Settle for TOR release"
+                                    else -> data.tuitionDue
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSecondaryContainer.copy(alpha = 0.82f),
                                 maxLines = 1,
@@ -482,14 +509,14 @@ fun StudentHomeScreen(
                             )
                             Spacer(Modifier.width(7.dp))
                             Text(
-                                text = "Campus ID",
+                                text = if (isGraduated) "Alumni Pass" else "Campus ID",
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                             )
                         }
                     }
                 }
-                if (isEnrolled && onOpenDocuments != null) {
+                if ((isEnrolled || isGraduated) && onOpenDocuments != null) {
                     Surface(
                         onClick = onOpenDocuments,
                         shape = CircleShape,
@@ -558,6 +585,17 @@ fun StudentHomeScreen(
                     }
                 }
             }
+        } else if (isGraduated) {
+            val careerSummary = listOfNotNull(
+                alumni?.employmentStatusLabel,
+                alumni?.employerName,
+            ).joinToString(" · ").takeIf { it.isNotBlank() }
+            StudentAlumniQuickLinks(
+                alumniCareerSummary = careerSummary,
+                upcomingEventsCount = data.events.size,
+                onOpenServices = { onOpenTab(PortalTab.StudentServices) },
+                onOpenHelpDesk = onOpenHelpDesk,
+            )
         } else {
             StudentUnenrolledQuickLinks(
                 canViewGrades = canViewGrades,

@@ -221,20 +221,23 @@ fun StudentChecklistView(
             )
         }
 
-        // 3. Full-width Morphing 4-Segment Status Strip (zero clipping on any phone width)
-        CompactStatusSegmentedBar(
-            selected = statusFilter,
-            counts = mapOf(
-                ChecklistStatusFilter.All to summary.totalSubjects,
-                ChecklistStatusFilter.Finished to summary.completedSubjects,
-                ChecklistStatusFilter.InProgress to summary.inProgressSubjects,
-                ChecklistStatusFilter.Remaining to remainingCount,
-            ),
-            onSelect = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                statusFilter = it
-            },
-        )
+        // 3. Full-width Morphing 4-Segment Status Strip (hidden when 100% of curriculum is already passed)
+        val hasMultipleStatusBuckets = summary.inProgressSubjects > 0 || remainingCount > 0 || summary.completedSubjects == 0
+        if (hasMultipleStatusBuckets) {
+            CompactStatusSegmentedBar(
+                selected = statusFilter,
+                counts = mapOf(
+                    ChecklistStatusFilter.All to summary.totalSubjects,
+                    ChecklistStatusFilter.Finished to summary.completedSubjects,
+                    ChecklistStatusFilter.InProgress to summary.inProgressSubjects,
+                    ChecklistStatusFilter.Remaining to remainingCount,
+                ),
+                onSelect = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    statusFilter = it
+                },
+            )
+        }
 
         // 4. Compact Year Tabs with inline Year GWA badges
         if (checklist.years.size > 1) {

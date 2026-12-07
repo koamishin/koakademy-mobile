@@ -280,11 +280,13 @@ fun StudentGradesScreen(
     data: StudentPortalData,
     innerPadding: PaddingValues,
     account: PortalAccount = PortalDirectory.resolve("2024-00123"),
+    onOpenAlumniServices: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val platformActions = rememberPlatformActions()
 
+    val isGraduated = data.isGraduated
     val isHistoricalTerm = !data.isEnrolledCurrentTerm
     val activeCourses = remember(data.courses, data.previousTermCourses, isHistoricalTerm) {
         if (isHistoricalTerm && data.courses.isEmpty()) data.previousTermCourses else data.courses
@@ -293,6 +295,9 @@ fun StudentGradesScreen(
         mutableStateOf(
             if (isHistoricalTerm && !data.checklist.isEmpty) GradesViewMode.Checklist else GradesViewMode.ThisTerm,
         )
+    }
+    val orderedModes = remember(isGraduated) {
+        if (isGraduated) listOf(GradesViewMode.Checklist, GradesViewMode.ThisTerm) else GradesViewMode.entries
     }
     var expandedCode by rememberSaveable { mutableStateOf<String?>(null) }
     val higherIsBetter = data.isHigherBetterGrading
@@ -308,18 +313,27 @@ fun StudentGradesScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Grades",
+                    text = if (isGraduated) "Records" else "Grades",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.onBackground,
                 )
                 Text(
-                    text = if (isHistoricalTerm) {
-                        "${data.previousTermLabel ?: data.termShort} · $activeUnits units"
-                    } else {
-                        "${data.termShort} · ${data.units} units"
+                    text = when {
+                        isGraduated -> {
+                            val classLabel = data.effectiveAlumniProfile?.classLabel ?: "Alumni"
+                            if (!data.checklist.isEmpty && data.checklist.summary.completedUnits > 0) {
+                                "$classLabel · ${data.checklist.summary.completedUnits} units completed"
+                            } else {
+                                "$classLabel · Permanent academic archive"
+                            }
+                        }
+                        isHistoricalTerm -> "${data.previousTermLabel ?: data.termShort} · $activeUnits units"
+                        else -> "${data.termShort} · ${data.units} units"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -338,10 +352,16 @@ fun StudentGradesScreen(
         }
 
         KoSegmentedTrack(
-            items = GradesViewMode.entries,
+            items = orderedModes,
             selected = mode,
             onSelect = { mode = it },
-            label = { if (it == GradesViewMode.ThisTerm && isHistoricalTerm) "Last Term" else it.label },
+            label = {
+                when {
+                    it == GradesViewMode.ThisTerm && isGraduated -> "Term Archive"
+                    it == GradesViewMode.ThisTerm && isHistoricalTerm -> "Last Term"
+                    else -> it.label
+                }
+            },
         )
 
         AnimatedContent(
@@ -364,7 +384,11 @@ fun StudentGradesScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (isHistoricalTerm && activeCourses.isNotEmpty()) {
                             InfoNote(
-                                "Showing archived grades from ${data.previousTermLabel ?: "your last completed term"}. You are not enrolled for ${data.term}.",
+                                if (isGraduated) {
+                                    "Showing archived subjects from ${data.previousTermLabel ?: "your final completed term"}."
+                                } else {
+                                    "Showing archived grades from ${data.previousTermLabel ?: "your last completed term"}. You are not enrolled for ${data.term}."
+                                },
                             )
                         }
                         Surface(
@@ -441,6 +465,7 @@ fun StudentGradesScreen(
                                     ExpandableCourseGradeRow(
                                         course = course,
                                         higherIsBetter = higherIsBetter,
+                                        isHistorical = isHistoricalTerm,
                                         expanded = expandedCode == course.code,
                                         onToggle = {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -454,7 +479,44 @@ fun StudentGradesScreen(
                 }
 
                 GradesViewMode.Checklist -> {
-                    StudentChecklistView(checklist = data.checklist)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        StudentChecklistView(checklist = data.checklist)
+                        if (isGraduated && onOpenAlumniServices != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                color = colors.surfaceContainerLow,
+                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Need an official dry-sealed TOR?",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = colors.onSurface,
+                                        )
+                                        Text(
+                                            text = "Request certified copies directly from the Registrar.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    KoButton(
+                                        text = "Services",
+                                        onClick = onOpenAlumniServices,
+                                        variant = KoButtonVariant.Tonal,
+                                        size = KoButtonSize.Small,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -499,6 +561,7 @@ private fun CompactMetricTile(
 private fun ExpandableCourseGradeRow(
     course: Course,
     higherIsBetter: Boolean,
+    isHistorical: Boolean = false,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -631,12 +694,14 @@ private fun ExpandableCourseGradeRow(
                     }
                     Spacer(Modifier.height(10.dp))
                     BarMeter(progress = course.attendancePercent / 100f, height = 6.dp)
-                    Spacer(Modifier.height(10.dp))
-                    val upcoming = upcomingAssessmentFor(course.code)
-                    StatusPill(
-                        text = "Next: ${upcoming.title} · ${upcoming.dueLabel}",
-                        tone = StatusTone.Warning,
-                    )
+                    if (!isHistorical) {
+                        Spacer(Modifier.height(10.dp))
+                        val upcoming = upcomingAssessmentFor(course.code)
+                        StatusPill(
+                            text = "Next: ${upcoming.title} · ${upcoming.dueLabel}",
+                            tone = StatusTone.Warning,
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     val room = course.sessions.firstOrNull()?.room
                     val meta = listOfNotNull(

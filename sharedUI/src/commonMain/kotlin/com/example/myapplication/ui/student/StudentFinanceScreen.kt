@@ -434,6 +434,46 @@ fun StudentFinanceScreen(
             )
         }
 
+        // Alumni Financial Clearance strip for graduated accounts
+        if (data.isGraduated) {
+            val alumniProfile = data.effectiveAlumniProfile
+            val hasUnpaid = alumniProfile?.hasUnpaidBalance == true || !activeTerm.isSettled || unpaidOtherTerms.isNotEmpty()
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = if (hasUnpaid) colors.errorContainer.copy(alpha = 0.42f) else colors.primaryContainer.copy(alpha = 0.42f),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasUnpaid) colors.error.copy(alpha = 0.25f) else colors.primary.copy(alpha = 0.25f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (hasUnpaid) Icons.Outlined.WarningAmber else Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = if (hasUnpaid) colors.error else colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (hasUnpaid) {
+                            "Settle remaining tuition balance to unlock Official TOR and Diploma release."
+                        } else {
+                            "Financial clearance settled · Archived SOAs and eReceipts remain downloadable below."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
         // Prior-Term Unpaid Arrears Banner (1-tap jump to any other unsettled semester)
         if (unpaidOtherTerms.isNotEmpty()) {
             val firstUnpaid = unpaidOtherTerms.first()
