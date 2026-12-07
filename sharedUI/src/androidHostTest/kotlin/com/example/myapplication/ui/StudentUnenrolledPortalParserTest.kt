@@ -1,6 +1,16 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.ChecklistGradingMeta
+import com.example.myapplication.portal.ChecklistSummary
+import com.example.myapplication.portal.Course
+import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.PortalRole
+import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentChecklistData
 import com.example.myapplication.portal.StudentEnrollmentState
+import com.example.myapplication.ui.portal.buildGradeSlipPdfSpec
+import com.example.myapplication.ui.student.StudentSearchCategory
+import com.example.myapplication.ui.student.searchStudentPortal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -202,5 +212,67 @@ class StudentUnenrolledPortalParserTest {
         assertTrue(legacy.isEnrolledCurrentTerm)
         assertEquals(StudentEnrollmentState.Enrolled, legacy.enrollmentStatus.state)
         assertTrue(legacy.enrollmentStatus.digitalIdValid)
+    }
+
+    @Test
+    fun fallsBackToChecklistOverallGwaBuildsArchiveGradeSlipAndSearchesPastCoursesWhenUnenrolled() {
+        val pastCourse = Course(
+            code = "IT311",
+            title = "Software Engineering",
+            units = 3,
+            instructor = "Prof. Reyes",
+            sessions = emptyList(),
+            midtermRating = "—",
+            finalRating = "—",
+            finalGrade = "—",
+            attendancePercent = 100,
+        )
+        val unenrolled = SampleStudentPortal.copy(
+            term = "Second Semester · A.Y. 2024 - 2025",
+            section = "Not Enrolled",
+            courses = emptyList(),
+            serverTermGwa = null,
+            isEnrolledCurrentTerm = false,
+            previousTermLabel = "First Semester · A.Y. 2024 - 2025",
+            previousTermCourses = listOf(pastCourse),
+            checklist = StudentChecklistData(
+                grading = ChecklistGradingMeta(
+                    direction = "higher_is_better",
+                    numericMin = 0.0,
+                    numericMax = 100.0,
+                    scaleLabel = "0–100",
+                ),
+                summary = ChecklistSummary(
+                    overallGwa = "89.30",
+                    totalUnits = 119,
+                    completedUnits = 56,
+                    completedSubjects = 20,
+                    totalSubjects = 40,
+                ),
+            ),
+        )
+
+        assertTrue(unenrolled.isDisplayingOverallGwa)
+        assertEquals(89.30, unenrolled.displayGwaOrNull)
+        assertEquals("89.30", unenrolled.formattedDisplayGwa)
+        assertEquals("Good standing", unenrolled.displayAcademicStanding)
+
+        val account = PortalAccount(
+            id = "20260001",
+            role = PortalRole.Student,
+            name = "John Student",
+            affiliation = "BSIT",
+        )
+        val pdf = buildGradeSlipPdfSpec(account, unenrolled)
+        assertEquals("ARCHIVED GRADE SLIP", pdf.eyebrow)
+        assertEquals("First Semester · A.Y. 2024 - 2025", pdf.metaLeftValue)
+        assertEquals(1, pdf.rows.size)
+        assertTrue(pdf.rows.first().label.contains("IT311"))
+        assertTrue(pdf.highlightValue.startsWith("89.30"))
+
+        val searchHits = searchStudentPortal(unenrolled, "Software", StudentSearchCategory.Classes)
+        assertEquals(1, searchHits.size)
+        assertTrue(searchHits.first().title.contains("IT311"))
+        assertEquals("Past · 3u", searchHits.first().meta)
     }
 }

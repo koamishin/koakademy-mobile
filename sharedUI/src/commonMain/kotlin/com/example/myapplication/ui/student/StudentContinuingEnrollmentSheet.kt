@@ -324,6 +324,13 @@ internal fun StudentContinuingEnrollmentSheet(
                                     ),
                                     color = colors.onSurface,
                                 )
+                                if (opt.miscellaneousFee > 0.0) {
+                                    Text(
+                                        text = "incl. ${formatEnrollmentCurrency(opt.miscellaneousFee, opt.currency)} misc",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
 
@@ -410,7 +417,7 @@ internal fun StudentContinuingEnrollmentSheet(
                         KoTextField(
                             value = remarks,
                             onValueChange = { if (it.length <= 300) remarks = it },
-                            placeholder = "Optional note for your Department Head (e.g. schedule preference)",
+                            placeholder = "Note for Dept Head (optional)",
                             singleLine = true,
                             cornerRadius = 14.dp,
                         )
@@ -553,7 +560,7 @@ private fun EnrollmentSubjectRow(
                     color = if (locked) colors.onSurfaceVariant else colors.primary,
                 )
                 Text(
-                    text = "${subject.units}u",
+                    text = "${subject.units}u · Y${subject.academicYear} S${subject.semester}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )

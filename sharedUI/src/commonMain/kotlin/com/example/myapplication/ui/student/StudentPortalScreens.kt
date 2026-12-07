@@ -149,20 +149,21 @@ fun StudentHomeScreen(
     }
     val nextSession = todaySessions.firstOrNull()
     val paidPercent = (data.paidFraction * 100).roundToInt()
-    val gpa = data.gpaOrNull
+    val displayGpa = data.displayGwaOrNull
     val openNotice = data.announcements.firstOrNull { it.title == openNoticeTitle }
     val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
         ?: data.previousTermCourses.firstOrNull { it.code == selectedCourseCode }
     val isEnrolled = data.isEnrolledCurrentTerm
+    val isInitialSync = data.section == "Syncing" && data.courses.isEmpty() && data.previousTermCourses.isEmpty() && data.tuitionBalance == "—"
     val lastTerm = data.enrollmentStatus.lastCompletedTerm
 
     PortalPage(innerPadding) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = if (isEnrolled) {
-                    "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""}"
-                } else {
-                    data.term
+                text = when {
+                    isInitialSync -> data.term
+                    isEnrolled -> "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""}"
+                    else -> data.term
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
@@ -173,7 +174,7 @@ fun StudentHomeScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onBackground,
             )
-            if (isEnrolled) {
+            if (isEnrolled && !isInitialSync) {
                 Spacer(Modifier.height(10.dp))
                 TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
             }
@@ -181,7 +182,32 @@ fun StudentHomeScreen(
 
         StudentGlobalSearchTrigger(onClick = { showSearch = true })
 
-        if (isEnrolled) {
+        if (isInitialSync) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Syncing your campus portal…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        text = "Loading enrollment status, grades, and billing records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        } else if (isEnrolled) {
             data.holdNote?.let { hold ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -332,7 +358,11 @@ fun StudentHomeScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (isEnrolled && !data.termGwaIsHistorical) "STANDING" else "LAST TERM",
+                                    text = when {
+                                        isEnrolled && !data.termGwaIsHistorical -> "STANDING"
+                                        data.isDisplayingOverallGwa -> "OVERALL GWA"
+                                        else -> "LAST TERM"
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
                                     color = colors.onTertiaryContainer.copy(alpha = 0.78f),
                                     modifier = Modifier.weight(1f),
@@ -346,9 +376,9 @@ fun StudentHomeScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             SemiCircleGauge(
-                                progress = gpa?.let { ratingProgress(it, data.isHigherBetterGrading) } ?: 0f,
-                                valueText = data.formattedTermGwa ?: "—",
-                                caption = if (!isEnrolled && gpa == null) "Archive" else data.academicStanding,
+                                progress = displayGpa?.let { ratingProgress(it, data.isHigherBetterGrading) } ?: 0f,
+                                valueText = data.formattedDisplayGwa ?: "—",
+                                caption = data.displayAcademicStanding,
                                 color = colors.tertiary,
                                 trackColor = colors.onTertiaryContainer.copy(alpha = 0.14f),
                             )
@@ -356,6 +386,8 @@ fun StudentHomeScreen(
                             Text(
                                 text = when {
                                     isEnrolled -> "${data.units} units · ${data.courses.size} courses"
+                                    data.isDisplayingOverallGwa && !data.checklist.isEmpty ->
+                                        "${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits} units"
                                     lastTerm != null -> "${lastTerm.units}u · ${lastTerm.subjectsCount} subj"
                                     !data.checklist.isEmpty -> "${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits} units"
                                     else -> "Academic history"
@@ -383,79 +415,147 @@ fun StudentHomeScreen(
                                 .fillMaxWidth()
                                 .weight(1f),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ProgressRing(
-                                    progress = data.paidFraction,
-                                    diameter = 46.dp,
-                                    strokeWidth = 5.5.dp,
-                                    color = colors.secondary,
-                                    trackColor = colors.onSecondaryContainer.copy(alpha = 0.14f),
-                                    accessibilityLabel = "Tuition $paidPercent percent paid",
+                            if (isEnrolled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = "$paidPercent%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSecondaryContainer,
-                                    )
+                                    ProgressRing(
+                                        progress = data.paidFraction,
+                                        diameter = 46.dp,
+                                        strokeWidth = 5.5.dp,
+                                        color = colors.secondary,
+                                        trackColor = colors.onSecondaryContainer.copy(alpha = 0.14f),
+                                        accessibilityLabel = "Tuition $paidPercent percent paid",
+                                    ) {
+                                        Text(
+                                            text = "$paidPercent%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSecondaryContainer,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Balance",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSecondaryContainer.copy(alpha = 0.78f),
+                                        )
+                                        Text(
+                                            text = data.tuitionBalance,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = data.tuitionDue,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.secondary,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "FINANCE",
+                                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                            color = colors.onSecondaryContainer.copy(alpha = 0.78f),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Outlined.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = colors.onSecondaryContainer.copy(alpha = 0.72f),
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            ProgressRing(
+                                                progress = data.paidFraction,
+                                                diameter = 44.dp,
+                                                strokeWidth = 5.dp,
+                                                color = colors.secondary,
+                                                trackColor = colors.onSecondaryContainer.copy(alpha = 0.14f),
+                                                accessibilityLabel = "Tuition $paidPercent percent paid",
+                                            ) {
+                                                Text(
+                                                    text = "$paidPercent%",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSecondaryContainer,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = data.tuitionBalance,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = colors.onSecondaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = data.tuitionDue,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.secondary,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = "Balance",
+                                        text = "SOAs & payment history",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSecondaryContainer.copy(alpha = 0.78f),
-                                    )
-                                    Text(
-                                        text = data.tuitionBalance,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = colors.onSecondaryContainer,
+                                        color = colors.onSecondaryContainer.copy(alpha = 0.80f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = data.tuitionDue,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.secondary,
-                                        maxLines = 1,
                                     )
                                 }
                             }
                         }
                     }
 
-                    KoBentoTile(
-                        tone = BentoTone.Canvas,
-                        shape = RoundedCornerShape(24.dp),
-                        onClick = { showSearch = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    if (isEnrolled) {
+                        KoBentoTile(
+                            tone = BentoTone.Canvas,
+                            shape = RoundedCornerShape(24.dp),
+                            onClick = { showSearch = true },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            IconBadge(
-                                icon = Icons.Outlined.Search,
-                                size = 34.dp,
-                                containerColor = colors.primaryContainer,
-                                contentColor = colors.onPrimaryContainer,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Quick find",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.onSurface,
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconBadge(
+                                    icon = Icons.Outlined.Search,
+                                    size = 34.dp,
+                                    containerColor = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
                                 )
-                                Text(
-                                    text = "Courses & notices",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Quick find",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = "Courses & notices",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -463,7 +563,7 @@ fun StudentHomeScreen(
             }
         }
 
-        if (onOpenDocuments != null) {
+        if (isEnrolled && onOpenDocuments != null) {
             KoBentoTile(
                 tone = BentoTone.Cobalt,
                 shape = RoundedCornerShape(24.dp),
@@ -570,10 +670,17 @@ fun StudentHomeScreen(
                 onOpenFinance = { onOpenTab(PortalTab.StudentFinance) },
                 onOpenDocuments = onOpenDocuments,
                 onOpenHelpDesk = onOpenHelpDesk,
+                onOpenPastSchedule = if (canViewSchedule && data.previousTermCourses.isNotEmpty()) {
+                    { onOpenTab(PortalTab.StudentSchedule) }
+                } else {
+                    null
+                },
+                pastTermSubtitle = data.previousTermLabel?.let { "$it · ${data.previousTermCourses.size} subjects" },
+                includeGradesAndFinance = !canViewGrades && !canViewFinance,
             )
         }
 
-        if (canViewAnnouncements) {
+        if (canViewAnnouncements && data.announcements.isNotEmpty()) {
             SectionTitle(
                 text = "Notices",
                 action = {
@@ -630,7 +737,7 @@ fun StudentHomeScreen(
         }
 
         Text(
-            text = "Preview data · ${data.term}",
+            text = if (institution.isDemo) "Preview data · ${data.term}" else "${institution.name} · ${data.term}",
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -651,6 +758,8 @@ fun StudentHomeScreen(
     selectedCourse?.let { course ->
         CourseDetailSheet(
             course = course,
+            isArchived = !isEnrolled,
+            archiveTermLabel = data.previousTermLabel,
             onDismiss = { selectedCourseCode = null },
         )
     }
@@ -889,11 +998,16 @@ internal fun StudentSearchSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
+internal fun CourseDetailSheet(
+    course: Course,
+    isArchived: Boolean = false,
+    archiveTermLabel: String? = null,
+    onDismiss: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val instructorEmail = deriveInstitutionalEmail(course.instructor)
-    val assessment = upcomingAssessmentFor(course.code)
+    val assessment = if (isArchived) null else upcomingAssessmentFor(course.code)
 
     KoBottomSheet(
         onDismissRequest = onDismiss,
@@ -911,16 +1025,24 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 StatusPill(text = "${course.units} units", tone = StatusTone.Neutral)
                 Spacer(Modifier.weight(1f))
-                StatusPill(
-                    text = "${assessment.title} · ${assessment.dueLabel}",
-                    tone = StatusTone.Warning,
-                )
+                if (isArchived) {
+                    StatusPill(text = "Archived", tone = StatusTone.Neutral)
+                } else if (assessment != null) {
+                    StatusPill(
+                        text = "${assessment.title} · ${assessment.dueLabel}",
+                        tone = StatusTone.Warning,
+                    )
+                }
             }
             Column {
                 Text(text = course.title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = course.instructor,
+                    text = if (isArchived && !archiveTermLabel.isNullOrBlank()) {
+                        "${course.instructor} · $archiveTermLabel"
+                    } else {
+                        course.instructor
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -984,7 +1106,7 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KoButton(
-                    text = "Email",
+                    text = if (isArchived) "Email instructor" else "Email",
                     onClick = {
                         platformActions.openEmail(
                             email = instructorEmail,
@@ -996,7 +1118,7 @@ internal fun CourseDetailSheet(course: Course, onDismiss: () -> Unit) {
                     leadingIcon = Icons.Outlined.MailOutline,
                     modifier = Modifier.weight(1f),
                 )
-                if (course.sessions.isNotEmpty()) {
+                if (!isArchived && course.sessions.isNotEmpty()) {
                     KoButton(
                         text = "Calendar",
                         onClick = {
@@ -1125,6 +1247,8 @@ fun StudentScheduleScreen(
         selectedCourse?.let { course ->
             CourseDetailSheet(
                 course = course,
+                isArchived = true,
+                archiveTermLabel = data.previousTermLabel,
                 onDismiss = { selectedCourseCode = null },
             )
         }

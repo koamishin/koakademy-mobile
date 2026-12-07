@@ -107,27 +107,34 @@ fun DigitalCampusIdSheet(
         onDispose { platformActions.setMaxBrightness(false) }
     }
 
-    val affiliation = when (account.role) {
-        PortalRole.Faculty -> SampleFacultyPortal.department
-        PortalRole.Admin -> SampleAdminPortal.office
-        PortalRole.Student -> {
-            val program = studentData?.program?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.program
-            val section = studentData?.section?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.section
-            "$program · $section"
-        }
-    }
-
     val isStudentPassValid = account.role != PortalRole.Student ||
         studentData == null ||
         studentData.enrollmentStatus.digitalIdValid
     val studentEnrollmentState = studentData?.enrollmentStatus?.state ?: StudentEnrollmentState.Enrolled
+    val affiliation = when (account.role) {
+        PortalRole.Faculty -> "${account.role.portalName} · ${SampleFacultyPortal.department}"
+        PortalRole.Admin -> "${account.role.portalName} · ${SampleAdminPortal.office}"
+        PortalRole.Student -> {
+            val program = studentData?.program?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.program
+            val section = studentData?.section?.takeIf { it.isNotBlank() }
+            if (studentData?.isEnrolledCurrentTerm == true && !section.isNullOrBlank()) {
+                "$program · $section"
+            } else {
+                program
+            }
+        }
+    }
     val passBadgeText = when {
         account.role != PortalRole.Student || studentData == null -> "Active · A.Y. 2026–2027"
         isStudentPassValid -> {
             val termSuffix = studentData.term.substringAfter("·", "").trim().ifBlank { studentData.termShort }
             "Active · $termSuffix"
         }
-        else -> studentData.enrollmentStatus.digitalIdBadge.ifBlank { "Not Enrolled · Current Term" }
+        studentEnrollmentState == StudentEnrollmentState.InProgress -> "In Progress"
+        studentEnrollmentState == StudentEnrollmentState.OnLeave -> "On Leave"
+        studentEnrollmentState == StudentEnrollmentState.Former ->
+            studentData.enrollmentStatus.studentStatusLabel.ifBlank { "Alumni" }
+        else -> "Not Enrolled"
     }
     val passBadgeBg = when {
         isStudentPassValid -> onHero.copy(alpha = 0.16f)
@@ -254,7 +261,7 @@ fun DigitalCampusIdSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${account.role.portalName} · $affiliation",
+                                        text = affiliation,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = onHero.copy(alpha = 0.85f),
                                         maxLines = 1,
@@ -355,7 +362,11 @@ fun DigitalCampusIdSheet(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Brightness boosted for gate & library scanners",
+                                text = if (isStudentPassValid) {
+                                    "Brightness boosted for gate & library scanners"
+                                } else {
+                                    "Present ID number at Registrar or Cashier counter"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
                             )

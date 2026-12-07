@@ -220,16 +220,19 @@ internal fun parsePesoAmount(formatted: String): Double {
 }
 
 internal fun buildGradeSummaryText(account: PortalAccount, data: StudentPortalData): String {
-    val gpaText = data.formattedTermGwa ?: "In progress"
-    val courseLines = data.courses.joinToString("\n") { course ->
+    val useArchive = !data.isEnrolledCurrentTerm && data.courses.isEmpty() && data.previousTermCourses.isNotEmpty()
+    val targetCourses = if (useArchive) data.previousTermCourses else data.courses
+    val targetTerm = if (useArchive) data.previousTermLabel ?: data.term else data.term
+    val gpaText = data.formattedDisplayGwa ?: "In progress"
+    val courseLines = targetCourses.joinToString("\n") { course ->
         val excludedSuffix = if (course.excludedFromGwa) " [Excluded from GWA]" else ""
         "• ${course.code} — ${course.title} (${course.units}u): ${course.finalGrade}$excludedSuffix"
     }
     return buildString {
         appendLine("KoAkademy Unofficial Grade Summary")
         appendLine("${account.name} · ${account.id}")
-        appendLine("${data.program} (${data.section}) · ${data.term}")
-        appendLine("Term GWA: $gpaText (${data.academicStanding})")
+        appendLine("${data.program} (${data.section}) · $targetTerm")
+        appendLine("${if (data.isDisplayingOverallGwa) "Overall GWA" else "Term GWA"}: $gpaText (${data.displayAcademicStanding})")
         appendLine()
         append(courseLines)
     }
@@ -296,7 +299,7 @@ fun StudentGradesScreen(
     var expandedCode by rememberSaveable { mutableStateOf<String?>(activeCourses.firstOrNull()?.code) }
 
     val higherIsBetter = data.isHigherBetterGrading
-    val gpa = data.gpaOrNull
+    val displayGpa = data.displayGwaOrNull
     val improvedCount = remember(activeCourses, higherIsBetter) {
         activeCourses.count { computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved }
     }
@@ -328,26 +331,32 @@ fun StudentGradesScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isHistoricalTerm || data.termGwaIsHistorical) {
-                                "Last Completed Term · $activeUnits units"
-                            } else {
-                                "Term GWA · ${data.units} units"
+                            text = when {
+                                data.isDisplayingOverallGwa && !data.checklist.isEmpty ->
+                                    "Overall GWA · ${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits} units"
+                                isHistoricalTerm || data.termGwaIsHistorical ->
+                                    "Last Completed Term · $activeUnits units"
+                                else ->
+                                    "Term GWA · ${data.units} units"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = onHero.copy(alpha = 0.82f),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = if (isHistoricalTerm && gpa == null) "Archive" else data.academicStanding,
+                            text = data.displayAcademicStanding,
                             style = MaterialTheme.typography.headlineMedium,
                             color = onHero,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = if (isHistoricalTerm) {
-                                "${activeCourses.size} archived subject${if (activeCourses.size == 1) "" else "s"} · ${data.gradingScaleLabel}"
-                            } else {
-                                "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}"
+                            text = when {
+                                data.isDisplayingOverallGwa && !data.checklist.isEmpty ->
+                                    "${data.checklist.summary.completedSubjects}/${data.checklist.summary.totalSubjects} subjects completed · ${data.gradingScaleLabel}"
+                                isHistoricalTerm ->
+                                    "${activeCourses.size} archived subject${if (activeCourses.size == 1) "" else "s"} · ${data.gradingScaleLabel}"
+                                else ->
+                                    "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = onHero.copy(alpha = 0.8f),
@@ -355,9 +364,9 @@ fun StudentGradesScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     SemiCircleGauge(
-                        progress = gpa?.let { ratingProgress(it, higherIsBetter) } ?: 0f,
-                        valueText = data.formattedTermGwa ?: "—",
-                        caption = "GWA",
+                        progress = displayGpa?.let { ratingProgress(it, higherIsBetter) } ?: 0f,
+                        valueText = data.formattedDisplayGwa ?: "—",
+                        caption = if (data.isDisplayingOverallGwa) "OVERALL" else "GWA",
                         color = onHero,
                         trackColor = onHero.copy(alpha = 0.24f),
                         modifier = Modifier.width(116.dp),
@@ -366,8 +375,15 @@ fun StudentGradesScreen(
             },
             bottomContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val bottomLeftText = when {
+                        bestRating != "—" -> "Best $bestRating · Avg att. $avgAttendance%"
+                        data.isDisplayingOverallGwa && !data.checklist.isEmpty ->
+                            "${data.checklist.summary.progressPercentage.roundToInt()}% curriculum progress"
+                        activeCourses.isNotEmpty() -> "${activeCourses.size} subjects · Avg att. $avgAttendance%"
+                        else -> "Academic archive"
+                    }
                     Text(
-                        text = "Best $bestRating · Avg att. $avgAttendance%",
+                        text = bottomLeftText,
                         style = MaterialTheme.typography.labelMedium,
                         color = onHero.copy(alpha = 0.9f),
                         maxLines = 1,
@@ -495,9 +511,10 @@ fun StudentGradesScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = if (hasChecklist) {
-                                "$progressPercent% completed · ${checklistSummary.completedSubjects}/${checklistSummary.totalSubjects} subjects finished · +${inProgressUnits}u in progress"
+                                val ongoingSuffix = if (inProgressUnits > 0) " · +${inProgressUnits}u in progress" else ""
+                                "$progressPercent% completed · ${checklistSummary.completedSubjects}/${checklistSummary.totalSubjects} subjects finished$ongoingSuffix"
                             } else {
-                                "Tap to view curriculum checklist · ${data.courses.size} enrolled this term"
+                                "Tap to view curriculum checklist · ${activeCourses.size} subject${if (activeCourses.size == 1) "" else "s"}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,

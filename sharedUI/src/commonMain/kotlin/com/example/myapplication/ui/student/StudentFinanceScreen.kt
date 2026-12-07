@@ -362,7 +362,14 @@ fun StudentFinanceScreen(
             StudentEnrollmentDownpaymentBanner(
                 journey = inProgressJourney,
                 currencySymbol = data.currencySymbol,
-                onUploadReceipt = { tabMode = FinanceTabMode.Requests },
+                onUploadReceipt = {
+                    tabMode = FinanceTabMode.Requests
+                    requestSubmitError = null
+                    composerPrefill = TuitionUpdateComposerPrefill(
+                        schoolYear = activeTerm.schoolYear,
+                        semester = activeTerm.semester,
+                    )
+                },
             )
         }
 

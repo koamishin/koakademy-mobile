@@ -161,8 +161,17 @@ internal fun StudentEnrollmentStatusHero(
 
             // Headline + concise message
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val fallbackHeadline = when (state) {
+                    StudentEnrollmentState.Eligible -> if (status.canSelfEnroll) {
+                        "Ready to enroll for ${data.termShort}"
+                    } else {
+                        "Not yet enrolled for ${data.termShort}"
+                    }
+                    StudentEnrollmentState.Closed -> "Enrollment closed for ${data.termShort}"
+                    else -> "Not yet enrolled · ${data.termShort}"
+                }
                 Text(
-                    text = status.headline.ifBlank { "Not yet enrolled · ${data.term}" },
+                    text = status.headline.ifBlank { fallbackHeadline },
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.onSurface,
                 )
@@ -328,12 +337,12 @@ private fun EnrollmentJourneyStepper(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Horizontal hairline connector + minimalist nodes
+        // Equal-width step columns so every dot and label is mathematically centered
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             steps.forEachIndexed { idx, step ->
                 val nodeColor = when {
@@ -341,68 +350,87 @@ private fun EnrollmentJourneyStepper(
                     step.current -> colors.primary
                     else -> colors.outlineVariant
                 }
-                Box(
-                    modifier = Modifier
-                        .size(if (step.current) 20.dp else 18.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                step.completed -> colors.primary
-                                step.current -> colors.primaryContainer
-                                else -> colors.surfaceContainerHigh
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
+                val leftDone = idx > 0 && steps[idx - 1].completed && (step.completed || step.current)
+                val rightDone = idx < steps.lastIndex && step.completed && (steps[idx + 1].completed || steps[idx + 1].current)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (step.completed) {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .weight(1f)
+                                .height(1.5.dp)
+                                .background(
+                                    when {
+                                        idx == 0 -> Color.Transparent
+                                        leftDone -> colors.primary.copy(alpha = 0.65f)
+                                        else -> colors.outlineVariant.copy(alpha = 0.5f)
+                                    },
+                                ),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(if (step.current) 20.dp else 18.dp)
                                 .clip(CircleShape)
-                                .background(if (step.current) nodeColor else colors.outline.copy(alpha = 0.5f)),
+                                .background(
+                                    when {
+                                        step.completed -> colors.primary
+                                        step.current -> colors.primaryContainer
+                                        else -> colors.surfaceContainerHigh
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (step.completed) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (step.current) nodeColor else colors.outline.copy(alpha = 0.5f)),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(1.5.dp)
+                                .background(
+                                    when {
+                                        idx == steps.lastIndex -> Color.Transparent
+                                        rightDone -> colors.primary.copy(alpha = 0.65f)
+                                        else -> colors.outlineVariant.copy(alpha = 0.5f)
+                                    },
+                                ),
                         )
                     }
-                }
-                if (idx < steps.lastIndex) {
-                    val lineDone = step.completed && (steps[idx + 1].completed || steps[idx + 1].current)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(1.5.dp)
-                            .background(
-                                if (lineDone) colors.primary.copy(alpha = 0.65f) else colors.outlineVariant.copy(alpha = 0.5f),
-                            ),
+                    Text(
+                        text = step.label.replace("Dept ", "").replace(" Payment", ""),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (step.current) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = when {
+                            step.current -> colors.primary
+                            step.completed -> colors.onSurface
+                            else -> colors.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-
-        // Crisp step labels
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            steps.forEach { step ->
-                Text(
-                    text = step.label.replace("Dept ", "").replace(" Payment", ""),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (step.current) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = when {
-                        step.current -> colors.primary
-                        step.completed -> colors.onSurface
-                        else -> colors.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
 
@@ -500,14 +528,26 @@ internal fun StudentUnenrolledQuickLinks(
     onOpenFinance: () -> Unit,
     onOpenDocuments: (() -> Unit)?,
     onOpenHelpDesk: (() -> Unit)?,
+    onOpenPastSchedule: (() -> Unit)? = null,
+    pastTermSubtitle: String? = null,
+    includeGradesAndFinance: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val items = buildList {
-        if (canViewGrades) {
+        if (onOpenPastSchedule != null) {
+            add(
+                Triple(
+                    "Past Term Schedule",
+                    pastTermSubtitle?.takeIf { it.isNotBlank() } ?: "View previous subjects & instructors",
+                    Icons.Outlined.History to onOpenPastSchedule,
+                ),
+            )
+        }
+        if (includeGradesAndFinance && canViewGrades) {
             add(Triple("Curriculum & Grades", "Review completed subjects & GWA", Icons.Outlined.School to onOpenGrades))
         }
-        if (canViewFinance) {
+        if (includeGradesAndFinance && canViewFinance) {
             add(Triple("Billing & Official SOAs", "View balances, receipts & payment history", Icons.Outlined.AccountBalanceWallet to onOpenFinance))
         }
         if (onOpenDocuments != null) {

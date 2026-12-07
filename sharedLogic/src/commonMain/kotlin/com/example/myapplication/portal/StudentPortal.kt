@@ -501,6 +501,42 @@ data class StudentPortalData(
             return "$whole.$cents"
         }
 
+    val overallGwaOrNull: Double?
+        get() = checklist.summary.overallGwa?.trim()?.toDoubleOrNull()
+
+    val displayGwaOrNull: Double?
+        get() = gpaOrNull ?: if (!isEnrolledCurrentTerm) overallGwaOrNull else null
+
+    val isDisplayingOverallGwa: Boolean
+        get() = gpaOrNull == null && !isEnrolledCurrentTerm && overallGwaOrNull != null
+
+    val formattedDisplayGwa: String?
+        get() = formattedTermGwa ?: if (!isEnrolledCurrentTerm) {
+            checklist.summary.overallGwa
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        } else {
+            null
+        }
+
+    val displayAcademicStanding: String
+        get() = when (val avg = displayGwaOrNull) {
+            null -> if (!isEnrolledCurrentTerm) "Archive" else "In progress"
+            else -> if (isHigherBetterGrading) {
+                when {
+                    avg >= 90.0 -> "Dean's list"
+                    avg >= 75.0 -> "Good standing"
+                    else -> "Academic watch"
+                }
+            } else {
+                when {
+                    avg <= 1.75 -> "Dean's list"
+                    avg <= 3.00 -> "Good standing"
+                    else -> "Academic watch"
+                }
+            }
+        }
+
     val academicStanding: String
         get() = when (val avg = gpaOrNull) {
             null -> "In progress"

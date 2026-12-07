@@ -92,14 +92,16 @@ internal fun searchStudentPortal(
     val hits = mutableListOf<StudentSearchHit>()
 
     if (category == StudentSearchCategory.All || category == StudentSearchCategory.Classes) {
-        data.courses.forEach { course ->
+        val searchableCourses = if (data.courses.isNotEmpty()) data.courses else data.previousTermCourses
+        val isArchiveSearch = data.courses.isEmpty() && data.previousTermCourses.isNotEmpty()
+        searchableCourses.forEach { course ->
             val hay = "${course.code} ${course.title} ${course.instructor} ${course.finalGrade}".lowercase()
             if (q in hay) {
                 hits += StudentSearchHit(
                     category = StudentSearchCategory.Classes,
                     title = "${course.code} · ${course.title}",
                     subtitle = course.instructor,
-                    meta = "${course.units}u · ${course.finalGrade}",
+                    meta = if (isArchiveSearch) "Past · ${course.units}u" else "${course.units}u · ${course.finalGrade}",
                 )
             }
         }
@@ -191,7 +193,7 @@ internal fun StudentGlobalSearchTrigger(
             Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.primary)
             Spacer(Modifier.width(12.dp))
             Text(
-                text = "Search classes, schedule, announcements, docs…",
+                text = "Search subjects, notices, docs…",
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
