@@ -134,6 +134,7 @@ import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
 import com.example.myapplication.ui.profile.StudentHelpDeskSheet
+import com.example.myapplication.ui.student.StudentContinuingEnrollmentSheet
 import com.example.myapplication.ui.student.StudentFinanceScreen
 import com.example.myapplication.ui.student.StudentGradesScreen
 import com.example.myapplication.ui.student.StudentHomeScreen
@@ -446,6 +447,7 @@ fun PortalScreen(
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
     var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showStudentHelpDesk by rememberSaveable { mutableStateOf(false) }
+    var showContinuingEnrollmentSheet by rememberSaveable { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val actionScope = mutationScope ?: scope
@@ -973,16 +975,7 @@ fun PortalScreen(
                                     onOpenFacultySection = ::openFacultySection,
                                     onOpenDocuments = onOpenDocuments,
                                     onOpenStudentHelpDesk = { showStudentHelpDesk = true },
-                                    onStartStudentEnrollment = {
-                                        val webUrl = studentData.enrollmentStatus.period.webEnrollmentUrl
-                                        if (!webUrl.isNullOrBlank()) {
-                                            if (!platformActions.openExternalUri(webUrl)) {
-                                                platformActions.openExternalAuthUrl(webUrl)
-                                            }
-                                        } else {
-                                            showStudentHelpDesk = true
-                                        }
-                                    },
+                                    onStartStudentEnrollment = { showContinuingEnrollmentSheet = true },
                                     onOpenStudentFinanceRequests = {
                                         portalState.studentFinanceOpenRequests = true
                                         openTab(PortalTab.StudentFinance)
@@ -1252,7 +1245,7 @@ fun PortalScreen(
             bearerToken = authToken?.takeIf { !institution.isDemo },
             institutionName = institution.name,
             supportEmail = institution.supportEmail,
-            onEmailSupport = institution.supportEmail?.takeIf { it.isNotBlank() }?.let { email ->
+            onEmailSupport = institution.supportEmail.takeIf { it.isNotBlank() }?.let { email ->
                 {
                     platformActions.openEmail(
                         email = email,
@@ -1261,6 +1254,31 @@ fun PortalScreen(
                 }
             },
             onDismiss = { showStudentHelpDesk = false },
+        )
+    }
+
+    if (showContinuingEnrollmentSheet && account.role == PortalRole.Student) {
+        StudentContinuingEnrollmentSheet(
+            data = studentData,
+            serverUrl = institution.serverUrl,
+            bearerToken = authToken?.takeIf { !institution.isDemo },
+            isDemo = institution.isDemo,
+            onOpenWebUrl = { url ->
+                if (!platformActions.openExternalUri(url)) {
+                    platformActions.openExternalAuthUrl(url)
+                }
+            },
+            onOpenHelpDesk = { showStudentHelpDesk = true },
+            onEnrolled = { result ->
+                showContinuingEnrollmentSheet = false
+                onSilentPortalRefresh()
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        "Submitted ${result.subjectsCount} subject${if (result.subjectsCount == 1) "" else "s"} (${result.totalUnits}u) for advising",
+                    )
+                }
+            },
+            onDismiss = { showContinuingEnrollmentSheet = false },
         )
     }
 

@@ -323,16 +323,18 @@ fun DigitalCampusIdSheet(
                         }
                         Spacer(Modifier.height(10.dp))
                         if (!isStudentPassValid) {
+                            val inactiveStatusLabel = studentData?.enrollmentStatus?.studentStatusLabel?.lowercase() ?: "former"
+                            val inactiveTermLabel = studentData?.term ?: "the current term"
                             Text(
                                 text = when (studentEnrollmentState) {
                                     StudentEnrollmentState.Former ->
-                                        "Archive ID · Campus gate pass is inactive for ${studentData?.enrollmentStatus?.studentStatusLabel?.lowercase() ?: "former"} records."
+                                        "Archive ID · Campus gate pass is inactive for $inactiveStatusLabel records."
                                     StudentEnrollmentState.OnLeave ->
-                                        "Pass inactive while on leave of absence for ${studentData?.term ?: "the current term"}."
+                                        "Pass inactive while on leave of absence for $inactiveTermLabel."
                                     StudentEnrollmentState.InProgress ->
                                         "Enrollment in progress · Gate pass activates automatically once Cashier confirms enrollment."
                                     else ->
-                                        "Not enrolled for ${studentData?.term ?: "the current term"} · Gate pass activates once enrolled."
+                                        "Not enrolled for $inactiveTermLabel · Gate pass activates once enrolled."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
