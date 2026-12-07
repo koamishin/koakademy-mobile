@@ -195,12 +195,21 @@ fun ScheduleDayRibbon(
     }
 }
 
-private val TimetableDays = listOf(
+private val WeekdayTimetableDays = listOf(
     ClassDay.Mon,
     ClassDay.Tue,
     ClassDay.Wed,
     ClassDay.Thu,
     ClassDay.Fri,
+)
+
+private val FullTimetableDays = listOf(
+    ClassDay.Mon,
+    ClassDay.Tue,
+    ClassDay.Wed,
+    ClassDay.Thu,
+    ClassDay.Fri,
+    ClassDay.Sat,
 )
 
 private fun abbreviateRoom(room: String): String = when {
@@ -210,25 +219,32 @@ private fun abbreviateRoom(room: String): String = when {
 }
 
 /**
- * Proportional Monday–Friday visual timetable (`8 AM – 6 PM`). Tapping any session block triggers
- * [onBlockClick] with that block's [TimetableBlock.id] so courses/sections inspect directly.
+ * Proportional visual timetable (`Mon–Fri`, automatically expanding to `Sat` when Saturday classes
+ * exist and expanding early/evening hours so 7 AM or 6–9 PM classes never clip). Displays a subtle
+ * horizontal "Now" indicator line across today's column when [nowMinutes] is within the grid.
  */
 @Composable
 fun WeeklyTimetableCanvas(
     blocks: List<TimetableBlock>,
     today: ClassDay,
     onBlockClick: (String) -> Unit,
+    nowMinutes: Int = -1,
 ) {
     val colors = MaterialTheme.colorScheme
-    val startHour = 8
-    val endHour = 18
+    val visibleDays = if (blocks.any { it.day == ClassDay.Sat }) FullTimetableDays else WeekdayTimetableDays
+    val earliestHour = blocks.minOfOrNull { parseClockMinutes(it.start) / 60 } ?: 8
+    val latestEndHour = blocks.maxOfOrNull { (parseClockMinutes(it.end) + 59) / 60 } ?: 18
+    val startHour = minOf(8, earliestHour).coerceIn(6, 10)
+    val endHour = maxOf(18, latestEndHour).coerceIn(startHour + 6, 22)
     val startMinutes = startHour * 60
+    val endMinutes = endHour * 60
     val totalMinutes = (endHour - startHour) * 60
     val hourHeight = 46.dp
     val gridHeight = hourHeight * (endHour - startHour)
     val gutterWidth = 26.dp
     val gridLineColor = colors.outlineVariant.copy(alpha = 0.42f)
     val todayHighlightColor = colors.primaryContainer.copy(alpha = 0.22f)
+    val nowLineColor = colors.primary
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -254,7 +270,7 @@ fun WeeklyTimetableCanvas(
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.width(gutterWidth))
-                TimetableDays.forEach { day ->
+                visibleDays.forEach { day ->
                     val isToday = day == today
                     Box(
                         modifier = Modifier.weight(1f),
@@ -287,7 +303,7 @@ fun WeeklyTimetableCanvas(
                         .width(gutterWidth)
                         .fillMaxHeight(),
                 ) {
-                    listOf(8, 10, 12, 14, 16).forEach { hour ->
+                    (startHour until endHour step 2).forEach { hour ->
                         val offsetY = hourHeight * (hour - startHour)
                         val label = when {
                             hour < 12 -> "${hour}a"
@@ -308,12 +324,12 @@ fun WeeklyTimetableCanvas(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                    val colWidth = maxWidth / TimetableDays.size
-                    val todayColIndex = TimetableDays.indexOf(today)
+                    val colWidth = maxWidth / visibleDays.size
+                    val todayColIndex = visibleDays.indexOf(today)
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         if (todayColIndex >= 0) {
-                            val colW = size.width / TimetableDays.size
+                            val colW = size.width / visibleDays.size
                             drawRect(
                                 color = todayHighlightColor,
                                 topLeft = Offset(todayColIndex * colW, 0f),
@@ -330,10 +346,27 @@ fun WeeklyTimetableCanvas(
                                 strokeWidth = 1.5f,
                             )
                         }
+                        if (todayColIndex >= 0 && nowMinutes in startMinutes..endMinutes) {
+                            val colW = size.width / visibleDays.size
+                            val nowFrac = (nowMinutes - startMinutes).toFloat() / totalMinutes.toFloat()
+                            val nowY = (nowFrac * size.height).coerceIn(4f, size.height - 4f)
+                            val colStart = todayColIndex * colW
+                            drawLine(
+                                color = nowLineColor.copy(alpha = 0.85f),
+                                start = Offset(colStart, nowY),
+                                end = Offset(colStart + colW, nowY),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                            drawCircle(
+                                color = nowLineColor,
+                                radius = 3.5.dp.toPx(),
+                                center = Offset(colStart + 3.dp.toPx(), nowY),
+                            )
+                        }
                     }
 
                     blocks.forEach { block ->
-                        val dayIndex = TimetableDays.indexOf(block.day)
+                        val dayIndex = visibleDays.indexOf(block.day)
                         if (dayIndex < 0) return@forEach
 
                         val startMin = parseClockMinutes(block.start)

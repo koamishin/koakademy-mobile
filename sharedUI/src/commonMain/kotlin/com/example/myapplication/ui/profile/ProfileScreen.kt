@@ -197,6 +197,14 @@ private enum class PendingMfaConfirmAction {
     DisableEmail,
 }
 
+private enum class SettingsSubpage(val title: String) {
+    Overview("Settings"),
+    Security("Security & sign-in"),
+    Appearance("Appearance"),
+    Notifications("Notifications"),
+    Connection("Campus & sync"),
+}
+
 /**
  * Pure Material 3 Expressive Universal Profile Page for all KoAkademy users (Students, Faculty,
  * and Administrators), centered on user-friendly readability and direct self-service editing:
@@ -224,6 +232,8 @@ fun ProfileScreen(
     canChangeServer: Boolean = true,
     onOpenServerConnect: () -> Unit = {},
     biometricLockEnabled: Boolean = preferences.biometricLockEnabled,
+    sensitiveAreaUnlocked: Boolean = false,
+    onSensitiveAreaUnlocked: () -> Unit = {},
     onBiometricLockChange: (Boolean) -> Unit = { preferences.biometricLockEnabled = it },
     offlineOnlyMode: Boolean = preferences.offlineOnlyMode,
     onOfflineModeChange: (Boolean) -> Unit = { preferences.offlineOnlyMode = it },
@@ -248,16 +258,20 @@ fun ProfileScreen(
     val isLive = liveToken != null
     val isFaculty = account.role == PortalRole.Faculty
     val isStudent = account.role == PortalRole.Student
-    val availableTabs = remember(isStudent) {
-        if (isStudent) {
-            listOf(ProfileTab.Personal, ProfileTab.Documents, ProfileTab.Security, ProfileTab.Settings)
-        } else {
-            listOf(ProfileTab.Personal, ProfileTab.Security, ProfileTab.Settings)
-        }
+    val profileTabs = remember(isStudent) {
+        if (isStudent) listOf(ProfileTab.Personal, ProfileTab.Documents) else emptyList()
     }
-
+    val openedDirectlyInSettings = initialTab == ProfileTab.Settings || initialTab == ProfileTab.Security
+    var showSettings by rememberSaveable(initialTab) { mutableStateOf(openedDirectlyInSettings) }
+    var settingsSubpage by rememberSaveable(initialTab) {
+        mutableStateOf(
+            if (initialTab == ProfileTab.Security) SettingsSubpage.Security else SettingsSubpage.Overview,
+        )
+    }
     var selectedTab by rememberSaveable(initialTab, isStudent) {
-        mutableStateOf(if (initialTab in availableTabs) initialTab else ProfileTab.Personal)
+        mutableStateOf(
+            if (isStudent && initialTab == ProfileTab.Documents) ProfileTab.Documents else ProfileTab.Personal,
+        )
     }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var profile by remember(account.id, isLive) {
@@ -378,7 +392,13 @@ fun ProfileScreen(
         }
     }
 
-    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent) {
+    var documentsUnlockedLocally by remember(account.id, biometricLockEnabled, sensitiveAreaUnlocked) {
+        mutableStateOf(!biometricLockEnabled || sensitiveAreaUnlocked)
+    }
+    var documentsLockError by remember { mutableStateOf<String?>(null) }
+    val documentsPrivacyLocked = isStudent && biometricLockEnabled && !sensitiveAreaUnlocked && !documentsUnlockedLocally
+
+    LaunchedEffect(liveToken, institution.serverUrl, refreshNonce, isStudent, documentsPrivacyLocked) {
         if (liveToken == null) {
             profileLoading = false
             documentsLoading = false
@@ -397,7 +417,7 @@ fun ProfileScreen(
                 profileApiError = res.error
             }
         }
-        if (isStudent) {
+        if (isStudent && !documentsPrivacyLocked) {
             documentsLoading = true
             documentsError = null
             documentsApiError = null
@@ -500,158 +520,293 @@ fun ProfileScreen(
         }
     }
 
-    PlatformBackHandler(onBack = onBack)
+    fun handleBack() {
+        when {
+            showSettings && settingsSubpage != SettingsSubpage.Overview -> {
+                settingsSubpage = SettingsSubpage.Overview
+            }
+            showSettings && !openedDirectlyInSettings -> {
+                showSettings = false
+            }
+            else -> onBack()
+        }
+    }
+
+    PlatformBackHandler(onBack = ::handleBack)
 
     Scaffold(
         containerColor = colors.surface,
         topBar = {
-            ProfileExpressiveTopBar(
-                campusName = institution.name,
-                isLive = isLive,
-                loading = profileLoading,
-                onBack = onBack,
-                onRefresh = { refreshNonce++ },
-                onOpenCampusId = { showCampusId = true },
-            )
+            if (showSettings) {
+                SettingsExpressiveTopBar(
+                    title = settingsSubpage.title,
+                    subtitle = if (settingsSubpage == SettingsSubpage.Overview) {
+                        profile.email.takeIf { it.isNotBlank() } ?: account.id
+                    } else {
+                        "Settings · ${institution.name}"
+                    },
+                    onBack = ::handleBack,
+                )
+            } else {
+                ProfileExpressiveTopBar(
+                    campusName = institution.name,
+                    isLive = isLive,
+                    loading = profileLoading,
+                    onBack = ::handleBack,
+                    onRefresh = { refreshNonce++ },
+                    onOpenSettings = {
+                        settingsSubpage = SettingsSubpage.Overview
+                        showSettings = true
+                    },
+                )
+            }
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 4.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (profileLoading) {
-                LinearWavyProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.primary,
-                    trackColor = colors.surfaceContainerHighest,
-                )
-            }
-
-            if (!profileError.isNullOrBlank()) {
-                KoErrorBanner(
-                    message = profileError!!,
-                    apiError = profileApiError,
-                    onInspectDetails = profileApiError?.let { err -> { inspectedError = err } },
-                    onRetry = { refreshNonce++ },
-                    onSignInAgain = onSignOut,
-                )
-            }
-
-            // Elegant Centered Material 3 Expressive Portrait Stage
-            ProfileEditorialHeader(
-                account = account,
-                profile = profile,
-                localAvatarBytes = localAvatarPreview,
-                onEditPhoto = { showPhotoSheet = true },
-                onEditAccount = { showEditAccountSheet = true },
-                onOpenCampusId = { showCampusId = true },
-            )
-
-            // Calm Confirmation Banner when account or personal info was just updated
-            AnimatedVisibility(
-                visible = !saveBanner.isNullOrBlank(),
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+        AnimatedContent(
+            targetState = showSettings to settingsSubpage,
+            transitionSpec = {
+                val initialDepth = when {
+                    !initialState.first -> 0
+                    initialState.second == SettingsSubpage.Overview -> 1
+                    else -> 2
+                }
+                val targetDepth = when {
+                    !targetState.first -> 0
+                    targetState.second == SettingsSubpage.Overview -> 1
+                    else -> 2
+                }
+                val forward = targetDepth >= initialDepth
+                val dir = if (forward) 1 else -1
+                (slideInHorizontally { width -> (width / 6) * dir } + fadeIn()) togetherWith
+                    (slideOutHorizontally { width -> -(width / 10) * dir } + fadeOut())
+            },
+            label = "profileVsSettingsRoute",
+        ) { (inSettings, activeSubpage) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                saveBanner?.let { bannerText ->
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = colors.tertiaryContainer,
-                        contentColor = colors.onTertiaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
+                if (!inSettings) {
+                    if (profileLoading) {
+                        LinearWavyProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.primary,
+                            trackColor = colors.surfaceContainerHighest,
+                        )
+                    }
+
+                    if (!profileError.isNullOrBlank()) {
+                        KoErrorBanner(
+                            message = profileError!!,
+                            apiError = profileApiError,
+                            onInspectDetails = profileApiError?.let { err -> { inspectedError = err } },
+                            onRetry = { refreshNonce++ },
+                            onSignInAgain = onSignOut,
+                        )
+                    }
+
+                    // Dedicated Identity Portrait Stage (compacts on Documents tab)
+                    ProfileEditorialHeader(
+                        account = account,
+                        profile = profile,
+                        localAvatarBytes = localAvatarPreview,
+                        compact = isStudent && selectedTab == ProfileTab.Documents,
+                        onEditPhoto = { showPhotoSheet = true },
+                        onEditAccount = { showEditAccountSheet = true },
+                        onOpenCampusId = { showCampusId = true },
+                    )
+
+                    // Calm Confirmation Banner when account or personal info was just updated
+                    AnimatedVisibility(
+                        visible = !saveBanner.isNullOrBlank(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = bannerText,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { saveBanner = null },
-                                modifier = Modifier.size(32.dp),
+                        saveBanner?.let { bannerText ->
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = colors.tertiaryContainer,
+                                contentColor = colors.onTertiaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Dismiss",
-                                    modifier = Modifier.size(16.dp),
+                                Row(
+                                    modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CheckCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = bannerText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = { saveBanner = null },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Dismiss",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Gentle Completeness Cue (only on Personal when fields are missing)
+                    val (completenessPct, missingFields) = remember(profile) { profile.completeness() }
+                    if ((!isStudent || selectedTab == ProfileTab.Personal) && completenessPct < 100 && missingFields.isNotEmpty()) {
+                        ProfileCompletenessBanner(
+                            percentage = completenessPct,
+                            missingFields = missingFields,
+                            onCompleteClick = { showEditAccountSheet = true },
+                        )
+                    }
+
+                    // Students get a focused 2-tab switch (Personal | Documents); Faculty/Admin go straight to their dossier
+                    if (profileTabs.size > 1) {
+                        ProfileExpressiveTabBar(
+                            tabs = profileTabs,
+                            selected = selectedTab,
+                            documentsAttentionCount = documentVault?.summary?.actionNeededCount ?: 0,
+                            onSelect = { selectedTab = it },
+                        )
+                    }
+
+                    AnimatedContent(
+                        targetState = if (isStudent) selectedTab else ProfileTab.Personal,
+                        transitionSpec = {
+                            val forward = profileTabs.indexOf(targetState) >= profileTabs.indexOf(initialState)
+                            val offset = if (forward) 1 else -1
+                            (slideInHorizontally { width -> (width / 10) * offset } + fadeIn()) togetherWith
+                                (slideOutHorizontally { width -> -(width / 14) * offset } + fadeOut())
+                        },
+                        label = "profileExpressiveTabContent",
+                    ) { tab ->
+                        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                            when (tab) {
+                                ProfileTab.Documents -> if (documentsPrivacyLocked) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = colors.surfaceContainerLow,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Security,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(36.dp),
+                                            )
+                                            Text(
+                                                text = "Documents Vault locked",
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                            Text(
+                                                text = "Verify with biometrics or your device screen lock to view registrar identity documents.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                            documentsLockError?.let { err ->
+                                                Text(
+                                                    text = err,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.error,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    documentsLockError = null
+                                                    platformActions.authenticateBiometric(
+                                                        title = "Unlock Documents Vault",
+                                                        subtitle = "Confirm with biometrics or device screen lock",
+                                                        onSuccess = {
+                                                            documentsUnlockedLocally = true
+                                                            onSensitiveAreaUnlocked()
+                                                        },
+                                                        onError = { msg -> documentsLockError = msg },
+                                                    )
+                                                },
+                                            ) {
+                                                Text("Unlock documents")
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    StudentDocumentsTabContent(
+                                        vault = documentVault,
+                                        loading = documentsLoading,
+                                        errorMessage = documentsError,
+                                        apiError = documentsApiError,
+                                        liveToken = liveToken,
+                                        onRetry = { refreshNonce++ },
+                                        onInspectError = { err -> inspectedError = err },
+                                        onSelectSlot = { slot -> selectedDocumentKey = slot.key },
+                                    )
+                                }
+
+                                else -> PersonalTabContent(
+                                    account = account,
+                                    profile = profile,
+                                    institution = institution,
+                                    termPrefs = termPrefs,
+                                    liveToken = liveToken,
+                                    platformActions = platformActions,
+                                    onEditAccount = { showEditAccountSheet = true },
+                                    onEditStudentPersonal = { section -> studentPersonalEditSection = section },
+                                    onEditFaculty = { showEditFacultySheet = true },
+                                    onTermUpdated = { termPrefs = it },
+                                    onSyncNow = onSyncNow,
                                 )
                             }
                         }
                     }
-                }
-            }
-
-            // Gentle M3 Expressive Profile Completeness Cue (only shown when fields are missing)
-            val (completenessPct, missingFields) = remember(profile) { profile.completeness() }
-            if (completenessPct < 100 && missingFields.isNotEmpty()) {
-                ProfileCompletenessBanner(
-                    percentage = completenessPct,
-                    missingFields = missingFields,
-                    onCompleteClick = { showEditAccountSheet = true },
-                )
-            }
-
-            // Genuine Material 3 Expressive Connected Toggle Button Group
-            ProfileExpressiveTabBar(
-                tabs = availableTabs,
-                selected = selectedTab,
-                documentsAttentionCount = documentVault?.summary?.actionNeededCount ?: 0,
-                onSelect = { selectedTab = it },
-            )
-
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    val forward = availableTabs.indexOf(targetState) >= availableTabs.indexOf(initialState)
-                    val offset = if (forward) 1 else -1
-                    (slideInHorizontally { width -> (width / 10) * offset } + fadeIn()) togetherWith
-                        (slideOutHorizontally { width -> -(width / 14) * offset } + fadeOut())
-                },
-                label = "profileExpressiveTabContent",
-            ) { tab ->
-                Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                    when (tab) {
-                        ProfileTab.Personal -> PersonalTabContent(
-                            account = account,
-                            profile = profile,
+                } else {
+                    // Dedicated Settings Screen (Overview Hub + Focused Subpages)
+                    when (activeSubpage) {
+                        SettingsSubpage.Overview -> SettingsOverviewContent(
+                            isFaculty = isFaculty,
                             institution = institution,
-                            termPrefs = termPrefs,
-                            liveToken = liveToken,
-                            platformActions = platformActions,
-                            onEditAccount = { showEditAccountSheet = true },
-                            onEditStudentPersonal = { section -> studentPersonalEditSection = section },
-                            onEditFaculty = { showEditFacultySheet = true },
-                            onTermUpdated = { termPrefs = it },
-                            onSyncNow = onSyncNow,
+                            mfaStatus = mfaStatus,
+                            activeDeviceCount = deviceTokens.size,
+                            themePreference = themePreference,
+                            appTheme = appTheme,
+                            notifyClasses = notifyClasses,
+                            notifyGrades = notifyGrades,
+                            notifyAnnouncements = notifyAnnouncements,
+                            notifyDues = notifyDues,
+                            offlineOnlyMode = offlineOnlyMode,
+                            appVersionName = appVersionName,
+                            serverVersionName = resolvedServerVersion,
+                            updateRepo = updateRepo,
+                            onCheckForUpdates = onCheckForUpdates,
+                            recentErrorCount = recordedErrorEntries.size,
+                            onOpenSubpage = { settingsSubpage = it },
+                            onOpenHelpDesk = { showHelpDeskSheet = true },
+                            onOpenErrorLog = { showErrorLogSheet = true },
+                            onOpenDialog = { dialog = it },
+                            onSignOutRequest = { confirmSignOut = true },
                         )
 
-                        ProfileTab.Documents -> StudentDocumentsTabContent(
-                            vault = documentVault,
-                            loading = documentsLoading,
-                            errorMessage = documentsError,
-                            apiError = documentsApiError,
-                            liveToken = liveToken,
-                            onRetry = { refreshNonce++ },
-                            onInspectError = { err -> inspectedError = err },
-                            onSelectSlot = { slot -> selectedDocumentKey = slot.key },
-                        )
-
-                        ProfileTab.Security -> SecurityTabContent(
+                        SettingsSubpage.Security -> SecurityTabContent(
                             account = account,
                             profileEmail = profile.email.takeIf { it.isNotBlank() } ?: mfaStatus.emailAddress,
                             institution = institution,
@@ -730,10 +885,6 @@ fun ProfileScreen(
                             activeDeviceCount = deviceTokens.size,
                             biometricLockEnabled = biometricLockEnabled,
                             onBiometricLockChange = onBiometricLockChange,
-                            offlineOnlyMode = offlineOnlyMode,
-                            onOfflineModeChange = onOfflineModeChange,
-                            lastSyncedAt = lastSyncedAt,
-                            canChangeServer = canChangeServer,
                             platformActions = platformActions,
                             onOpenDevices = { showActiveDevicesSheet = true },
                             onOpenChangePassword = {
@@ -747,17 +898,18 @@ fun ProfileScreen(
                                     mfaFeedbackIsError = false
                                 }
                             },
-                            onOpenServerConnect = onOpenServerConnect,
-                            onSyncNow = onSyncNow,
                         )
 
-                        ProfileTab.Settings -> PreferencesTabContent(
-                            isFaculty = isFaculty,
+                        SettingsSubpage.Appearance -> SettingsAppearanceContent(
                             institution = institution,
                             themePreference = themePreference,
                             onThemePreferenceChange = onThemePreferenceChange,
                             appTheme = appTheme,
                             onAppThemeChange = onAppThemeChange,
+                        )
+
+                        SettingsSubpage.Notifications -> SettingsNotificationsContent(
+                            isFaculty = isFaculty,
                             notifyClasses = notifyClasses,
                             onNotifyClassesChange = {
                                 notifyClasses = it
@@ -784,16 +936,17 @@ fun ProfileScreen(
                             },
                             reminderStatus = reminderStatus,
                             preferences = preferences,
-                            appVersionName = appVersionName,
-                            serverVersionName = resolvedServerVersion,
-                            updateRepo = updateRepo,
-                            onCheckForUpdates = onCheckForUpdates,
-                            recentErrorCount = recordedErrorEntries.size,
-                            onOpenHelpDesk = { showHelpDeskSheet = true },
-                            onOpenErrorLog = { showErrorLogSheet = true },
                             onOpenPush = { showPushSheet = true },
-                            onOpenDialog = { dialog = it },
-                            onSignOutRequest = { confirmSignOut = true },
+                        )
+
+                        SettingsSubpage.Connection -> SettingsConnectionContent(
+                            institution = institution,
+                            canChangeServer = canChangeServer,
+                            offlineOnlyMode = offlineOnlyMode,
+                            onOfflineModeChange = onOfflineModeChange,
+                            lastSyncedAt = lastSyncedAt,
+                            onOpenServerConnect = onOpenServerConnect,
+                            onSyncNow = onSyncNow,
                         )
                     }
                 }
@@ -1103,7 +1256,7 @@ private fun ProfileExpressiveTopBar(
     loading: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenCampusId: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -1164,17 +1317,67 @@ private fun ProfileExpressiveTopBar(
             Spacer(Modifier.width(6.dp))
         }
         FilledTonalIconButton(
-            onClick = onOpenCampusId,
+            onClick = onOpenSettings,
             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer,
+                containerColor = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
             ),
             modifier = Modifier.size(42.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.Badge,
-                contentDescription = "Campus ID",
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Open settings",
                 modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsExpressiveTopBar(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalIconButton(
+            onClick = onBack,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+            ),
+            modifier = Modifier.size(42.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = "Back",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1188,6 +1391,7 @@ private fun ProfileEditorialHeader(
     account: PortalAccount,
     profile: UserProfileSnapshot,
     localAvatarBytes: ByteArray?,
+    compact: Boolean = false,
     onEditPhoto: () -> Unit,
     onEditAccount: () -> Unit,
     onOpenCampusId: () -> Unit,
@@ -1221,45 +1425,37 @@ private fun ProfileEditorialHeader(
     val idLabel = profile.student?.studentId?.takeIf { it.isNotBlank() }
         ?: profile.faculty?.facultyIdNumber?.takeIf { it.isNotBlank() }
         ?: account.id
+    val initials = account.copy(name = displayName).avatarLabel()
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(if (compact) 24.dp else 30.dp),
         color = colors.surfaceContainerLow,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Sculptural M3 Expressive Organic Avatar with floating camera badge
-            Box(
+        if (compact) {
+            Row(
                 modifier = Modifier
-                    .size(114.dp)
-                    .graphicsLayer {
-                        scaleX = avatarScale
-                        scaleY = avatarScale
-                    }
-                    .clickable(
-                        interactionSource = avatarInteraction,
-                        indication = null,
-                        onClick = onEditPhoto,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    modifier = Modifier.size(112.dp),
-                    shape = avatarShape,
-                    color = colors.primaryContainer.copy(alpha = 0.35f),
-                ) {}
-                Surface(
-                    modifier = Modifier.size(98.dp),
+                    modifier = Modifier
+                        .size(46.dp)
+                        .graphicsLayer {
+                            scaleX = avatarScale
+                            scaleY = avatarScale
+                        }
+                        .clickable(
+                            interactionSource = avatarInteraction,
+                            indication = null,
+                            onClick = onEditPhoto,
+                        ),
                     shape = avatarShape,
                     color = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
                 ) {
-                    val initials = account.copy(name = displayName).avatarLabel()
                     when {
                         localAvatarBytes != null -> {
                             KoPickedImagePreview(
@@ -1277,7 +1473,7 @@ private fun ProfileEditorialHeader(
                                 fallback = {
                                     Text(
                                         text = initials,
-                                        style = MaterialTheme.typography.headlineLarge,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 },
@@ -1288,7 +1484,111 @@ private fun ProfileEditorialHeader(
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = initials,
-                                    style = MaterialTheme.typography.headlineLarge,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$roleLabel · $idLabel",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onEditAccount,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Edit profile",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            return@Surface
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Sculptural M3 Expressive Organic Avatar with floating camera badge
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .graphicsLayer {
+                        scaleX = avatarScale
+                        scaleY = avatarScale
+                    }
+                    .clickable(
+                        interactionSource = avatarInteraction,
+                        indication = null,
+                        onClick = onEditPhoto,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier.size(90.dp),
+                    shape = avatarShape,
+                    color = colors.primaryContainer.copy(alpha = 0.35f),
+                ) {}
+                Surface(
+                    modifier = Modifier.size(80.dp),
+                    shape = avatarShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    when {
+                        localAvatarBytes != null -> {
+                            KoPickedImagePreview(
+                                bytes = localAvatarBytes,
+                                contentDescription = "$displayName profile photo",
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        !profile.avatarUrl.isNullOrBlank() -> {
+                            KoRemotePhoto(
+                                url = profile.avatarUrl,
+                                contentDescription = "$displayName profile photo",
+                                modifier = Modifier.fillMaxSize(),
+                                fallback = {
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                },
+                            )
+                        }
+
+                        else -> {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
@@ -1298,8 +1598,8 @@ private fun ProfileEditorialHeader(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(34.dp)
-                        .border(2.5.dp, colors.surfaceContainerLow, CircleShape),
+                        .size(30.dp)
+                        .border(2.dp, colors.surfaceContainerLow, CircleShape),
                     shape = CircleShape,
                     color = colors.primary,
                     contentColor = colors.onPrimary,
@@ -1308,13 +1608,13 @@ private fun ProfileEditorialHeader(
                         Icon(
                             imageVector = Icons.Outlined.PhotoCamera,
                             contentDescription = "Change profile photo",
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             Text(
                 text = displayName,
@@ -1326,18 +1626,18 @@ private fun ProfileEditorialHeader(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
 
             Text(
                 text = primarySubtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1370,7 +1670,7 @@ private fun ProfileEditorialHeader(
             }
 
             profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = bio,
                     style = MaterialTheme.typography.bodySmall,
@@ -1382,7 +1682,7 @@ private fun ProfileEditorialHeader(
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Expressive Morphing Primary Action Pair
             Row(
@@ -1391,8 +1691,8 @@ private fun ProfileEditorialHeader(
             ) {
                 Button(
                     onClick = onEditAccount,
-                    shapes = ButtonDefaults.shapesFor(46.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    shapes = ButtonDefaults.shapesFor(44.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1.15f),
                 ) {
                     Icon(
@@ -1405,8 +1705,8 @@ private fun ProfileEditorialHeader(
                 }
                 FilledTonalButton(
                     onClick = onOpenCampusId,
-                    shapes = ButtonDefaults.shapesFor(46.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    shapes = ButtonDefaults.shapesFor(44.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
@@ -2146,16 +2446,10 @@ private fun SecurityTabContent(
     activeDeviceCount: Int,
     biometricLockEnabled: Boolean,
     onBiometricLockChange: (Boolean) -> Unit,
-    offlineOnlyMode: Boolean,
-    onOfflineModeChange: (Boolean) -> Unit,
-    lastSyncedAt: String?,
-    canChangeServer: Boolean,
     platformActions: PlatformActions,
     onOpenDevices: () -> Unit,
     onOpenChangePassword: () -> Unit,
     onOpenPasskeys: () -> Unit,
-    onOpenServerConnect: () -> Unit,
-    onSyncNow: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val authCap = rememberDeviceAuthCapability(platformActions)
@@ -2492,80 +2786,328 @@ private fun SecurityTabContent(
             }
         }
     }
+}
 
+// ── Dedicated Settings Hub & Focused Subpages ────────────────────────────────
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsOverviewContent(
+    isFaculty: Boolean,
+    institution: InstitutionBrandConfig,
+    mfaStatus: KoMfaStatus,
+    activeDeviceCount: Int,
+    themePreference: ThemePreference,
+    appTheme: AppColorTheme,
+    notifyClasses: Boolean,
+    notifyGrades: Boolean,
+    notifyAnnouncements: Boolean,
+    notifyDues: Boolean,
+    offlineOnlyMode: Boolean,
+    appVersionName: String,
+    serverVersionName: String?,
+    updateRepo: String,
+    onCheckForUpdates: (() -> Unit)?,
+    recentErrorCount: Int,
+    onOpenSubpage: (SettingsSubpage) -> Unit,
+    onOpenHelpDesk: () -> Unit,
+    onOpenErrorLog: () -> Unit,
+    onOpenDialog: (ProfileDialog) -> Unit,
+    onSignOutRequest: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val paletteName = if (appTheme == AppColorTheme.KoAkademy && !institution.isDemo) {
+        institution.name
+    } else {
+        appTheme.label
+    }
+    val enabledNotifs = listOfNotNull(
+        notifyClasses,
+        notifyGrades,
+        notifyAnnouncements,
+        if (!isFaculty) notifyDues else null,
+    )
+    val enabledCount = enabledNotifs.count { it }
+
+    // 1. Account & Security
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ExpressiveSectionHeader(title = "Campus server & offline sync")
-        val showSyncRows = !institution.isDemo
-        val serverCount = if (showSyncRows) 3 else 1
+        ExpressiveSectionHeader(title = "Account & security")
+        ExpressiveActionTile(
+            shape = expressiveSegmentedShape(0, 1),
+            icon = Icons.Outlined.Shield,
+            iconContainer = colors.primaryContainer,
+            iconTint = colors.onPrimaryContainer,
+            title = "Security & sign-in",
+            subtitle = if (mfaStatus.requiresTwoFactorChallenge) {
+                "2FA active · $activeDeviceCount active session(s) · Biometric lock"
+            } else {
+                "Password, 2FA, passkeys & $activeDeviceCount session(s)"
+            },
+            onClick = { onOpenSubpage(SettingsSubpage.Security) },
+        )
+    }
+
+    // 2. App Preferences
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ExpressiveSectionHeader(title = "App preferences")
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             ExpressiveActionTile(
-                shape = expressiveSegmentedShape(0, serverCount),
-                icon = Icons.Outlined.Dns,
+                shape = expressiveSegmentedShape(0, 3),
+                icon = Icons.Outlined.Palette,
                 iconContainer = colors.secondaryContainer,
                 iconTint = colors.onSecondaryContainer,
-                title = institution.name,
-                subtitle = if (institution.isDemo) {
-                    "Built-in preview campus · ${institution.capabilities.size} capabilities"
-                } else {
-                    "${institution.subtitle} · ${institution.capabilities.size} capabilities"
+                title = "Appearance",
+                subtitle = "${themePreference.label} mode · $paletteName",
+                onClick = { onOpenSubpage(SettingsSubpage.Appearance) },
+            )
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(1, 3),
+                icon = Icons.Outlined.Notifications,
+                iconContainer = colors.tertiaryContainer,
+                iconTint = colors.onTertiaryContainer,
+                title = "Notifications",
+                subtitle = "$enabledCount of ${enabledNotifs.size} alert categories enabled",
+                onClick = { onOpenSubpage(SettingsSubpage.Notifications) },
+            )
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(2, 3),
+                icon = Icons.Outlined.Dns,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
+                title = "Campus & offline sync",
+                subtitle = when {
+                    offlineOnlyMode -> "${institution.name} · Offline-only mode"
+                    institution.isDemo -> "${institution.name} · Preview mode"
+                    else -> "${institution.name} · Live sync"
                 },
-                onClick = if (canChangeServer) onOpenServerConnect else null,
-                trailing = if (canChangeServer) {
+                onClick = { onOpenSubpage(SettingsSubpage.Connection) },
+            )
+        }
+    }
+
+    // 3. Support & About
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ExpressiveSectionHeader(title = "Support & about")
+        val hasUpdates = onCheckForUpdates != null && updateRepo.isNotBlank()
+        val supportCount = if (hasUpdates) 6 else 5
+        var idx = 0
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.Outlined.SupportAgent,
+                iconContainer = colors.primaryContainer,
+                iconTint = colors.onPrimaryContainer,
+                title = "Help Desk & support tickets",
+                subtitle = "Submit tickets & reply to Registrar, Finance, IT, or Academic",
+                onClick = onOpenHelpDesk,
+            )
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.Outlined.BugReport,
+                iconContainer = if (recentErrorCount > 0) colors.errorContainer else colors.surfaceContainerHigh,
+                iconTint = if (recentErrorCount > 0) colors.onErrorContainer else colors.onSurfaceVariant,
+                title = "Connection & error log",
+                subtitle = if (recentErrorCount > 0) {
+                    "$recentErrorCount recent ${if (recentErrorCount == 1) "error" else "errors"} · Inspect server details"
+                } else {
+                    "Inspect recent server responses & diagnostics"
+                },
+                onClick = onOpenErrorLog,
+                trailing = if (recentErrorCount > 0) {
                     {
-                        ExpressiveMiniActionPill(
-                            text = "Switch",
-                            containerColor = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
-                            onClick = onOpenServerConnect,
+                        StatusPill(
+                            text = recentErrorCount.toString(),
+                            tone = StatusTone.Error,
                         )
                     }
                 } else {
                     null
                 },
             )
-            if (showSyncRows) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = expressiveSegmentedShape(1, serverCount),
-                    color = colors.surfaceContainerLow,
-                ) {
-                    KoSwitchRow(
-                        icon = Icons.Outlined.CloudOff,
-                        title = "Offline-only mode",
-                        subtitle = if (offlineOnlyMode) {
-                            "Serving cached records only — network calls paused"
-                        } else {
-                            "Use cached data without contacting ${institution.subtitle}"
-                        },
-                        checked = offlineOnlyMode,
-                        onCheckedChange = onOfflineModeChange,
-                    )
-                }
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
+                title = "Campus contacts",
+                subtitle = "Registrar & IT helpdesk email and phone",
+                onClick = { onOpenDialog(ProfileDialog.Support) },
+            )
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx++, supportCount),
+                icon = Icons.Outlined.PrivacyTip,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
+                title = "Privacy",
+                subtitle = "What stays on this device",
+                onClick = { onOpenDialog(ProfileDialog.Privacy) },
+            )
+            if (hasUpdates) {
                 ExpressiveActionTile(
-                    shape = expressiveSegmentedShape(2, serverCount),
-                    icon = Icons.Outlined.Sync,
-                    iconContainer = colors.surfaceContainerHigh,
-                    iconTint = colors.onSurfaceVariant,
-                    title = "Sync campus data now",
-                    subtitle = lastSyncedAt?.let { "Last synced: $it" } ?: "Tap to refresh records for offline use",
-                    onClick = if (!offlineOnlyMode) onSyncNow else null,
+                    shape = expressiveSegmentedShape(idx++, supportCount),
+                    icon = Icons.Outlined.SystemUpdate,
+                    iconContainer = colors.primaryContainer,
+                    iconTint = colors.onPrimaryContainer,
+                    title = "App updates",
+                    subtitle = "v${appVersionName.ifBlank { "1.0" }} · Check GitHub releases",
+                    onClick = onCheckForUpdates,
                 )
             }
+            val cleanAppVer = appVersionName.trim().trimStart('v', 'V').ifBlank { "1.0" }
+            val cleanServerVer = serverVersionName?.trim()?.trimStart('v', 'V')?.takeIf { it.isNotEmpty() }
+            val aboutSubtitle = if (!institution.isDemo && cleanServerVer != null) {
+                "App v$cleanAppVer · Server v$cleanServerVer · Release notes"
+            } else {
+                "App v$cleanAppVer · Server info & release notes"
+            }
+            ExpressiveActionTile(
+                shape = expressiveSegmentedShape(idx, supportCount),
+                icon = Icons.Outlined.Info,
+                iconContainer = colors.surfaceContainerHigh,
+                iconTint = colors.onSurfaceVariant,
+                title = "About ${institution.name}",
+                subtitle = aboutSubtitle,
+                onClick = { onOpenDialog(ProfileDialog.About) },
+            )
         }
+    }
+
+    Button(
+        onClick = onSignOutRequest,
+        shapes = ButtonDefaults.shapesFor(52.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.errorContainer,
+            contentColor = colors.onErrorContainer,
+        ),
+        contentPadding = PaddingValues(vertical = 15.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("Sign out", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
-// ── Preferences Tab ───────────────────────────────────────────────────────────
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PreferencesTabContent(
-    isFaculty: Boolean,
+private fun SettingsAppearanceContent(
     institution: InstitutionBrandConfig,
     themePreference: ThemePreference,
     onThemePreferenceChange: (ThemePreference) -> Unit,
     appTheme: AppColorTheme,
     onAppThemeChange: (AppColorTheme) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.SettingsBrightness,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Theme mode",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                KoSegmentedTrack(
+                    items = ThemePreference.entries,
+                    selected = themePreference,
+                    onSelect = onThemePreferenceChange,
+                    label = { it.label },
+                    icon = {
+                        when (it) {
+                            ThemePreference.System -> Icons.Outlined.SettingsBrightness
+                            ThemePreference.Light -> Icons.Outlined.LightMode
+                            ThemePreference.Dark -> Icons.Outlined.DarkMode
+                        }
+                    },
+                )
+                Text(
+                    text = when (themePreference) {
+                        ThemePreference.System -> "Following your device setting."
+                        ThemePreference.Light -> "Always light."
+                        ThemePreference.Dark -> "Always dark."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Palette,
+                        contentDescription = null,
+                        tint = colors.secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Colour palette",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = if (appTheme == AppColorTheme.KoAkademy && !institution.isDemo) {
+                            institution.name
+                        } else {
+                            appTheme.label
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                AppColorTheme.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        pair.forEach { option ->
+                            ThemeSwatchCard(
+                                theme = option,
+                                selected = appTheme == option,
+                                schoolBrandName = if (option == AppColorTheme.KoAkademy && !institution.isDemo) {
+                                    institution.name
+                                } else {
+                                    null
+                                },
+                                schoolBrandHex = institution.primaryColorHex,
+                                onSelect = { onAppThemeChange(option) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsNotificationsContent(
+    isFaculty: Boolean,
     notifyClasses: Boolean,
     onNotifyClassesChange: (Boolean) -> Unit,
     notifyGrades: Boolean,
@@ -2576,126 +3118,11 @@ private fun PreferencesTabContent(
     onNotifyDuesChange: (Boolean) -> Unit,
     reminderStatus: String?,
     preferences: AppPreferences,
-    appVersionName: String,
-    serverVersionName: String?,
-    updateRepo: String,
-    onCheckForUpdates: (() -> Unit)?,
-    recentErrorCount: Int,
-    onOpenHelpDesk: () -> Unit,
-    onOpenErrorLog: () -> Unit,
     onOpenPush: () -> Unit,
-    onOpenDialog: (ProfileDialog) -> Unit,
-    onSignOutRequest: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ExpressiveSectionHeader(title = "Appearance")
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = colors.surfaceContainerLow,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.SettingsBrightness,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Theme mode",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    KoSegmentedTrack(
-                        items = ThemePreference.entries,
-                        selected = themePreference,
-                        onSelect = onThemePreferenceChange,
-                        label = { it.label },
-                        icon = {
-                            when (it) {
-                                ThemePreference.System -> Icons.Outlined.SettingsBrightness
-                                ThemePreference.Light -> Icons.Outlined.LightMode
-                                ThemePreference.Dark -> Icons.Outlined.DarkMode
-                            }
-                        },
-                    )
-                    Text(
-                        text = when (themePreference) {
-                            ThemePreference.System -> "Following your device setting."
-                            ThemePreference.Light -> "Always light."
-                            ThemePreference.Dark -> "Always dark."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Palette,
-                            contentDescription = null,
-                            tint = colors.secondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Colour palette",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = if (appTheme == AppColorTheme.KoAkademy && !institution.isDemo) {
-                                institution.name
-                            } else {
-                                appTheme.label
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    AppColorTheme.entries.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            pair.forEach { option ->
-                                ThemeSwatchCard(
-                                    theme = option,
-                                    selected = appTheme == option,
-                                    schoolBrandName = if (option == AppColorTheme.KoAkademy && !institution.isDemo) {
-                                        institution.name
-                                    } else {
-                                        null
-                                    },
-                                    schoolBrandHex = institution.primaryColorHex,
-                                    onSelect = { onAppThemeChange(option) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ExpressiveSectionHeader(title = "Notifications & alerts")
+        ExpressiveSectionHeader(title = "Alerts & reminders")
         val notifRows = if (isFaculty) 4 else 5
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Surface(
@@ -2776,110 +3203,78 @@ private fun PreferencesTabContent(
             )
         }
     }
+}
 
+@Composable
+private fun SettingsConnectionContent(
+    institution: InstitutionBrandConfig,
+    canChangeServer: Boolean,
+    offlineOnlyMode: Boolean,
+    onOfflineModeChange: (Boolean) -> Unit,
+    lastSyncedAt: String?,
+    onOpenServerConnect: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ExpressiveSectionHeader(title = "Support & about")
-        val hasUpdates = onCheckForUpdates != null && updateRepo.isNotBlank()
-        val supportCount = if (hasUpdates) 6 else 5
-        var idx = 0
+        ExpressiveSectionHeader(title = "Campus server & offline sync")
+        val showSyncRows = !institution.isDemo
+        val serverCount = if (showSyncRows) 3 else 1
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             ExpressiveActionTile(
-                shape = expressiveSegmentedShape(idx++, supportCount),
-                icon = Icons.Outlined.SupportAgent,
-                iconContainer = colors.primaryContainer,
-                iconTint = colors.onPrimaryContainer,
-                title = "Help Desk & support tickets",
-                subtitle = "Submit tickets & reply to Registrar, Finance, IT, or Academic",
-                onClick = onOpenHelpDesk,
-            )
-            ExpressiveActionTile(
-                shape = expressiveSegmentedShape(idx++, supportCount),
-                icon = Icons.Outlined.BugReport,
-                iconContainer = if (recentErrorCount > 0) colors.errorContainer else colors.surfaceContainerHigh,
-                iconTint = if (recentErrorCount > 0) colors.onErrorContainer else colors.onSurfaceVariant,
-                title = "Connection & error log",
-                subtitle = if (recentErrorCount > 0) {
-                    "$recentErrorCount recent ${if (recentErrorCount == 1) "error" else "errors"} · Inspect endpoints & server details"
+                shape = expressiveSegmentedShape(0, serverCount),
+                icon = Icons.Outlined.Dns,
+                iconContainer = colors.secondaryContainer,
+                iconTint = colors.onSecondaryContainer,
+                title = institution.name,
+                subtitle = if (institution.isDemo) {
+                    "Built-in preview campus · ${institution.capabilities.size} capabilities"
                 } else {
-                    "Inspect recent server responses & network diagnostics"
+                    "${institution.subtitle} · ${institution.capabilities.size} capabilities"
                 },
-                onClick = onOpenErrorLog,
-                trailing = if (recentErrorCount > 0) {
+                onClick = if (canChangeServer) onOpenServerConnect else null,
+                trailing = if (canChangeServer) {
                     {
-                        StatusPill(
-                            text = recentErrorCount.toString(),
-                            tone = StatusTone.Error,
+                        ExpressiveMiniActionPill(
+                            text = "Switch",
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            onClick = onOpenServerConnect,
                         )
                     }
                 } else {
                     null
                 },
             )
-            ExpressiveActionTile(
-                shape = expressiveSegmentedShape(idx++, supportCount),
-                icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                iconContainer = colors.surfaceContainerHigh,
-                iconTint = colors.onSurfaceVariant,
-                title = "Help & support",
-                subtitle = "Registrar & IT helpdesk contacts",
-                onClick = { onOpenDialog(ProfileDialog.Support) },
-            )
-            ExpressiveActionTile(
-                shape = expressiveSegmentedShape(idx++, supportCount),
-                icon = Icons.Outlined.PrivacyTip,
-                iconContainer = colors.surfaceContainerHigh,
-                iconTint = colors.onSurfaceVariant,
-                title = "Privacy",
-                subtitle = "What stays on this device",
-                onClick = { onOpenDialog(ProfileDialog.Privacy) },
-            )
-            if (hasUpdates) {
+            if (showSyncRows) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = expressiveSegmentedShape(1, serverCount),
+                    color = colors.surfaceContainerLow,
+                ) {
+                    KoSwitchRow(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "Offline-only mode",
+                        subtitle = if (offlineOnlyMode) {
+                            "Serving cached records only — network calls paused"
+                        } else {
+                            "Use cached data without contacting ${institution.subtitle}"
+                        },
+                        checked = offlineOnlyMode,
+                        onCheckedChange = onOfflineModeChange,
+                    )
+                }
                 ExpressiveActionTile(
-                    shape = expressiveSegmentedShape(idx++, supportCount),
-                    icon = Icons.Outlined.SystemUpdate,
-                    iconContainer = colors.primaryContainer,
-                    iconTint = colors.onPrimaryContainer,
-                    title = "App updates",
-                    subtitle = "v${appVersionName.ifBlank { "1.0" }} · Check GitHub releases",
-                    onClick = onCheckForUpdates,
+                    shape = expressiveSegmentedShape(2, serverCount),
+                    icon = Icons.Outlined.Sync,
+                    iconContainer = colors.surfaceContainerHigh,
+                    iconTint = colors.onSurfaceVariant,
+                    title = "Sync campus data now",
+                    subtitle = lastSyncedAt?.let { "Last synced: $it" } ?: "Tap to refresh records for offline use",
+                    onClick = if (!offlineOnlyMode) onSyncNow else null,
                 )
             }
-            val cleanAppVer = appVersionName.trim().trimStart('v', 'V').ifBlank { "1.0" }
-            val cleanServerVer = serverVersionName?.trim()?.trimStart('v', 'V')?.takeIf { it.isNotEmpty() }
-            val aboutSubtitle = if (!institution.isDemo && cleanServerVer != null) {
-                "App v$cleanAppVer · Server v$cleanServerVer · Release notes"
-            } else {
-                "App v$cleanAppVer · Server info & release notes"
-            }
-            ExpressiveActionTile(
-                shape = expressiveSegmentedShape(idx, supportCount),
-                icon = Icons.Outlined.Info,
-                iconContainer = colors.surfaceContainerHigh,
-                iconTint = colors.onSurfaceVariant,
-                title = "About ${institution.name}",
-                subtitle = aboutSubtitle,
-                onClick = { onOpenDialog(ProfileDialog.About) },
-            )
         }
-    }
-
-    Button(
-        onClick = onSignOutRequest,
-        shapes = ButtonDefaults.shapesFor(52.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.errorContainer,
-            contentColor = colors.onErrorContainer,
-        ),
-        contentPadding = PaddingValues(vertical = 15.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.Logout,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text("Sign out", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 

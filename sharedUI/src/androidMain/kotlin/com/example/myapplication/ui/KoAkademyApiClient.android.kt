@@ -67,6 +67,7 @@ import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.Payment
+import com.example.myapplication.portal.PaymentAllocationItem
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.RosterStanding
@@ -79,13 +80,16 @@ import com.example.myapplication.portal.StudentEnrollmentPeriod
 import com.example.myapplication.portal.StudentEnrollmentState
 import com.example.myapplication.portal.StudentEnrollmentStatus
 import com.example.myapplication.portal.StudentEnrollmentStep
+import com.example.myapplication.portal.StudentHoldItem
 import com.example.myapplication.portal.StudentLastTermSummary
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import com.example.myapplication.server.isSecureOrLocalUrl
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -115,14 +119,39 @@ internal data class ApiHttpResponse(
     val readTimeoutSec: Int = 20,
 )
 
+internal fun readBoundedBytes(
+    stream: InputStream,
+    maxBytes: Int = 25 * 1024 * 1024,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read == -1) break
+        total += read
+        if (total > maxBytes) {
+            throw IOException("Response exceeded safe size limit ($maxBytes bytes).")
+        }
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
+internal fun readBoundedUtf8(
+    stream: InputStream,
+    maxBytes: Int = 4 * 1024 * 1024,
+): String = readBoundedBytes(stream, maxBytes).toString(Charsets.UTF_8)
+
 internal fun logApiDiagnostic(error: KoApiError) {
     runCatching {
+        val sanitizedRequest = error.requestLabel?.substringBefore('?')
         val summary = buildString {
             append(error.statusBadgeLabel)
-            error.requestLabel?.let { append(" | ").append(it) }
+            sanitizedRequest?.let { append(" | ").append(it) }
             error.durationMs?.let { append(" | ").append(it).append("ms") }
             error.requestId?.let { append(" | reqId=").append(it) }
-            append(" | ").append(error.detail)
+            append(" | category=").append(error.category.name)
             error.serverException?.let { append(" | exc=").append(it) }
         }
         Log.w(API_LOG_TAG, summary)
@@ -2150,20 +2179,33 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     fun KoJson.Obj.optLong(key: String): Long? =
         optCleanStr(key)?.toLongOrNull()
 
-    fun parsePaymentRow(p: KoJson.Obj): Payment = Payment(
-        date = p.str("date").orEmpty(),
-        method = p.str("method").orEmpty(),
-        reference = p.str("reference").orEmpty(),
-        amount = p.str("amount").orEmpty(),
-        transactionId = p.optLong("transaction_id") ?: p.optLong("id"),
-        description = p.optCleanStr("description"),
-        status = p.optCleanStr("status") ?: "Posted",
-        originChannel = p.optCleanStr("origin_channel"),
-        originLabel = p.optCleanStr("origin_label"),
-        cashierName = p.optCleanStr("cashier_name"),
-        officialReceiptAvailable = p.bool("official_receipt_available", false),
-        officialReceiptDocumentNumber = p.optCleanStr("official_receipt_document_number"),
-    )
+    fun parsePaymentRow(p: KoJson.Obj): Payment {
+        val allocations = p.arr("allocations").filterIsInstance<KoJson.Obj>().mapNotNull { alloc ->
+            val label = alloc.optCleanStr("label") ?: return@mapNotNull null
+            val amountStr = alloc.optCleanStr("amount") ?: return@mapNotNull null
+            PaymentAllocationItem(
+                label = label,
+                amount = amountStr,
+                amountValue = alloc.double("amount_value", 0.0),
+                notes = alloc.optCleanStr("notes"),
+            )
+        }
+        return Payment(
+            date = p.str("date").orEmpty(),
+            method = p.str("method").orEmpty(),
+            reference = p.str("reference").orEmpty(),
+            amount = p.str("amount").orEmpty(),
+            transactionId = p.optLong("transaction_id") ?: p.optLong("id"),
+            description = p.optCleanStr("description"),
+            status = p.optCleanStr("status") ?: "Posted",
+            originChannel = p.optCleanStr("origin_channel"),
+            originLabel = p.optCleanStr("origin_label"),
+            cashierName = p.optCleanStr("cashier_name"),
+            officialReceiptAvailable = p.bool("official_receipt_available", false),
+            officialReceiptDocumentNumber = p.optCleanStr("official_receipt_document_number"),
+            allocations = allocations,
+        )
+    }
 
     val financeEnabled = data.bool("finance_enabled", finance?.bool("enabled", true) ?: true)
     val financeCurrency = finance?.optCleanStr("currency") ?: "₱"
@@ -2184,11 +2226,17 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             FeeItem(f.str("label").orEmpty(), f.str("amount").orEmpty())
         }
         val termInstallments = t.arr("installments").filterIsInstance<KoJson.Obj>().map { inst ->
+            val amtVal = inst.double("amount_value", 0.0)
+            val isPaid = inst.bool("paid", false)
+            val paidAmt = inst.double("paid_amount", if (isPaid) amtVal else 0.0).coerceAtLeast(0.0)
+            val remAmt = inst.double("remaining_amount", if (isPaid) 0.0 else (amtVal - paidAmt).coerceAtLeast(0.0)).coerceAtLeast(0.0)
             InstallmentItem(
                 label = inst.str("label")?.trim()?.ifEmpty { "Installment" } ?: "Installment",
                 amount = inst.str("amount")?.trim().orEmpty(),
-                amountValue = inst.double("amount_value", 0.0),
-                paid = inst.bool("paid", false),
+                amountValue = amtVal,
+                paid = isPaid,
+                paidAmount = paidAmt,
+                remainingAmount = remAmt,
             )
         }
         val termPayments = t.arr("payments").filterIsInstance<KoJson.Obj>().map { p ->
@@ -2198,6 +2246,8 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         val paid = t.double("tuition_paid", 0.0)
         val balAmt = t.double("tuition_balance_amount", (total - paid).coerceAtLeast(0.0))
         val creditAmt = t.double("credit_amount", 0.0).coerceAtLeast(0.0)
+        val termDownpayment = t.double("downpayment", 0.0).coerceAtLeast(0.0)
+        val termGradeClearance = t.obj("grade_clearance")
         val discountPct = t.int("discount_percent", t.double("discount", 0.0).toInt()).coerceIn(0, 100)
         BillingTerm(
             id = t.str("id")?.trim()?.ifEmpty { "term-$idx" } ?: "term-$idx",
@@ -2222,6 +2272,10 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             tuitionDue = t.str("tuition_due")?.trim()?.ifEmpty { "Up to date" } ?: "Up to date",
             creditAmount = creditAmt,
             creditFormatted = t.optCleanStr("credit") ?: creditAmt.takeIf { it > 0.009 }?.let { formatCurrency(it, termCurrency) },
+            downpayment = termDownpayment,
+            needsFinanceReview = t.bool("needs_finance_review", false),
+            gradeClearanceCleared = termGradeClearance?.let { it.bool("cleared", false) },
+            gradeClearanceRemarks = termGradeClearance?.optCleanStr("remarks"),
             discountPercent = discountPct,
             discountAmount = t.double("discount_amount", 0.0).coerceAtLeast(0.0),
             discountName = t.optCleanStr("discount_name"),
@@ -2258,6 +2312,20 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val holdNote = data.str("hold_note")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
+    val activeHolds = data.arr("active_holds").filterIsInstance<KoJson.Obj>().mapNotNull { h ->
+        val title = h.optCleanStr("title") ?: return@mapNotNull null
+        StudentHoldItem(
+            id = h.optLong("id") ?: 0L,
+            office = h.optCleanStr("office") ?: "campus",
+            officeLabel = h.optCleanStr("office_label") ?: "Campus",
+            title = title,
+            reason = h.optCleanStr("reason").orEmpty(),
+            severity = h.optCleanStr("severity") ?: "warning",
+            blocksEnrollment = h.bool("blocks_enrollment", false),
+            blocksGradeRelease = h.bool("blocks_grade_release", false),
+        )
+    }
+    val topGradeClearance = finance?.obj("grade_clearance")
     val serverTermGwa = data.str("term_gwa")?.trim()?.takeIf {
         it.isNotEmpty() && !it.equals("null", ignoreCase = true)
     }
@@ -2290,13 +2358,23 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         ?: enrollmentStatus.lastCompletedTerm?.termLabel
     val termGwaIsHistorical = data.bool("term_gwa_is_historical", false)
 
+    val todayFromDevice = when (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)) {
+        java.util.Calendar.MONDAY -> ClassDay.Mon
+        java.util.Calendar.TUESDAY -> ClassDay.Tue
+        java.util.Calendar.WEDNESDAY -> ClassDay.Wed
+        java.util.Calendar.THURSDAY -> ClassDay.Thu
+        java.util.Calendar.FRIDAY -> ClassDay.Fri
+        java.util.Calendar.SATURDAY -> ClassDay.Sat
+        else -> ClassDay.Mon
+    }
+
     return StudentPortalData(
         term = data.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         program = student?.str("program")?.trim()?.ifEmpty { "Enrolled Program" } ?: "Enrolled Program",
         yearLevel = student?.str("year_level")?.trim()?.ifEmpty { "Student" } ?: "Student",
         section = student?.str("section")?.trim()?.ifEmpty { if (isEnrolledCurrentTerm) "Section A" else "Not Enrolled" }
             ?: if (isEnrolledCurrentTerm) "Section A" else "Not Enrolled",
-        today = firstSessionDayOrDefault(courses.flatMap { it.sessions }),
+        today = todayFromDevice,
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
         tuitionPaid = finance?.double("tuition_paid", 0.0) ?: 0.0,
@@ -2308,6 +2386,10 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         announcements = announcements,
         termWeek = data.int("term_week", 12),
         termWeeks = data.int("term_weeks", 18),
+        schoolYear = data.optCleanStr("school_year").orEmpty(),
+        semester = data.int("semester", 1).coerceAtLeast(1),
+        termStartDate = data.optCleanStr("term_start_date"),
+        termEndDate = data.optCleanStr("term_end_date"),
         monthLabel = data.str("month_label")?.trim()?.ifEmpty { "October" } ?: "October",
         termShort = data.str("term_short")?.trim()?.ifEmpty { "Current semester" } ?: "Current semester",
         dayDates = if (parsedDayDates.isNotEmpty()) parsedDayDates else StudentPortalData(
@@ -2317,6 +2399,7 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             announcements = emptyList(),
         ).dayDates,
         holdNote = holdNote,
+        activeHolds = activeHolds,
         checklist = checklist,
         billingTerms = billingTerms,
         serverTermGwa = serverTermGwa,
@@ -2325,6 +2408,10 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         currencySymbol = financeCurrency,
         creditAmount = (finance?.double("credit_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
         creditFormatted = finance?.optCleanStr("credit"),
+        downpayment = (finance?.double("downpayment", 0.0) ?: 0.0).coerceAtLeast(0.0),
+        needsFinanceReview = finance?.bool("needs_finance_review", false) ?: false,
+        gradeClearanceCleared = topGradeClearance?.let { it.bool("cleared", false) },
+        gradeClearanceRemarks = topGradeClearance?.optCleanStr("remarks"),
         discountPercent = (finance?.int("discount_percent", 0) ?: 0).coerceIn(0, 100),
         discountAmount = (finance?.double("discount_amount", 0.0) ?: 0.0).coerceAtLeast(0.0),
         discountName = finance?.optCleanStr("discount_name"),
@@ -2337,6 +2424,7 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         previousTermLabel = previousTermLabel,
         previousTermCourses = previousTermCourses,
         termGwaIsHistorical = termGwaIsHistorical,
+        avatarUrl = student?.optCleanStr("avatar_url"),
     )
 }
 
@@ -2952,6 +3040,7 @@ internal fun executeApiRequest(
         val startedAt = System.currentTimeMillis()
         val timestamp = currentTimestampLabel()
         var conn: HttpURLConnection? = null
+        var completedCleanly = false
         try {
             val originUrl = URL(endpoint)
             var currentUrl = originUrl
@@ -3029,6 +3118,8 @@ internal fun executeApiRequest(
             val retryAfter = activeConn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
 
             if (code == 304) {
+                runCatching { activeConn.inputStream?.close() }
+                completedCleanly = true
                 return ApiHttpResponse(
                     code = 304,
                     etag = etag ?: ifNoneMatch,
@@ -3044,7 +3135,8 @@ internal fun executeApiRequest(
                 )
             }
             val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val text = stream?.use { readBoundedUtf8(it) }.orEmpty()
+            completedCleanly = true
             return ApiHttpResponse(
                 code = code,
                 body = text,
@@ -3102,7 +3194,9 @@ internal fun executeApiRequest(
                 readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
             )
         } finally {
-            conn?.disconnect()
+            if (!completedCleanly) {
+                conn?.disconnect()
+            }
         }
     }
     return lastResponse ?: ApiHttpResponse(code = -1, error = "Request failed", method = method, endpoint = endpoint)
@@ -3148,15 +3242,26 @@ internal fun executeMultiFileMultipartApiRequest(
     connectTimeoutMs: Int = 15_000,
     readTimeoutMs: Int = 45_000,
 ): ApiHttpResponse {
+    if (!isSecureOrLocalUrl(endpoint)) {
+        return ApiHttpResponse(
+            code = -1,
+            error = "Blocked insecure HTTP upload to non-local host. HTTPS is required.",
+            method = "POST",
+            endpoint = endpoint,
+            exceptionClass = "SecurityException",
+            readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+        )
+    }
     val startedAt = System.currentTimeMillis()
     val timestamp = currentTimestampLabel()
     val boundary = "----KoAkademyUpload${System.currentTimeMillis()}${System.nanoTime()}"
     var conn: HttpURLConnection? = null
+    var completedCleanly = false
     return try {
         conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             setRequestProperty("Accept", "application/json")
@@ -3216,7 +3321,8 @@ internal fun executeMultiFileMultipartApiRequest(
             .firstNotNullOfOrNull { header -> conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() } }
         val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.takeIf { it.isNotEmpty() }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val text = stream?.use { readBoundedUtf8(it) }.orEmpty()
+        completedCleanly = true
 
         ApiHttpResponse(
             code = code,
@@ -3245,7 +3351,9 @@ internal fun executeMultiFileMultipartApiRequest(
             readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
         )
     } finally {
-        conn?.disconnect()
+        if (!completedCleanly) {
+            conn?.disconnect()
+        }
     }
 }
 
@@ -3255,33 +3363,81 @@ internal fun executeBinaryGetRequest(
     connectTimeoutMs: Int = 12_000,
     readTimeoutMs: Int = 35_000,
 ): BinaryHttpResponse {
+    if (!isSecureOrLocalUrl(endpoint)) {
+        return BinaryHttpResponse(
+            code = -1,
+            errorResponse = ApiHttpResponse(
+                code = -1,
+                error = "Blocked insecure HTTP download from non-local host. HTTPS is required.",
+                method = "GET",
+                endpoint = endpoint,
+                exceptionClass = "SecurityException",
+                readTimeoutSec = (readTimeoutMs / 1000).coerceAtLeast(1),
+            ),
+        )
+    }
     val startedAt = System.currentTimeMillis()
     val timestamp = currentTimestampLabel()
     var conn: HttpURLConnection? = null
+    var completedCleanly = false
+    fun effectivePort(u: URL): Int = if (u.port != -1) u.port else u.defaultPort
+
     return try {
-        conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            setRequestProperty("Accept", "*/*")
-            setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
-            setRequestProperty("X-KoAkademy-Client", "android")
-            setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
-            setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
-            setRequestProperty("Authorization", "Bearer $bearerToken")
+        val originUrl = URL(endpoint)
+        var currentUrl = originUrl
+        var sendAuth = bearerToken.isNotBlank()
+        var code = -1
+
+        // Follow at most 3 HTTPS/local redirects; strip Bearer Authorization on any cross-origin
+        // hop (e.g., presigned R2/S3 storage URLs) or redirect leaving /api/.
+        for (hop in 0..3) {
+            conn?.disconnect()
+            val activeConn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("User-Agent", "KoAkademyMobile/$koClientAppVersion")
+                setRequestProperty("X-KoAkademy-Client", "android")
+                setRequestProperty("X-KoAkademy-App-Version", koClientAppVersion)
+                setRequestProperty("X-KoAkademy-App-Variant", koClientAppVariant)
+                if (sendAuth && bearerToken.isNotBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+            }
+            conn = activeConn
+            code = activeConn.responseCode
+
+            val isRedirect = code in 301..303 || code == 307 || code == 308
+            if (!isRedirect || hop == 3) break
+
+            val loc = activeConn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() } ?: break
+            val nextUrl = URL(currentUrl, loc)
+            if (!isSecureOrLocalUrl(nextUrl.toString())) {
+                break
+            }
+            val sameOrigin = nextUrl.protocol.equals(originUrl.protocol, ignoreCase = true) &&
+                nextUrl.host.equals(originUrl.host, ignoreCase = true) &&
+                effectivePort(nextUrl) == effectivePort(originUrl)
+            if (!sameOrigin || !nextUrl.path.startsWith("/api/", ignoreCase = true)) {
+                sendAuth = false
+            }
+            currentUrl = nextUrl
         }
-        val code = conn.responseCode
+
+        val activeConn = conn ?: throw IOException("No connection opened")
         val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
-        val contentType = conn.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
-        val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() }
-        val httpReason = runCatching { conn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val contentType = activeConn.contentType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
+        val finalUrl = activeConn.url?.toString()?.takeIf { it.isNotBlank() }
+        val httpReason = runCatching { activeConn.responseMessage }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val requestId = listOf("X-Request-Id", "X-Correlation-Id", "CF-Ray")
-            .firstNotNullOfOrNull { header -> conn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() } }
+            .firstNotNullOfOrNull { header -> activeConn.getHeaderField(header)?.trim()?.takeIf { it.isNotEmpty() } }
 
         if (code in 200..299) {
-            val bytes = conn.inputStream.use { it.readBytes() }
-            val disposition = conn.getHeaderField("Content-Disposition")
+            val bytes = activeConn.inputStream.use { readBoundedBytes(it, maxBytes = 25 * 1024 * 1024) }
+            completedCleanly = true
+            val disposition = activeConn.getHeaderField("Content-Disposition")
             val parsedName = disposition?.let { header ->
                 Regex("""filename\*?=(?:UTF-8''|")?([^";\r\n]+)""", RegexOption.IGNORE_CASE)
                     .find(header)
@@ -3290,7 +3446,7 @@ internal fun executeBinaryGetRequest(
                     ?.trim()
                     ?.trim('"')
             }
-            val documentNumber = conn.getHeaderField("X-Document-Number")
+            val documentNumber = activeConn.getHeaderField("X-Document-Number")
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
             BinaryHttpResponse(
@@ -3301,7 +3457,8 @@ internal fun executeBinaryGetRequest(
                 documentNumber = documentNumber,
             )
         } else {
-            val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val errBody = activeConn.errorStream?.use { readBoundedUtf8(it) }.orEmpty()
+            completedCleanly = true
             BinaryHttpResponse(
                 code = code,
                 contentType = contentType,
@@ -3336,6 +3493,8 @@ internal fun executeBinaryGetRequest(
             ),
         )
     } finally {
-        conn?.disconnect()
+        if (!completedCleanly) {
+            conn?.disconnect()
+        }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import com.example.myapplication.server.isSecureOrLocalUrl
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -47,8 +48,12 @@ import kotlinx.coroutines.withContext
 private const val MAX_IMAGE_DIMENSION_PX = 1600
 private const val PHOTO_COMPRESS_THRESHOLD_BYTES = 1_200_000L
 
-private object RemotePhotoCache {
-    private val memoryCache = object : LruCache<String, Bitmap>(24) {}
+internal object RemotePhotoCache {
+    private const val MAX_MEMORY_CACHE_KB = 20 * 1024
+    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
 
     fun keyFor(url: String, cacheKey: String?, isPrivate: Boolean): String =
         "${if (isPrivate) "priv" else "pub"}|$url|${cacheKey.orEmpty()}"
@@ -57,6 +62,10 @@ private object RemotePhotoCache {
 
     fun putMemory(key: String, bitmap: Bitmap) {
         memoryCache.put(key, bitmap)
+    }
+
+    fun clearMemory() {
+        memoryCache.evictAll()
     }
 
     private fun diskFile(context: Context, key: String): File {
@@ -568,24 +577,58 @@ private fun fetchRemoteBitmap(
     cacheKey: String,
     allowDiskCache: Boolean,
 ): Bitmap? {
+    if (!isSecureOrLocalUrl(url)) return null
     var conn: HttpURLConnection? = null
+    var completedCleanly = false
+    fun effectivePort(u: URL): Int = if (u.port != -1) u.port else u.defaultPort
+
     return try {
-        conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 20_000
-            setRequestProperty("Accept", "image/*, */*;q=0.8")
-            setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
-            setRequestProperty("X-KoAkademy-Client", "android")
-            setRequestProperty("X-KoAkademy-App-Version", currentKoClientAppVersion())
-            setRequestProperty("X-KoAkademy-App-Variant", currentKoClientAppVariant())
-            if (!bearerToken.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer $bearerToken")
+        val originUrl = URL(url)
+        var currentUrl = originUrl
+        var sendAuth = !bearerToken.isNullOrBlank()
+        var code = -1
+
+        for (hop in 0..3) {
+            conn?.disconnect()
+            val activeConn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 20_000
+                setRequestProperty("Accept", "image/*, */*;q=0.8")
+                setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
+                setRequestProperty("X-KoAkademy-Client", "android")
+                setRequestProperty("X-KoAkademy-App-Version", currentKoClientAppVersion())
+                setRequestProperty("X-KoAkademy-App-Variant", currentKoClientAppVariant())
+                if (sendAuth && !bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
             }
+            conn = activeConn
+            code = activeConn.responseCode
+
+            val isRedirect = code in 301..303 || code == 307 || code == 308
+            if (!isRedirect || hop == 3) break
+
+            val loc = activeConn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() } ?: break
+            val nextUrl = URL(currentUrl, loc)
+            if (!isSecureOrLocalUrl(nextUrl.toString())) return null
+            val sameOrigin = nextUrl.protocol.equals(originUrl.protocol, ignoreCase = true) &&
+                nextUrl.host.equals(originUrl.host, ignoreCase = true) &&
+                effectivePort(nextUrl) == effectivePort(originUrl)
+            if (!sameOrigin || !nextUrl.path.startsWith("/api/", ignoreCase = true)) {
+                sendAuth = false
+            }
+            currentUrl = nextUrl
         }
-        if (conn.responseCode !in 200..299) return null
-        val bytes = conn.inputStream.use { it.readBytes() }
+
+        val activeConn = conn ?: return null
+        if (code !in 200..299) {
+            runCatching { activeConn.errorStream?.close() }
+            return null
+        }
+        val bytes = activeConn.inputStream.use { readBoundedBytes(it, maxBytes = 15 * 1024 * 1024) }
+        completedCleanly = true
         if (bytes.isEmpty()) return null
         val bmp = decodeSampledBitmap(bytes, maxDimension = 1280) ?: return null
         RemotePhotoCache.putMemory(cacheKey, bmp)
@@ -596,7 +639,9 @@ private fun fetchRemoteBitmap(
     } catch (_: Throwable) {
         null
     } finally {
-        conn?.disconnect()
+        if (!completedCleanly) {
+            conn?.disconnect()
+        }
     }
 }
 

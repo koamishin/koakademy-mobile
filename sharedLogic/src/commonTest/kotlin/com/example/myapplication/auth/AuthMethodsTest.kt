@@ -103,6 +103,10 @@ class AuthMethodsTest {
         assertTrue(serverUrlsMatchCampus("http://portal.stjude.edu.ph", "https://portal.stjude.edu.ph"))
         assertFalse(serverUrlsMatchCampus("https://other.school.edu", "https://portal.stjude.edu.ph"))
         assertFalse(serverUrlsMatchCampus("https://portal.stjude.edu.ph:8443", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("https://evilportal.stjude.edu.ph", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("https://portal.stjude.edu.ph.evil.com", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("https://portal.stjude.edu.ph@evil.com", "https://portal.stjude.edu.ph"))
+        assertFalse(serverUrlsMatchCampus("javascript://portal.stjude.edu.ph", "https://portal.stjude.edu.ph"))
     }
 
     @Test

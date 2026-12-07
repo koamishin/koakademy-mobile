@@ -302,20 +302,25 @@ fun LoginScreen(
             }
 
             else -> {
-                scope.launch {
-                    isAuthenticating = true
-                    authError = null
+                val pkceVerifier = PendingSocialPkceStore.consume(institution.serverUrl)
+                if (pkceVerifier.isNullOrBlank()) {
+                    authError = "This sign-in callback expired or wasn't started from this device. Please tap Continue with provider again."
                     authApiError = null
-                    try {
-                        val pkceVerifier = PendingSocialPkceStore.consume(institution.serverUrl)
-                val result = exchangeSocialAuthCode(
-                    serverUrl = institution.serverUrl,
-                    code = target.code,
-                    codeVerifier = pkceVerifier,
-                )
-                        handleLoginResult(result)
-                    } finally {
-                        isAuthenticating = false
+                } else {
+                    scope.launch {
+                        isAuthenticating = true
+                        authError = null
+                        authApiError = null
+                        try {
+                            val result = exchangeSocialAuthCode(
+                                serverUrl = institution.serverUrl,
+                                code = target.code,
+                                codeVerifier = pkceVerifier,
+                            )
+                            handleLoginResult(result)
+                        } finally {
+                            isAuthenticating = false
+                        }
                     }
                 }
             }

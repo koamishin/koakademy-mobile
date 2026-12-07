@@ -86,6 +86,7 @@ internal fun searchStudentPortal(
     data: StudentPortalData,
     query: String,
     category: StudentSearchCategory = StudentSearchCategory.All,
+    maskSensitiveGrades: Boolean = false,
 ): List<StudentSearchHit> {
     val q = query.trim().lowercase()
     if (q.isEmpty()) return emptyList()
@@ -95,13 +96,21 @@ internal fun searchStudentPortal(
         val searchableCourses = if (data.courses.isNotEmpty()) data.courses else data.previousTermCourses
         val isArchiveSearch = data.courses.isEmpty() && data.previousTermCourses.isNotEmpty()
         searchableCourses.forEach { course ->
-            val hay = "${course.code} ${course.title} ${course.instructor} ${course.finalGrade}".lowercase()
+            val hay = if (maskSensitiveGrades) {
+                "${course.code} ${course.title} ${course.instructor}".lowercase()
+            } else {
+                "${course.code} ${course.title} ${course.instructor} ${course.finalGrade}".lowercase()
+            }
             if (q in hay) {
                 hits += StudentSearchHit(
                     category = StudentSearchCategory.Classes,
                     title = "${course.code} · ${course.title}",
                     subtitle = course.instructor,
-                    meta = if (isArchiveSearch) "Past · ${course.units}u" else "${course.units}u · ${course.finalGrade}",
+                    meta = when {
+                        isArchiveSearch -> "Past · ${course.units}u"
+                        maskSensitiveGrades -> "${course.units}u"
+                        else -> "${course.units}u · ${course.finalGrade}"
+                    },
                 )
             }
         }
@@ -213,13 +222,14 @@ internal fun StudentGlobalSearchSheet(
     onOpenTab: (PortalTab) -> Unit,
     onOpenDocuments: (() -> Unit)?,
     onDismiss: () -> Unit,
+    maskSensitiveGrades: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(StudentSearchCategory.All) }
 
-    val hits = remember(data, query, category) {
-        searchStudentPortal(data, query, category)
+    val hits = remember(data, query, category, maskSensitiveGrades) {
+        searchStudentPortal(data, query, category, maskSensitiveGrades = maskSensitiveGrades)
     }
 
     ModalBottomSheet(

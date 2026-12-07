@@ -3,6 +3,7 @@ package com.example.myapplication.ui
 import android.app.job.JobParameters
 import android.app.job.JobService
 import com.example.myapplication.server.buildNtfyPollUrl
+import com.example.myapplication.server.isSecureOrLocalUrl
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,17 +68,19 @@ internal data class NtfyMessage(
 )
 
 internal fun pollNtfyJsonLines(pollUrl: String): List<NtfyMessage> {
+    if (!isSecureOrLocalUrl(pollUrl)) return emptyList()
     var conn: HttpURLConnection? = null
     return try {
         conn = (URL(pollUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 5_000
             readTimeout = 5_000
             setRequestProperty("Accept", "application/x-ndjson, application/json")
             setRequestProperty("User-Agent", "KoAkademyMobile/${currentKoClientAppVersion()}")
         }
         if (conn.responseCode !in 200..299) return emptyList()
-        val raw = conn.inputStream.bufferedReader().use { it.readText() }
+        val raw = conn.inputStream.use { readBoundedUtf8(it, maxBytes = 512 * 1024) }
         parseNtfyNdjson(raw)
     } catch (_: Exception) {
         emptyList()
@@ -111,10 +114,12 @@ private fun parseNtfyNdjson(ndjson: String): List<NtfyMessage> {
 }
 
 private fun checkEndpointReachable(url: String): Boolean {
+    if (!isSecureOrLocalUrl(url)) return false
     var conn: HttpURLConnection? = null
     return try {
         conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 4_000
             readTimeout = 4_000
         }

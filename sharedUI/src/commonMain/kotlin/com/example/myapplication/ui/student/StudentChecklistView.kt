@@ -145,7 +145,23 @@ fun StudentChecklistView(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var expandedSubjectKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var collapsedSemesterKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val initialCollapsedKeys = remember(checklist.years) {
+        if (checklist.years.size <= 1) {
+            emptyList()
+        } else {
+            val activeYear = checklist.years.firstOrNull { yg ->
+                yg.semesters.any { sg ->
+                    sg.subjects.any { it.status == ChecklistSubjectStatus.InProgress }
+                }
+            }?.year ?: checklist.years.maxOfOrNull { it.year }
+            checklist.years
+                .filter { it.year != activeYear }
+                .flatMap { yg -> yg.semesters.map { sg -> "${yg.year}-${sg.semester}" } }
+        }
+    }
+    var collapsedSemesterKeys by rememberSaveable(checklist.years.size) {
+        mutableStateOf(initialCollapsedKeys)
+    }
 
     val summary = checklist.summary
     val remainingCount = summary.notCompletedSubjects + summary.failedSubjects + summary.droppedSubjects
@@ -285,6 +301,7 @@ fun StudentChecklistView(
                     },
                 )
             } else {
+                val forceExpanded = activeState.query.isNotEmpty() || activeState.status != ChecklistStatusFilter.All || activeState.year != null
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     visibleGroups.forEachIndexed { idx, (yearGroup, semGroup) ->
                         val semKey = "${yearGroup.year}-${semGroup.semester}"
@@ -293,7 +310,7 @@ fun StudentChecklistView(
                                 yearGroup = yearGroup,
                                 semesterGroup = semGroup,
                                 showYearPrefix = activeState.year == null && checklist.years.size > 1,
-                                collapsed = semKey in collapsedSemesterKeys,
+                                collapsed = !forceExpanded && (semKey in collapsedSemesterKeys),
                                 onToggleCollapse = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     collapsedSemesterKeys = if (semKey in collapsedSemesterKeys) {

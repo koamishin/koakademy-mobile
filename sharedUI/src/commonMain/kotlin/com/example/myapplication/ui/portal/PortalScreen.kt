@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.auth.AppPreferences
+import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.portal.AdminApprovalItem
 import com.example.myapplication.portal.AdminApprovalStatus
 import com.example.myapplication.portal.AdminBroadcastItem
@@ -136,6 +138,7 @@ import com.example.myapplication.ui.faculty.FacultyInboxScreen
 import com.example.myapplication.ui.profile.StudentHelpDeskSheet
 import com.example.myapplication.ui.student.StudentContinuingEnrollmentSheet
 import com.example.myapplication.ui.student.StudentFinanceScreen
+import com.example.myapplication.ui.student.StudentGlobalSearchSheet
 import com.example.myapplication.ui.student.StudentGradesScreen
 import com.example.myapplication.ui.student.StudentHomeScreen
 import com.example.myapplication.ui.student.StudentScheduleScreen
@@ -376,6 +379,7 @@ fun PortalScreen(
     localAvatarBytes: ByteArray? = null,
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    preferences: AppPreferences = remember { InMemoryAppPreferences() },
     biometricLockEnabled: Boolean = false,
     notifyClassesEnabled: Boolean = true,
     onBiometricLockChange: (Boolean) -> Unit = {},
@@ -443,6 +447,7 @@ fun PortalScreen(
         selectedTab == PortalTab.AdminApprovals
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
+    var showStudentGlobalSearch by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
     var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -567,6 +572,32 @@ fun PortalScreen(
         )
     }
 
+    // Automatically reconcile synced device calendar events whenever the student schedule changes
+    LaunchedEffect(account.role, studentData, preferences.calendarAutoSyncEnabled) {
+        if (account.role != PortalRole.Student) return@LaunchedEffect
+        if (!preferences.calendarAutoSyncEnabled || !platformActions.hasCalendarPermission()) return@LaunchedEffect
+        val series = buildStudentRecurringSeries(studentData)
+        if (series.isEmpty()) return@LaunchedEffect
+        val termKey = studentScheduleTermKey(studentData)
+        val scheduleHash = computeStudentScheduleSyncHash(studentData)
+        if (preferences.calendarSyncedTermKey == termKey && preferences.calendarSyncedHash == scheduleHash) {
+            return@LaunchedEffect
+        }
+        platformActions.syncSemesterScheduleToCalendar(
+            termKey = termKey,
+            termLabel = studentData.term,
+            series = series,
+            targetCalendarId = preferences.calendarTargetId.takeIf { it > 0L },
+            reminderMinutes = preferences.calendarReminderMinutes,
+            termStartDateIso = studentData.termStartDate,
+        ).onSuccess { summary ->
+            preferences.calendarTargetId = summary.calendarId
+            preferences.calendarSyncedTermKey = termKey
+            preferences.calendarSyncedHash = scheduleHash
+            preferences.calendarLastSyncedLabel = summary.syncedAtLabel
+        }
+    }
+
     LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifState.pusherConfig) {
         if (!isLiveNotifications || authToken.isNullOrBlank() || !notifState.pusherConfig.isUsable) {
             notifState.pusherState = PusherConnectionState.Disabled
@@ -614,11 +645,7 @@ fun PortalScreen(
         )
     }
 
-    DisposableEffect(platformActions, biometricLockEnabled, isSensitiveTab) {
-        val secure = biometricLockEnabled && isSensitiveTab
-        platformActions.setSecureWindow(secure)
-        onDispose { platformActions.setSecureWindow(false) }
-    }
+    val privacyLocked = biometricLockEnabled && !portalState.sensitiveAreaUnlocked
     val pendingAdminApprovals = portalState.applyAdminApprovals(adminData.approvals)
         .count { it.status == AdminApprovalStatus.Pending }
     val openAdminTickets = portalState.applyAdminTicketOverrides(adminData.tickets)
@@ -840,7 +867,8 @@ fun PortalScreen(
                         offlineOnlyMode = offlineOnlyMode,
                         onToggleOfflineMode = onToggleOfflineMode,
                         onRetrySync = onRetrySync,
-                        onOpenCampusId = { showCampusId = true },
+                        onOpenCampusId = if (account.role == PortalRole.Student) null else ({ showCampusId = true }),
+                        onOpenSearch = if (account.role == PortalRole.Student) ({ showStudentGlobalSearch = true }) else null,
                         unreadNotificationCount = notifState.unreadCount,
                         onOpenNotifications = {
                             notifState.dismissStatus()
@@ -969,7 +997,10 @@ fun PortalScreen(
                                     adminData = adminData,
                                     authToken = authToken,
                                     institution = institution,
+                                    preferences = preferences,
+                                    isLiveSession = isLiveSession,
                                     portalState = portalState,
+                                    privacyLocked = privacyLocked,
                                     innerPadding = contentPadding,
                                     onOpenTab = ::openTab,
                                     onOpenFacultySection = ::openFacultySection,
@@ -980,6 +1011,7 @@ fun PortalScreen(
                                         portalState.studentFinanceOpenRequests = true
                                         openTab(PortalTab.StudentFinance)
                                     },
+                                    onOpenCampusId = { showCampusId = true },
                                     onOpenAdminPushStudio = ::openAdminPushStudio,
                                     onOpenAdminToolPage = ::openAdminToolPage,
                                     onOpenAdminTuitionQueue = { openAdminTuitionQueue() },
@@ -1224,6 +1256,24 @@ fun PortalScreen(
             onDismissStatus = notifState::dismissStatus,
             onSignInAgain = onSignInAgain,
             onDismiss = { showNotificationsSheet = false },
+        )
+    }
+
+    if (showStudentGlobalSearch && account.role == PortalRole.Student) {
+        StudentGlobalSearchSheet(
+            data = studentData,
+            maskSensitiveGrades = privacyLocked,
+            onOpenTab = { tab ->
+                showStudentGlobalSearch = false
+                openTab(tab)
+            },
+            onOpenDocuments = onOpenDocuments?.let { openDocs ->
+                {
+                    showStudentGlobalSearch = false
+                    openDocs()
+                }
+            },
+            onDismiss = { showStudentGlobalSearch = false },
         )
     }
 
@@ -1472,7 +1522,10 @@ private fun PortalSection(
     adminData: AdminPortalData,
     authToken: String?,
     institution: InstitutionBrandConfig,
+    preferences: AppPreferences,
+    isLiveSession: Boolean,
     portalState: PortalSessionState,
+    privacyLocked: Boolean = false,
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
@@ -1480,6 +1533,7 @@ private fun PortalSection(
     onOpenStudentHelpDesk: (() -> Unit)? = null,
     onStartStudentEnrollment: (() -> Unit)? = null,
     onOpenStudentFinanceRequests: () -> Unit = {},
+    onOpenCampusId: (() -> Unit)? = null,
     onOpenAdminPushStudio: (String?) -> Unit = {},
     onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
@@ -1496,11 +1550,13 @@ private fun PortalSection(
                 data = studentData,
                 innerPadding = innerPadding,
                 institution = institution,
+                privacyLocked = privacyLocked,
                 onOpenTab = onOpenTab,
                 onOpenDocuments = onOpenDocuments,
                 onOpenHelpDesk = onOpenStudentHelpDesk,
                 onStartEnrollment = onStartStudentEnrollment,
                 onOpenFinanceRequests = onOpenStudentFinanceRequests,
+                onOpenCampusId = onOpenCampusId,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(
@@ -1508,6 +1564,8 @@ private fun PortalSection(
                 innerPadding = innerPadding,
                 onStartEnrollment = onStartStudentEnrollment,
                 onOpenHelpDesk = onOpenStudentHelpDesk,
+                isLiveSession = isLiveSession,
+                preferences = preferences,
             )
 
             PortalTab.StudentGrades -> StudentGradesScreen(
