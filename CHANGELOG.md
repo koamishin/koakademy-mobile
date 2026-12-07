@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.30] - 2026-12-07
+
+### What's New
+- **alumni-mode & registrar-services**: Added dedicated **Alumni Mode**, first-class **Registrar Document & Credential Requests**, **Graduate Career Tracer**, and **Alumni Events RSVP** (`8ca5594`)
+  - **Dedicated 4-Tab Alumni Experience**: Automatically switches graduated accounts into a tailored 4-tab layout (`Home · Records · Services · Ledger`) with a celebratory Alumni Home header (`Class of YYYY`, honors, degree, GWA, and Digital Alumni ID), graduation-aware Records & Ledger views, and zero noisy active-term class/enrollment chrome
+  - **First-Class Registrar Credential Requests (`StudentAlumniServicesScreen` & `KoStudentAlumniApi`)**: Connects directly to `/api/v1/student/credential-requests` (with graceful legacy fallback) so graduates and students can request Official TOR, Diploma Replacement, Honorable Dismissal, Good Moral, Graduation Certificate, Enrollment Certification, or CHED CAV; prioritizes active `MY CREDENTIAL REQUESTS` at the top of Services; and opens a rich Detail Sheet with reference number, Registrar status, fee & Official Receipt #, estimated release date, pickup instructions, Registrar remarks, and self-service cancellation for pending requests
+  - **Career Tracer, Events RSVP & Deep-Linked Notifications**: Adds live Graduate Career & Employment Tracer updates, Alumni & Campus Events browsing with 1-tap Going/Cancel RSVP toggles and seat counts, and deep-linked in-app notification routing (`/student/services`) straight to the Services tab when the Registrar updates a request
+
 ## [v0.5.29] - 2026-12-07
 
 ### What's New
