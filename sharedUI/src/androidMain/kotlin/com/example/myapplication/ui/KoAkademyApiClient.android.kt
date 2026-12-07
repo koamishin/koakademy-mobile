@@ -73,6 +73,13 @@ import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentChecklistData
+import com.example.myapplication.portal.StudentEnrollmentBlocker
+import com.example.myapplication.portal.StudentEnrollmentJourney
+import com.example.myapplication.portal.StudentEnrollmentPeriod
+import com.example.myapplication.portal.StudentEnrollmentState
+import com.example.myapplication.portal.StudentEnrollmentStatus
+import com.example.myapplication.portal.StudentEnrollmentStep
+import com.example.myapplication.portal.StudentLastTermSummary
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import com.example.myapplication.server.isSecureOrLocalUrl
@@ -2105,33 +2112,37 @@ actual fun parseCachedStudentPortal(json: String?): StudentPortalData? {
     return parseStudentPortalFromObj(root)
 }
 
-private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
+internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val data = root.obj("data") ?: root
     val student = data.obj("student")
     val finance = data.obj("finance")
 
-    val courses = data.arr("courses").filterIsInstance<KoJson.Obj>().map { c ->
-        val sessions = c.arr("sessions").filterIsInstance<KoJson.Obj>().map { s ->
-            ClassSession(
-                day = parseClassDay(s.str("day") ?: "Mon"),
-                start = formatClockLabel(s.str("start") ?: "8:00 AM"),
-                end = formatClockLabel(s.str("end") ?: "9:00 AM"),
-                room = s.str("room")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+    fun parseCourseList(items: List<KoJson>): List<Course> =
+        items.filterIsInstance<KoJson.Obj>().map { c ->
+            val sessions = c.arr("sessions").filterIsInstance<KoJson.Obj>().map { s ->
+                ClassSession(
+                    day = parseClassDay(s.str("day") ?: "Mon"),
+                    start = formatClockLabel(s.str("start") ?: "8:00 AM"),
+                    end = formatClockLabel(s.str("end") ?: "9:00 AM"),
+                    room = s.str("room")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+                )
+            }
+            Course(
+                code = c.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE",
+                title = c.str("title")?.trim()?.ifEmpty { "Enrolled Subject" } ?: "Enrolled Subject",
+                units = c.int("units", 0).coerceAtLeast(0),
+                instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
+                sessions = sessions,
+                midtermRating = normalizeCollegeGradeLabel(c.str("midterm_rating")) ?: "—",
+                finalRating = normalizeCollegeGradeLabel(c.str("final_rating")) ?: "—",
+                finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
+                attendancePercent = c.int("attendance_percent", 100),
+                excludedFromGwa = c.bool("excluded_from_gwa", false),
             )
         }
-        Course(
-            code = c.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE",
-            title = c.str("title")?.trim()?.ifEmpty { "Enrolled Subject" } ?: "Enrolled Subject",
-            units = c.int("units", 0).coerceAtLeast(0),
-            instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
-            sessions = sessions,
-            midtermRating = normalizeCollegeGradeLabel(c.str("midterm_rating")) ?: "—",
-            finalRating = normalizeCollegeGradeLabel(c.str("final_rating")) ?: "—",
-            finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
-            attendancePercent = c.int("attendance_percent", 100),
-            excludedFromGwa = c.bool("excluded_from_gwa", false),
-        )
-    }
+
+    val courses = parseCourseList(data.arr("courses"))
+    val previousTermCourses = parseCourseList(data.arr("previous_term_courses"))
 
     fun KoJson.Obj.optCleanStr(key: String): String? =
         str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
@@ -2252,12 +2263,39 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     }
     val serverTermGradedUnits = data.int("term_graded_units", -1).takeIf { it >= 0 }
     val checklist = parseStudentChecklist(data.obj("checklist"))
+    val enrollmentStatusObj = data.obj("enrollment_status")
+    val hasModernEnrollmentState = enrollmentStatusObj != null ||
+        data.optCleanStr("enrollment_state") != null ||
+        data.fields.containsKey("is_enrolled_current_term")
+    val enrollmentStatus = if (hasModernEnrollmentState) {
+        parseStudentEnrollmentStatus(
+            statusObj = enrollmentStatusObj,
+            fallbackState = data.optCleanStr("enrollment_state"),
+            fallbackEnrolled = data.bool("is_enrolled_current_term", courses.isNotEmpty()),
+        )
+    } else {
+        StudentEnrollmentStatus(
+            state = StudentEnrollmentState.Enrolled,
+            isEnrolledCurrentTerm = true,
+            digitalIdValid = true,
+            digitalIdBadge = "Enrolled",
+        )
+    }
+    val isEnrolledCurrentTerm = if (hasModernEnrollmentState) {
+        data.bool("is_enrolled_current_term", enrollmentStatus.isEnrolledCurrentTerm)
+    } else {
+        true
+    }
+    val previousTermLabel = data.optCleanStr("previous_term_label")
+        ?: enrollmentStatus.lastCompletedTerm?.termLabel
+    val termGwaIsHistorical = data.bool("term_gwa_is_historical", false)
 
     return StudentPortalData(
         term = data.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         program = student?.str("program")?.trim()?.ifEmpty { "Enrolled Program" } ?: "Enrolled Program",
         yearLevel = student?.str("year_level")?.trim()?.ifEmpty { "Student" } ?: "Student",
-        section = student?.str("section")?.trim()?.ifEmpty { "Section A" } ?: "Section A",
+        section = student?.str("section")?.trim()?.ifEmpty { if (isEnrolledCurrentTerm) "Section A" else "Not Enrolled" }
+            ?: if (isEnrolledCurrentTerm) "Section A" else "Not Enrolled",
         today = firstSessionDayOrDefault(courses.flatMap { it.sessions }),
         courses = courses,
         tuitionTotal = finance?.double("tuition_total", 0.0) ?: 0.0,
@@ -2294,6 +2332,124 @@ private fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         adjustmentNote = finance?.optCleanStr("adjustment_note"),
         enrollmentId = finance?.optLong("enrollment_id"),
         hasAssessmentPdf = finance?.bool("has_assessment_pdf", false) ?: false,
+        isEnrolledCurrentTerm = isEnrolledCurrentTerm,
+        enrollmentStatus = enrollmentStatus,
+        previousTermLabel = previousTermLabel,
+        previousTermCourses = previousTermCourses,
+        termGwaIsHistorical = termGwaIsHistorical,
+    )
+}
+
+internal fun parseStudentEnrollmentStatus(
+    statusObj: KoJson.Obj?,
+    fallbackState: String? = null,
+    fallbackEnrolled: Boolean = true,
+): StudentEnrollmentStatus {
+    if (statusObj == null) {
+        val state = StudentEnrollmentState.fromKey(fallbackState ?: if (fallbackEnrolled) "enrolled" else "eligible")
+        return StudentEnrollmentStatus(
+            state = state,
+            isEnrolledCurrentTerm = fallbackEnrolled || state == StudentEnrollmentState.Enrolled,
+            digitalIdValid = fallbackEnrolled || state == StudentEnrollmentState.Enrolled,
+            digitalIdBadge = if (fallbackEnrolled) "Enrolled" else "Not Enrolled (Current Term)",
+        )
+    }
+
+    fun KoJson.Obj.cleanStr(key: String): String? =
+        str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    val state = StudentEnrollmentState.fromKey(statusObj.cleanStr("state") ?: fallbackState)
+    val isEnrolled = statusObj.bool("is_enrolled_current_term", state == StudentEnrollmentState.Enrolled)
+
+    val journeyObj = statusObj.obj("journey")
+    val journey = journeyObj?.let { j ->
+        val steps = j.arr("steps").filterIsInstance<KoJson.Obj>().map { s ->
+            StudentEnrollmentStep(
+                key = s.cleanStr("key") ?: "",
+                label = s.cleanStr("label") ?: "",
+                completed = s.bool("completed", false),
+                current = s.bool("current", false),
+            )
+        }
+        StudentEnrollmentJourney(
+            enrollmentId = j.cleanStr("enrollment_id")?.toLongOrNull() ?: j.int("enrollment_id", 0).toLong(),
+            status = j.cleanStr("status") ?: "Pending",
+            statusLabel = j.cleanStr("status_label") ?: "Enrollment in progress",
+            currentStep = j.int("current_step", 2).coerceIn(1, 4),
+            totalSteps = j.int("total_steps", 4).coerceAtLeast(1),
+            subjectsCount = j.int("subjects_count", 0).coerceAtLeast(0),
+            downpaymentRequired = j.double("downpayment_required", 0.0).coerceAtLeast(0.0),
+            downpaymentPaid = j.double("downpayment_paid", 0.0).coerceAtLeast(0.0),
+            downpaymentRemaining = j.double("downpayment_remaining", 0.0).coerceAtLeast(0.0),
+            downpaymentFormatted = j.cleanStr("downpayment_formatted"),
+            submittedAt = j.cleanStr("submitted_at"),
+            submittedLabel = j.cleanStr("submitted_label") ?: "Recently",
+            steps = steps,
+        )
+    }
+
+    val periodObj = statusObj.obj("period")
+    val period = if (periodObj != null) {
+        StudentEnrollmentPeriod(
+            configured = periodObj.bool("configured", false),
+            isOpen = periodObj.bool("is_open", true),
+            onlineEnrollmentEnabled = periodObj.bool("online_enrollment_enabled", false),
+            phase = periodObj.cleanStr("phase") ?: "regular",
+            phaseLabel = periodObj.cleanStr("phase_label") ?: "Registration",
+            isLate = periodObj.bool("is_late", false),
+            opensAt = periodObj.cleanStr("opens_at"),
+            closesAt = periodObj.cleanStr("closes_at"),
+            daysRemaining = periodObj.cleanStr("days_remaining")?.toIntOrNull(),
+            summaryText = periodObj.cleanStr("summary_text").orEmpty(),
+            webEnrollmentUrl = periodObj.cleanStr("web_enrollment_url"),
+        )
+    } else {
+        StudentEnrollmentPeriod()
+    }
+
+    val blockers = statusObj.arr("blockers").filterIsInstance<KoJson.Obj>().map { b ->
+        StudentEnrollmentBlocker(
+            type = b.cleanStr("type") ?: "hold",
+            office = b.cleanStr("office") ?: "registrar",
+            title = b.cleanStr("title") ?: "Account Hold",
+            detail = b.cleanStr("detail").orEmpty(),
+            actionTarget = b.cleanStr("action_target") ?: "help",
+            actionLabel = b.cleanStr("action_label") ?: "View",
+            blocking = b.bool("blocking", false),
+            amount = b.cleanStr("amount")?.toDoubleOrNull(),
+        )
+    }
+
+    val lastTermObj = statusObj.obj("last_completed_term")
+    val lastCompletedTerm = lastTermObj?.let { lt ->
+        StudentLastTermSummary(
+            schoolYear = lt.cleanStr("school_year").orEmpty(),
+            semester = lt.int("semester", 1),
+            termShort = lt.cleanStr("term_short") ?: "Previous Term",
+            termLabel = lt.cleanStr("term_label") ?: "Previous Term",
+            subjectsCount = lt.int("subjects_count", 0).coerceAtLeast(0),
+            units = lt.int("units", 0).coerceAtLeast(0),
+            termGwa = lt.cleanStr("term_gwa"),
+            gradedUnits = lt.int("graded_units", 0).coerceAtLeast(0),
+        )
+    }
+
+    return StudentEnrollmentStatus(
+        state = state,
+        isEnrolledCurrentTerm = isEnrolled,
+        hasPastHistory = statusObj.bool("has_past_history", false),
+        canSelfEnroll = statusObj.bool("can_self_enroll", false),
+        studentStatus = statusObj.cleanStr("student_status") ?: "enrolled",
+        studentStatusLabel = statusObj.cleanStr("student_status_label") ?: "Enrolled",
+        headline = statusObj.cleanStr("headline").orEmpty(),
+        message = statusObj.cleanStr("message").orEmpty(),
+        journey = journey,
+        period = period,
+        blockers = blockers,
+        lastCompletedTerm = lastCompletedTerm,
+        digitalIdValid = statusObj.bool("digital_id_valid", isEnrolled),
+        digitalIdBadge = statusObj.cleanStr("digital_id_badge")
+            ?: if (isEnrolled) "Enrolled" else "Not Enrolled (Current Term)",
     )
 }
 

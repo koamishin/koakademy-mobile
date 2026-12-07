@@ -130,6 +130,9 @@ fun StudentHomeScreen(
     onOpenTab: (PortalTab) -> Unit,
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
     onOpenDocuments: (() -> Unit)? = null,
+    onOpenHelpDesk: (() -> Unit)? = null,
+    onStartEnrollment: (() -> Unit)? = null,
+    onOpenFinanceRequests: () -> Unit = { onOpenTab(PortalTab.StudentFinance) },
 ) {
     val canViewSchedule = institution.supports(KoCapabilities.STUDENT_SCHEDULE)
     val canViewGrades = institution.supports(KoCapabilities.STUDENT_GRADES)
@@ -149,11 +152,18 @@ fun StudentHomeScreen(
     val gpa = data.gpaOrNull
     val openNotice = data.announcements.firstOrNull { it.title == openNoticeTitle }
     val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
+        ?: data.previousTermCourses.firstOrNull { it.code == selectedCourseCode }
+    val isEnrolled = data.isEnrolledCurrentTerm
+    val lastTerm = data.enrollmentStatus.lastCompletedTerm
 
     PortalPage(innerPadding) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""}",
+                text = if (isEnrolled) {
+                    "${data.today.long}, ${data.monthLabel} ${data.dayDates[data.today] ?: ""}"
+                } else {
+                    data.term
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -163,35 +173,38 @@ fun StudentHomeScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onBackground,
             )
-            Spacer(Modifier.height(10.dp))
-            TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
+            if (isEnrolled) {
+                Spacer(Modifier.height(10.dp))
+                TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
+            }
         }
 
         StudentGlobalSearchTrigger(onClick = { showSearch = true })
 
-        data.holdNote?.let { hold ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = colors.errorContainer,
-                contentColor = colors.onErrorContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
+        if (isEnrolled) {
+            data.holdNote?.let { hold ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WarningAmber,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(text = hold, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(text = hold, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
-        }
 
-        TicketHeroCard(
+            TicketHeroCard(
             onClick = { if (canViewSchedule) onOpenTab(PortalTab.StudentSchedule) },
             topContent = {
                 if (nextSession != null) {
@@ -286,6 +299,16 @@ fun StudentHomeScreen(
                 }
             },
         )
+        } else {
+            StudentEnrollmentStatusHero(
+                data = data,
+                onStartEnrollment = onStartEnrollment,
+                onOpenFinance = { onOpenTab(PortalTab.StudentFinance) },
+                onOpenFinanceRequests = onOpenFinanceRequests,
+                onOpenDocuments = onOpenDocuments,
+                onOpenHelpDesk = onOpenHelpDesk,
+            )
+        }
 
         if (canViewGrades || canViewFinance) {
             Row(
@@ -309,7 +332,7 @@ fun StudentHomeScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "STANDING",
+                                    text = if (isEnrolled && !data.termGwaIsHistorical) "STANDING" else "LAST TERM",
                                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
                                     color = colors.onTertiaryContainer.copy(alpha = 0.78f),
                                     modifier = Modifier.weight(1f),
@@ -325,13 +348,18 @@ fun StudentHomeScreen(
                             SemiCircleGauge(
                                 progress = gpa?.let { ratingProgress(it, data.isHigherBetterGrading) } ?: 0f,
                                 valueText = data.formattedTermGwa ?: "—",
-                                caption = data.academicStanding,
+                                caption = if (!isEnrolled && gpa == null) "Archive" else data.academicStanding,
                                 color = colors.tertiary,
                                 trackColor = colors.onTertiaryContainer.copy(alpha = 0.14f),
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "${data.units} units · ${data.courses.size} courses",
+                                text = when {
+                                    isEnrolled -> "${data.units} units · ${data.courses.size} courses"
+                                    lastTerm != null -> "${lastTerm.units}u · ${lastTerm.subjectsCount} subj"
+                                    !data.checklist.isEmpty -> "${data.checklist.summary.completedUnits}/${data.checklist.summary.totalUnits} units"
+                                    else -> "Academic history"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onTertiaryContainer.copy(alpha = 0.80f),
                                 maxLines = 1,
@@ -487,51 +515,62 @@ fun StudentHomeScreen(
             }
         }
 
-        SectionTitle(
-            text = "Today's timeline",
-            action = {
-                TextButton(onClick = { onOpenTab(PortalTab.StudentSchedule) }) {
-                    Text("Full week")
-                }
-            },
-        )
-
-        if (todaySessions.isEmpty()) {
-            GroupedCard {
-                Text(
-                    text = "No classes scheduled today.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                todaySessions.forEachIndexed { index, (course, session) ->
-                    val nextItem = todaySessions.getOrNull(index + 1)
-                    val gapMinutes = nextItem?.let {
-                        parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
-                    } ?: 0
-                    val breakLabel = if (gapMinutes >= 15) {
-                        formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
-                    } else {
-                        null
+        if (isEnrolled) {
+            SectionTitle(
+                text = "Today's timeline",
+                action = {
+                    TextButton(onClick = { onOpenTab(PortalTab.StudentSchedule) }) {
+                        Text("Full week")
                     }
-                    TimelineSessionItem(
-                        startTime = session.start,
-                        endTime = session.end,
-                        code = course.code,
-                        title = course.title,
-                        subtitle = "${session.room} · ${course.instructor}",
-                        isNext = index == 0,
-                        isFirst = index == 0,
-                        isLast = index == todaySessions.lastIndex,
-                        badgeText = if (index == 0) "Next" else null,
-                        breakLabel = breakLabel,
-                        onClick = { selectedCourseCode = course.code },
+                },
+            )
+
+            if (todaySessions.isEmpty()) {
+                GroupedCard {
+                    Text(
+                        text = "No classes scheduled today.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    todaySessions.forEachIndexed { index, (course, session) ->
+                        val nextItem = todaySessions.getOrNull(index + 1)
+                        val gapMinutes = nextItem?.let {
+                            parseClockMinutes(it.second.start) - parseClockMinutes(session.end)
+                        } ?: 0
+                        val breakLabel = if (gapMinutes >= 15) {
+                            formatGapLabel(gapMinutes, if (gapMinutes >= 60) "open · study" else "break")
+                        } else {
+                            null
+                        }
+                        TimelineSessionItem(
+                            startTime = session.start,
+                            endTime = session.end,
+                            code = course.code,
+                            title = course.title,
+                            subtitle = "${session.room} · ${course.instructor}",
+                            isNext = index == 0,
+                            isFirst = index == 0,
+                            isLast = index == todaySessions.lastIndex,
+                            badgeText = if (index == 0) "Next" else null,
+                            breakLabel = breakLabel,
+                            onClick = { selectedCourseCode = course.code },
+                        )
+                    }
+                }
             }
+        } else {
+            StudentUnenrolledQuickLinks(
+                canViewGrades = canViewGrades,
+                canViewFinance = canViewFinance,
+                onOpenGrades = { onOpenTab(PortalTab.StudentGrades) },
+                onOpenFinance = { onOpenTab(PortalTab.StudentFinance) },
+                onOpenDocuments = onOpenDocuments,
+                onOpenHelpDesk = onOpenHelpDesk,
+            )
         }
 
         if (canViewAnnouncements) {
@@ -986,18 +1025,112 @@ private enum class StudentScheduleMode(val label: String) {
     Week("Week matrix"),
 }
 
+private enum class UnenrolledScheduleView(val label: String) {
+    Current("Current Term"),
+    Archive("Past Term"),
+}
+
 /** Revamped schedule workspace: Day timeline with density ribbon vs interactive Week timetable matrix. */
 @Composable
-fun StudentScheduleScreen(data: StudentPortalData, innerPadding: PaddingValues) {
+fun StudentScheduleScreen(
+    data: StudentPortalData,
+    innerPadding: PaddingValues,
+    onStartEnrollment: (() -> Unit)? = null,
+    onOpenHelpDesk: (() -> Unit)? = null,
+) {
     val platformActions = rememberPlatformActions()
     var mode by rememberSaveable { mutableStateOf(StudentScheduleMode.Day) }
+    var unenrolledView by rememberSaveable { mutableStateOf(UnenrolledScheduleView.Current) }
     var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
     var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
     val sessions = data.sessionsFor(selectedDay)
     val minutes = computeDayMinutes(sessions.map { it.second })
     val selectedCourse = data.courses.firstOrNull { it.code == selectedCourseCode }
+        ?: data.previousTermCourses.firstOrNull { it.code == selectedCourseCode }
     val colors = MaterialTheme.colorScheme
+
+    if (!data.isEnrolledCurrentTerm) {
+        PortalPage(innerPadding) {
+            ScreenHeader(
+                eyebrow = data.enrollmentStatus.digitalIdBadge.uppercase(),
+                title = "Schedule",
+                subtitle = data.term,
+            )
+
+            if (data.previousTermCourses.isNotEmpty()) {
+                KoSegmentedTrack(
+                    items = UnenrolledScheduleView.entries,
+                    selected = unenrolledView,
+                    onSelect = { unenrolledView = it },
+                    label = { it.label },
+                )
+            }
+
+            if (unenrolledView == UnenrolledScheduleView.Archive && data.previousTermCourses.isNotEmpty()) {
+                StudentPastTermArchiveList(
+                    termLabel = data.previousTermLabel,
+                    courses = data.previousTermCourses,
+                    onSelectCourse = { selectedCourseCode = it.code },
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "No active class schedule",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = data.enrollmentStatus.message.ifBlank {
+                                "You are not enrolled in any classes for ${data.term}. Weekly class reminders are paused until you enroll."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (data.enrollmentStatus.canSelfEnroll && onStartEnrollment != null) {
+                            Spacer(Modifier.height(2.dp))
+                            KoButton(
+                                text = "Enroll for ${data.termShort}",
+                                onClick = onStartEnrollment,
+                                variant = KoButtonVariant.Primary,
+                                size = KoButtonSize.Medium,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (onOpenHelpDesk != null) {
+                            Spacer(Modifier.height(2.dp))
+                            KoButton(
+                                text = "Contact Registrar",
+                                onClick = onOpenHelpDesk,
+                                variant = KoButtonVariant.Tonal,
+                                size = KoButtonSize.Small,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        selectedCourse?.let { course ->
+            CourseDetailSheet(
+                course = course,
+                onDismiss = { selectedCourseCode = null },
+            )
+        }
+        return
+    }
+
     val timetableBlocks = data.courses.flatMapIndexed { courseIndex, course ->
         course.sessions.map { session ->
             TimetableBlock(

@@ -133,6 +133,7 @@ import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
+import com.example.myapplication.ui.profile.StudentHelpDeskSheet
 import com.example.myapplication.ui.student.StudentFinanceScreen
 import com.example.myapplication.ui.student.StudentGradesScreen
 import com.example.myapplication.ui.student.StudentHomeScreen
@@ -444,6 +445,7 @@ fun PortalScreen(
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
     var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showStudentHelpDesk by rememberSaveable { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val actionScope = mutationScope ?: scope
@@ -524,25 +526,31 @@ fun PortalScreen(
         )
     }
 
-    // Automatically schedule exact weekly on-device class reminders + 7:00 AM "Classes Today" briefings
-    LaunchedEffect(account.role, studentData.courses, notifyClassesEnabled) {
+    // Automatically schedule exact weekly on-device class reminders + 7:00 AM "Classes Today" briefings.
+    // Safety guard: never schedule class alarms when the student is not officially enrolled this term.
+    LaunchedEffect(account.role, studentData.courses, studentData.isEnrolledCurrentTerm, notifyClassesEnabled) {
         if (account.role != PortalRole.Student) return@LaunchedEffect
-        val allSessions = studentData.courses.flatMap { course ->
-            course.sessions.map { session ->
-                ScheduledClassReminderSpec(
-                    day = session.day,
-                    courseCode = course.code,
-                    courseTitle = course.title,
-                    startTime = session.start,
-                    endTime = session.end,
-                    room = session.room,
-                )
+        val allSessions = if (studentData.isEnrolledCurrentTerm) {
+            studentData.courses.flatMap { course ->
+                course.sessions.map { session ->
+                    ScheduledClassReminderSpec(
+                        day = session.day,
+                        courseCode = course.code,
+                        courseTitle = course.title,
+                        startTime = session.start,
+                        endTime = session.end,
+                        room = session.room,
+                    )
+                }
             }
+        } else {
+            emptyList()
         }
         val firstSession = allSessions.firstOrNull()
+        val effectiveNotifyClasses = notifyClassesEnabled && studentData.isEnrolledCurrentTerm
         platformActions.syncNotifications(
             config = NotificationSyncConfig(
-                notifyClasses = notifyClassesEnabled,
+                notifyClasses = effectiveNotifyClasses,
                 notifyGrades = true,
                 notifyAnnouncements = true,
                 notifyDues = true,
@@ -553,7 +561,7 @@ fun PortalScreen(
                 tuitionDue = studentData.tuitionBalance,
                 classSessions = allSessions,
             ),
-            requestPermissionIfNeeded = allSessions.isNotEmpty() && notifyClassesEnabled,
+            requestPermissionIfNeeded = allSessions.isNotEmpty() && effectiveNotifyClasses,
         )
     }
 
@@ -964,6 +972,21 @@ fun PortalScreen(
                                     onOpenTab = ::openTab,
                                     onOpenFacultySection = ::openFacultySection,
                                     onOpenDocuments = onOpenDocuments,
+                                    onOpenStudentHelpDesk = { showStudentHelpDesk = true },
+                                    onStartStudentEnrollment = {
+                                        val webUrl = studentData.enrollmentStatus.period.webEnrollmentUrl
+                                        if (!webUrl.isNullOrBlank()) {
+                                            if (!platformActions.openExternalUri(webUrl)) {
+                                                platformActions.openExternalAuthUrl(webUrl)
+                                            }
+                                        } else {
+                                            showStudentHelpDesk = true
+                                        }
+                                    },
+                                    onOpenStudentFinanceRequests = {
+                                        portalState.studentFinanceOpenRequests = true
+                                        openTab(PortalTab.StudentFinance)
+                                    },
                                     onOpenAdminPushStudio = ::openAdminPushStudio,
                                     onOpenAdminToolPage = ::openAdminToolPage,
                                     onOpenAdminTuitionQueue = { openAdminTuitionQueue() },
@@ -1218,7 +1241,26 @@ fun PortalScreen(
             institution = institution,
             avatarUrl = userAvatarUrl,
             localAvatarBytes = localAvatarBytes,
+            studentData = if (account.role == PortalRole.Student) studentData else null,
             onDismiss = { showCampusId = false },
+        )
+    }
+
+    if (showStudentHelpDesk && account.role == PortalRole.Student) {
+        StudentHelpDeskSheet(
+            serverUrl = institution.serverUrl,
+            bearerToken = authToken?.takeIf { !institution.isDemo },
+            institutionName = institution.name,
+            supportEmail = institution.supportEmail,
+            onEmailSupport = institution.supportEmail?.takeIf { it.isNotBlank() }?.let { email ->
+                {
+                    platformActions.openEmail(
+                        email = email,
+                        subject = "Student Support Request — ${account.id}",
+                    )
+                }
+            },
+            onDismiss = { showStudentHelpDesk = false },
         )
     }
 
@@ -1417,6 +1459,9 @@ private fun PortalSection(
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
     onOpenDocuments: (() -> Unit)? = null,
+    onOpenStudentHelpDesk: (() -> Unit)? = null,
+    onStartStudentEnrollment: (() -> Unit)? = null,
+    onOpenStudentFinanceRequests: () -> Unit = {},
     onOpenAdminPushStudio: (String?) -> Unit = {},
     onOpenAdminToolPage: (AdminToolRouteRequest) -> Unit = { request ->
         if (request.page == AdminToolPageId.PushStudio) onOpenAdminPushStudio(request.initialCategory)
@@ -1435,11 +1480,16 @@ private fun PortalSection(
                 institution = institution,
                 onOpenTab = onOpenTab,
                 onOpenDocuments = onOpenDocuments,
+                onOpenHelpDesk = onOpenStudentHelpDesk,
+                onStartEnrollment = onStartStudentEnrollment,
+                onOpenFinanceRequests = onOpenStudentFinanceRequests,
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(
                 data = studentData,
                 innerPadding = innerPadding,
+                onStartEnrollment = onStartStudentEnrollment,
+                onOpenHelpDesk = onOpenStudentHelpDesk,
             )
 
             PortalTab.StudentGrades -> StudentGradesScreen(

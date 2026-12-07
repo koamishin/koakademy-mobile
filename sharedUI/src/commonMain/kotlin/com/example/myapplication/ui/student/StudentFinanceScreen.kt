@@ -96,6 +96,7 @@ import com.example.myapplication.portal.InstallmentItem
 import com.example.myapplication.portal.Payment
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.StudentEnrollmentState
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
@@ -350,6 +351,19 @@ fun StudentFinanceScreen(
                     }
                 }
             }
+        }
+
+        // Enrollment Downpayment Due strip when continuing enrollment is awaiting Cashier payment
+        val inProgressJourney = data.enrollmentStatus.journey
+        if (data.enrollmentStatus.state == StudentEnrollmentState.InProgress &&
+            inProgressJourney != null &&
+            inProgressJourney.downpaymentRemaining > 0.009
+        ) {
+            StudentEnrollmentDownpaymentBanner(
+                journey = inProgressJourney,
+                currencySymbol = data.currencySymbol,
+                onUploadReceipt = { tabMode = FinanceTabMode.Requests },
+            )
         }
 
         // Active Campus / Finance Hold Banner (also surfaced on Finance tab where students check holds)

@@ -61,6 +61,8 @@ import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentEnrollmentState
+import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.avatarLabel
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
@@ -75,6 +77,7 @@ import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.theme.TicketCutoutShape
 import com.example.myapplication.ui.theme.heroBorder
 import com.example.myapplication.ui.theme.heroGradient
+import com.example.myapplication.ui.theme.isDarkSurface
 import com.example.myapplication.ui.theme.onHero
 
 /**
@@ -89,9 +92,11 @@ fun DigitalCampusIdSheet(
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview().copy(name = institutionName),
     avatarUrl: String? = null,
     localAvatarBytes: ByteArray? = null,
+    studentData: StudentPortalData? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val dark = colors.isDarkSurface()
     val onHero = colors.onHero()
     val haptics = LocalHapticFeedback.current
     val platformActions = rememberPlatformActions()
@@ -105,7 +110,36 @@ fun DigitalCampusIdSheet(
     val affiliation = when (account.role) {
         PortalRole.Faculty -> SampleFacultyPortal.department
         PortalRole.Admin -> SampleAdminPortal.office
-        PortalRole.Student -> "${SampleStudentPortal.program} · ${SampleStudentPortal.section}"
+        PortalRole.Student -> {
+            val program = studentData?.program?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.program
+            val section = studentData?.section?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.section
+            "$program · $section"
+        }
+    }
+
+    val isStudentPassValid = account.role != PortalRole.Student ||
+        studentData == null ||
+        studentData.enrollmentStatus.digitalIdValid
+    val studentEnrollmentState = studentData?.enrollmentStatus?.state ?: StudentEnrollmentState.Enrolled
+    val passBadgeText = when {
+        account.role != PortalRole.Student || studentData == null -> "Active · A.Y. 2026–2027"
+        isStudentPassValid -> {
+            val termSuffix = studentData.term.substringAfter("·", "").trim().ifBlank { studentData.termShort }
+            "Active · $termSuffix"
+        }
+        else -> studentData.enrollmentStatus.digitalIdBadge.ifBlank { "Not Enrolled · Current Term" }
+    }
+    val passBadgeBg = when {
+        isStudentPassValid -> onHero.copy(alpha = 0.16f)
+        studentEnrollmentState == StudentEnrollmentState.Former ||
+            studentEnrollmentState == StudentEnrollmentState.OnLeave -> onHero.copy(alpha = 0.14f)
+        else -> if (dark) Color(0xFF4A3106).copy(alpha = 0.85f) else Color(0xFFFFF1D0).copy(alpha = 0.94f)
+    }
+    val passBadgeFg = when {
+        isStudentPassValid -> onHero
+        studentEnrollmentState == StudentEnrollmentState.Former ||
+            studentEnrollmentState == StudentEnrollmentState.OnLeave -> onHero.copy(alpha = 0.86f)
+        else -> if (dark) Color(0xFFFFD584) else Color(0xFF6B4100)
     }
 
     KoBottomSheet(
@@ -157,12 +191,14 @@ fun DigitalCampusIdSheet(
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = onHero.copy(alpha = 0.16f),
-                                    contentColor = onHero,
+                                    color = passBadgeBg,
+                                    contentColor = passBadgeFg,
                                 ) {
                                     Text(
-                                        text = "Active · A.Y. 2026–2027",
+                                        text = passBadgeText,
                                         style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
@@ -286,6 +322,25 @@ fun DigitalCampusIdSheet(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
+                        if (!isStudentPassValid) {
+                            Text(
+                                text = when (studentEnrollmentState) {
+                                    StudentEnrollmentState.Former ->
+                                        "Archive ID · Campus gate pass is inactive for ${studentData?.enrollmentStatus?.studentStatusLabel?.lowercase() ?: "former"} records."
+                                    StudentEnrollmentState.OnLeave ->
+                                        "Pass inactive while on leave of absence for ${studentData?.term ?: "the current term"}."
+                                    StudentEnrollmentState.InProgress ->
+                                        "Enrollment in progress · Gate pass activates automatically once Cashier confirms enrollment."
+                                    else ->
+                                        "Not enrolled for ${studentData?.term ?: "the current term"} · Gate pass activates once enrolled."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,

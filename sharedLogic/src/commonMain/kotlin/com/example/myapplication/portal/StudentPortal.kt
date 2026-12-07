@@ -242,6 +242,104 @@ data class StudentChecklistData(
         }
 }
 
+enum class StudentEnrollmentState(val key: String) {
+    Enrolled("enrolled"),
+    InProgress("in_progress"),
+    Eligible("eligible"),
+    Blocked("blocked"),
+    Closed("closed"),
+    OnLeave("on_leave"),
+    Former("former");
+
+    companion object {
+        fun fromKey(raw: String?): StudentEnrollmentState = when (raw?.trim()?.lowercase()) {
+            "in_progress" -> InProgress
+            "eligible" -> Eligible
+            "blocked" -> Blocked
+            "closed" -> Closed
+            "on_leave" -> OnLeave
+            "former" -> Former
+            else -> Enrolled
+        }
+    }
+}
+
+data class StudentEnrollmentStep(
+    val key: String,
+    val label: String,
+    val completed: Boolean = false,
+    val current: Boolean = false,
+)
+
+data class StudentEnrollmentJourney(
+    val enrollmentId: Long,
+    val status: String,
+    val statusLabel: String,
+    val currentStep: Int = 2,
+    val totalSteps: Int = 4,
+    val subjectsCount: Int = 0,
+    val downpaymentRequired: Double = 0.0,
+    val downpaymentPaid: Double = 0.0,
+    val downpaymentRemaining: Double = 0.0,
+    val downpaymentFormatted: String? = null,
+    val submittedAt: String? = null,
+    val submittedLabel: String = "Recently",
+    val steps: List<StudentEnrollmentStep> = emptyList(),
+)
+
+data class StudentEnrollmentBlocker(
+    val type: String,
+    val office: String,
+    val title: String,
+    val detail: String,
+    val actionTarget: String = "help",
+    val actionLabel: String = "View",
+    val blocking: Boolean = false,
+    val amount: Double? = null,
+)
+
+data class StudentEnrollmentPeriod(
+    val configured: Boolean = false,
+    val isOpen: Boolean = true,
+    val onlineEnrollmentEnabled: Boolean = false,
+    val phase: String = "regular",
+    val phaseLabel: String = "Registration",
+    val isLate: Boolean = false,
+    val opensAt: String? = null,
+    val closesAt: String? = null,
+    val daysRemaining: Int? = null,
+    val summaryText: String = "",
+    val webEnrollmentUrl: String? = null,
+)
+
+data class StudentLastTermSummary(
+    val schoolYear: String,
+    val semester: Int,
+    val termShort: String,
+    val termLabel: String,
+    val subjectsCount: Int = 0,
+    val units: Int = 0,
+    val termGwa: String? = null,
+    val gradedUnits: Int = 0,
+)
+
+data class StudentEnrollmentStatus(
+    val state: StudentEnrollmentState = StudentEnrollmentState.Enrolled,
+    val isEnrolledCurrentTerm: Boolean = true,
+    val hasPastHistory: Boolean = false,
+    val canSelfEnroll: Boolean = false,
+    val studentStatus: String = "enrolled",
+    val studentStatusLabel: String = "Enrolled",
+    val headline: String = "",
+    val message: String = "",
+    val journey: StudentEnrollmentJourney? = null,
+    val period: StudentEnrollmentPeriod = StudentEnrollmentPeriod(),
+    val blockers: List<StudentEnrollmentBlocker> = emptyList(),
+    val lastCompletedTerm: StudentLastTermSummary? = null,
+    val digitalIdValid: Boolean = true,
+    val digitalIdBadge: String = "Enrolled",
+)
+
 /**
  * Sample student term used until the app is connected to an institution's KoAkademy server.
  * Ratings follow the Philippine 1.00–5.00 scale, where lower is better.
@@ -288,6 +386,11 @@ data class StudentPortalData(
     val adjustmentNote: String? = null,
     val enrollmentId: Long? = null,
     val hasAssessmentPdf: Boolean = false,
+    val isEnrolledCurrentTerm: Boolean = true,
+    val enrollmentStatus: StudentEnrollmentStatus = StudentEnrollmentStatus(),
+    val previousTermLabel: String? = null,
+    val previousTermCourses: List<Course> = emptyList(),
+    val termGwaIsHistorical: Boolean = false,
 ) {
     val units: Int get() = courses.sumOf { it.units }
 

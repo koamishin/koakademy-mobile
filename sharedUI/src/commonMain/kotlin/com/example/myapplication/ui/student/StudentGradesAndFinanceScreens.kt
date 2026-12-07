@@ -283,29 +283,44 @@ fun StudentGradesScreen(
     val haptics = LocalHapticFeedback.current
     val platformActions = rememberPlatformActions()
 
-    var mode by rememberSaveable { mutableStateOf(GradesViewMode.ThisTerm) }
+    val isHistoricalTerm = !data.isEnrolledCurrentTerm
+    val activeCourses = remember(data.courses, data.previousTermCourses, isHistoricalTerm) {
+        if (isHistoricalTerm && data.courses.isEmpty()) data.previousTermCourses else data.courses
+    }
+    var mode by rememberSaveable(isHistoricalTerm, data.checklist.isEmpty) {
+        mutableStateOf(
+            if (isHistoricalTerm && !data.checklist.isEmpty) GradesViewMode.Checklist else GradesViewMode.ThisTerm,
+        )
+    }
     var improvedOnly by rememberSaveable { mutableStateOf(false) }
-    var expandedCode by rememberSaveable { mutableStateOf<String?>(data.courses.firstOrNull()?.code) }
+    var expandedCode by rememberSaveable { mutableStateOf<String?>(activeCourses.firstOrNull()?.code) }
 
     val higherIsBetter = data.isHigherBetterGrading
     val gpa = data.gpaOrNull
-    val improvedCount = remember(data.courses, higherIsBetter) {
-        data.courses.count { computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved }
+    val improvedCount = remember(activeCourses, higherIsBetter) {
+        activeCourses.count { computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved }
     }
-    val bestRating = remember(data.courses, higherIsBetter) {
-        val numericGrades = data.courses.mapNotNull { it.finalGrade.trim().toDoubleOrNull() }
+    val bestRating = remember(activeCourses, higherIsBetter) {
+        val numericGrades = activeCourses.mapNotNull { it.finalGrade.trim().toDoubleOrNull() }
         val best = if (higherIsBetter) numericGrades.maxOrNull() else numericGrades.minOrNull()
         best?.let(::formatRating) ?: "—"
     }
-    val avgAttendance = remember(data.courses) {
-        if (data.courses.isEmpty()) 0 else (data.courses.sumOf { it.attendancePercent }.toFloat() / data.courses.size).roundToInt()
+    val avgAttendance = remember(activeCourses) {
+        if (activeCourses.isEmpty()) 0 else (activeCourses.sumOf { it.attendancePercent }.toFloat() / activeCourses.size).roundToInt()
+    }
+    val activeUnits = remember(data.units, activeCourses, isHistoricalTerm) {
+        if (isHistoricalTerm && data.courses.isEmpty()) activeCourses.sumOf { it.units } else data.units
     }
 
     PortalPage(innerPadding) {
         ScreenHeader(
-            eyebrow = "Academic standing",
+            eyebrow = if (isHistoricalTerm) "Academic archive" else "Academic standing",
             title = "Grades",
-            subtitle = "${data.program} · ${data.section} · ${data.termShort}",
+            subtitle = if (isHistoricalTerm) {
+                "${data.program} · ${data.previousTermLabel ?: data.termShort}"
+            } else {
+                "${data.program} · ${data.section} · ${data.termShort}"
+            },
         )
 
         TicketHeroCard(
@@ -313,19 +328,27 @@ fun StudentGradesScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Term GWA · ${data.units} units",
+                            text = if (isHistoricalTerm || data.termGwaIsHistorical) {
+                                "Last Completed Term · $activeUnits units"
+                            } else {
+                                "Term GWA · ${data.units} units"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = onHero.copy(alpha = 0.82f),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = data.academicStanding,
+                            text = if (isHistoricalTerm && gpa == null) "Archive" else data.academicStanding,
                             style = MaterialTheme.typography.headlineMedium,
                             color = onHero,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}",
+                            text = if (isHistoricalTerm) {
+                                "${activeCourses.size} archived subject${if (activeCourses.size == 1) "" else "s"} · ${data.gradingScaleLabel}"
+                            } else {
+                                "${data.courses.size} enrolled courses · ${data.gradingScaleLabel}"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = onHero.copy(alpha = 0.8f),
                         )
@@ -488,7 +511,7 @@ fun StudentGradesScreen(
             items = GradesViewMode.entries,
             selected = mode,
             onSelect = { mode = it },
-            label = { it.label },
+            label = { if (it == GradesViewMode.ThisTerm && isHistoricalTerm) "Last Term" else it.label },
         )
 
         AnimatedContent(
@@ -508,17 +531,22 @@ fun StudentGradesScreen(
         ) { currentMode ->
             when (currentMode) {
                 GradesViewMode.ThisTerm -> {
-                    val displayedCourses = remember(data.courses, improvedOnly, higherIsBetter) {
+                    val displayedCourses = remember(activeCourses, improvedOnly, higherIsBetter) {
                         if (improvedOnly) {
-                            data.courses.filter {
+                            activeCourses.filter {
                                 computeGradeTrend(it.midtermRating, it.finalRating, higherIsBetter) == GradeTrend.Improved
                             }
                         } else {
-                            data.courses
+                            activeCourses
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (isHistoricalTerm && activeCourses.isNotEmpty()) {
+                            InfoNote(
+                                "Showing archived grades from ${data.previousTermLabel ?: "your last completed term"}. You are not enrolled for ${data.term}.",
+                            )
+                        }
                         if (improvedCount > 0) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -529,7 +557,7 @@ fun StudentGradesScreen(
                                     label = "All",
                                     selected = !improvedOnly,
                                     onClick = { improvedOnly = false },
-                                    count = data.courses.size,
+                                    count = activeCourses.size,
                                 )
                                 KoMorphChip(
                                     label = "Improved",
@@ -544,6 +572,8 @@ fun StudentGradesScreen(
                             InfoNote(
                                 if (improvedOnly) {
                                     "No courses show an upward change from midterm to final yet."
+                                } else if (isHistoricalTerm) {
+                                    "No completed term grades on file yet. Switch to Checklist to view your curriculum."
                                 } else {
                                     "No enrolled courses for the current term yet."
                                 },
