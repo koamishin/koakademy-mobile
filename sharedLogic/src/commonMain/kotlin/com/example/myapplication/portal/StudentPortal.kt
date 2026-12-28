@@ -55,6 +55,7 @@ data class Course(
     val finalGrade: String,
     val attendancePercent: Int,
     val excludedFromGwa: Boolean = false,
+    val id: Long? = null,
 )
 
 data class Announcement(
@@ -726,6 +727,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.50",
             finalGrade = "1.50",
             attendancePercent = 96,
+            id = 1L,
         ),
         Course(
             code = "CS 210",
@@ -740,6 +742,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.25",
             finalGrade = "1.25",
             attendancePercent = 92,
+            id = 2L,
         ),
         Course(
             code = "MATH 102",
@@ -754,6 +757,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.75",
             finalGrade = "1.75",
             attendancePercent = 89,
+            id = 3L,
         ),
         Course(
             code = "GE 105",
@@ -768,6 +772,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.50",
             finalGrade = "1.50",
             attendancePercent = 94,
+            id = 4L,
         ),
         Course(
             code = "FIL 101",
@@ -782,6 +787,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.75",
             finalGrade = "1.75",
             attendancePercent = 91,
+            id = 5L,
         ),
         Course(
             code = "PE 102",
@@ -795,6 +801,7 @@ val SampleStudentPortal = StudentPortalData(
             finalRating = "1.25",
             finalGrade = "1.25",
             attendancePercent = 98,
+            id = 6L,
         ),
     ),
     tuitionTotal = 42_600.0,

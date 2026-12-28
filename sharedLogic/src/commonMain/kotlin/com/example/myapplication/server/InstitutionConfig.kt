@@ -25,6 +25,7 @@ object KoCapabilities {
     const val MODULE_CLEARANCE = "module.clearance"
     const val MODULE_ENROLLMENT = "module.enrollment"
     const val ADMIN_PORTAL = "admin.portal"
+    const val LMS_CLASSROOM = "lms.classroom"
 }
 
 val DEFAULT_CAPABILITIES: Set<String> = setOf(
@@ -93,6 +94,11 @@ object InstitutionDirectory {
             primaryColorHex = brand.defaultPrimaryHex,
             supportEmail = brand.supportEmail,
             supportPhone = brand.supportPhone,
+            capabilities = if (lockedUrl == null) {
+                DEFAULT_CAPABILITIES + KoCapabilities.LMS_CLASSROOM
+            } else {
+                DEFAULT_CAPABILITIES
+            },
             isDemo = lockedUrl == null,
         )
     }
@@ -107,7 +113,7 @@ object InstitutionDirectory {
             primaryColorHex = "#1B6B4A",
             supportEmail = "registrar@stjude.edu.ph",
             supportPhone = "+63284440100",
-            capabilities = DEFAULT_CAPABILITIES + setOf("module.library", "module.clearance"),
+            capabilities = DEFAULT_CAPABILITIES + setOf("module.library", "module.clearance", KoCapabilities.LMS_CLASSROOM),
             isDemo = true,
         ),
         InstitutionBrandConfig(
@@ -118,7 +124,7 @@ object InstitutionDirectory {
             primaryColorHex = "#1D5FA7",
             supportEmail = "registrar@northbridge.edu.ph",
             supportPhone = "+63287770200",
-            capabilities = DEFAULT_CAPABILITIES + setOf("auth.passkeys", "module.library"),
+            capabilities = DEFAULT_CAPABILITIES + setOf("auth.passkeys", "module.library", KoCapabilities.LMS_CLASSROOM),
             isDemo = true,
         ),
         InstitutionBrandConfig(
