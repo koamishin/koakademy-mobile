@@ -18,28 +18,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Grade
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +62,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -68,20 +77,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.portal.ClassAttachment
+import com.example.myapplication.portal.ClassComment
 import com.example.myapplication.portal.ClassPostType
+import com.example.myapplication.portal.ClassTopic
 import com.example.myapplication.portal.Course
 import com.example.myapplication.portal.SampleStudentClasswork
 import com.example.myapplication.portal.StudentClassPost
 import com.example.myapplication.portal.StudentClassWorkspace
+import com.example.myapplication.portal.StudentClassworkGradesSummary
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.StudentSubmission
 import com.example.myapplication.portal.StudentSubmissionStatus
+import com.example.myapplication.portal.SubmissionAttempt
 import com.example.myapplication.portal.formatClassworkDueLabel
 import com.example.myapplication.portal.formatCompactIsoTimestamp
+import com.example.myapplication.portal.formatDecimalPlaces
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.KO_MAX_UPLOAD_BYTES
 import com.example.myapplication.ui.KoApiError
@@ -96,31 +111,41 @@ import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoOrbitRefreshIndicator
+import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSubScreenHeader
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.deleteComment
 import com.example.myapplication.ui.downloadStudentClassAttachment
+import com.example.myapplication.ui.fetchComments
 import com.example.myapplication.ui.fetchStudentClassWorkspace
-import com.example.myapplication.ui.formatFileSizeLabel
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.HeroCard
 import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.InfoNote
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
+import com.example.myapplication.ui.postComment
 import com.example.myapplication.ui.rememberDocumentOpener
 import com.example.myapplication.ui.rememberMediaPicker
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.submitStudentAssignment
 import com.example.myapplication.ui.theme.SquircleShape
+import com.example.myapplication.ui.unsubmitSubmission
 import kotlinx.coroutines.launch
+import kotlin.math.round
 
 private const val MAX_SUBMISSION_FILES = 5
 private const val MAX_SUBMISSION_TOTAL_BYTES: Long = 25L * 1024L * 1024L
 
+private enum class StudentWorkspaceTab(val label: String) {
+    Stream("Stream"),
+    Classwork("Classwork"),
+    Grades("Grades"),
+}
+
 private enum class ClassworkFilter(val label: String, val type: ClassPostType?) {
     All("All", null),
     Assignments("Assignments", ClassPostType.Assignment),
-    Announcements("Announcements", ClassPostType.Announcement),
     Activities("Activities", ClassPostType.Activity),
     Quizzes("Quizzes", ClassPostType.Quiz),
 }
@@ -159,7 +184,10 @@ fun StudentClassWorkspaceScreen(
     var apiError by remember(classId, isDemo) { mutableStateOf<KoApiError?>(null) }
     var inspectedError by remember { mutableStateOf<KoApiError?>(null) }
     var refreshNonce by remember { mutableIntStateOf(0) }
+
+    var activeTabName by rememberSaveable(classId) { mutableStateOf(StudentWorkspaceTab.Classwork.name) }
     var filterName by rememberSaveable(classId) { mutableStateOf(ClassworkFilter.All.name) }
+    var collapsedTopicIds by rememberSaveable(classId) { mutableStateOf<Set<Long>>(emptySet()) }
     var selectedPostId by rememberSaveable(classId) { mutableStateOf<Long?>(null) }
 
     PlatformBackHandler(enabled = true) {
@@ -192,9 +220,7 @@ fun StudentClassWorkspaceScreen(
         errorMessage = null
         apiError = null
         when (val res = fetchStudentClassWorkspace(institution.serverUrl, token, classId)) {
-            is KoApiResult.Success -> {
-                workspace = res.value
-            }
+            is KoApiResult.Success -> workspace = res.value
             is KoApiResult.Failure -> {
                 errorMessage = res.message
                 apiError = res.error
@@ -206,17 +232,22 @@ fun StudentClassWorkspaceScreen(
     LaunchedEffect(initialPostId, workspace) {
         val targetId = initialPostId ?: return@LaunchedEffect
         val loaded = workspace ?: return@LaunchedEffect
-        if (loaded.posts.any { it.id == targetId }) {
+        val target = loaded.posts.firstOrNull { it.id == targetId }
+        if (target != null) {
+            activeTabName = if (target.type == ClassPostType.Announcement) {
+                StudentWorkspaceTab.Stream.name
+            } else {
+                StudentWorkspaceTab.Classwork.name
+            }
             selectedPostId = targetId
             onConsumeInitialPostId()
         }
     }
 
+    val activeTab = StudentWorkspaceTab.entries.firstOrNull { it.name == activeTabName } ?: StudentWorkspaceTab.Classwork
     val activeFilter = ClassworkFilter.entries.firstOrNull { it.name == filterName } ?: ClassworkFilter.All
     val posts = workspace?.posts.orEmpty()
-    val filteredPosts = remember(posts, activeFilter) {
-        if (activeFilter.type == null) posts else posts.filter { it.type == activeFilter.type }
-    }
+    val topics = workspace?.topics.orEmpty().sortedBy { it.sortOrder }
     val selectedPost = posts.firstOrNull { it.id == selectedPostId }
 
     val headerTitle = workspace?.classInfo?.subjectCode
@@ -308,7 +339,7 @@ fun StudentClassWorkspaceScreen(
                                 )
                             }
                         }
-                        val pending = posts.count { it.type.isSubmittable && it.mySubmission == null }
+                        val pending = posts.count { it.type.isSubmittable && it.mySubmission?.isActiveTurnedIn != true }
                         StatusPill(
                             text = if (pending == 0) "All caught up" else "$pending to do",
                             tone = StatusTone.OnHero,
@@ -327,7 +358,7 @@ fun StudentClassWorkspaceScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "Loading class stream…",
+                                text = "Loading class workspace…",
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -344,61 +375,118 @@ fun StudentClassWorkspaceScreen(
                     )
                 }
 
-                // Filter chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ClassworkFilter.entries.forEach { filter ->
-                        val count = if (filter.type == null) {
-                            posts.size
-                        } else {
-                            posts.count { it.type == filter.type }
-                        }
-                        KoMorphChip(
-                            label = filter.label,
-                            selected = filter == activeFilter,
-                            count = count,
-                            onClick = { filterName = filter.name },
-                        )
-                    }
-                }
+                KoSegmentedTrack(
+                    items = StudentWorkspaceTab.entries,
+                    selected = activeTab,
+                    onSelect = { activeTabName = it.name },
+                    label = { it.label },
+                )
 
-                if (!loading && filteredPosts.isEmpty()) {
-                    GroupedCard {
-                        Column(
+                when (activeTab) {
+                    StudentWorkspaceTab.Stream -> {
+                        if (!loading && posts.isEmpty()) {
+                            EmptyClassworkCard("No posts in this class yet", "Announcements, assignments, activities, and quizzes from your instructor will appear here.")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                posts.forEach { post ->
+                                    ClassworkPostCard(
+                                        post = post,
+                                        onClick = { selectedPostId = post.id },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    StudentWorkspaceTab.Classwork -> {
+                        val submittablePosts = remember(posts) { posts.filter { it.type.isSubmittable } }
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 26.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            IconBadge(
-                                icon = Icons.AutoMirrored.Outlined.Assignment,
-                                size = 44.dp,
+                            ClassworkFilter.entries.forEach { filter ->
+                                val count = if (filter.type == null) {
+                                    submittablePosts.size
+                                } else {
+                                    submittablePosts.count { it.type == filter.type }
+                                }
+                                KoMorphChip(
+                                    label = filter.label,
+                                    selected = filter == activeFilter,
+                                    count = count,
+                                    onClick = { filterName = filter.name },
+                                )
+                            }
+                        }
+
+                        val filteredPosts = remember(submittablePosts, activeFilter) {
+                            if (activeFilter.type == null) submittablePosts else submittablePosts.filter { it.type == activeFilter.type }
+                        }
+
+                        if (!loading && filteredPosts.isEmpty()) {
+                            EmptyClassworkCard(
+                                title = if (submittablePosts.isEmpty()) "No classwork assigned yet" else "No ${activeFilter.label.lowercase()} yet",
+                                body = "Assignments, activities, and quizzes posted by your instructor will appear grouped by module here.",
                             )
-                            Text(
-                                text = if (posts.isEmpty()) "No classwork posted yet" else "No ${activeFilter.label.lowercase()} yet",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "New announcements, assignments, activities, and quizzes from your instructor will appear here.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                        } else if (topics.isEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                filteredPosts.forEach { post ->
+                                    ClassworkPostCard(
+                                        post = post,
+                                        onClick = { selectedPostId = post.id },
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                topics.forEach { topic ->
+                                    val topicPosts = filteredPosts.filter { it.topicId == topic.id }
+                                    if (topicPosts.isNotEmpty()) {
+                                        TopicModuleSection(
+                                            topic = topic,
+                                            posts = topicPosts,
+                                            collapsed = topic.id in collapsedTopicIds,
+                                            onToggle = {
+                                                collapsedTopicIds = if (topic.id in collapsedTopicIds) {
+                                                    collapsedTopicIds - topic.id
+                                                } else {
+                                                    collapsedTopicIds + topic.id
+                                                }
+                                            },
+                                            onOpenPost = { selectedPostId = it.id },
+                                        )
+                                    }
+                                }
+                                val ungrouped = filteredPosts.filter { p ->
+                                    p.topicId == null || topics.none { it.id == p.topicId }
+                                }
+                                if (ungrouped.isNotEmpty()) {
+                                    Text(
+                                        text = "Other Classwork",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    ungrouped.forEach { post ->
+                                        ClassworkPostCard(
+                                            post = post,
+                                            onClick = { selectedPostId = post.id },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        filteredPosts.forEach { post ->
-                            ClassworkPostCard(
-                                post = post,
-                                onClick = { selectedPostId = post.id },
-                            )
-                        }
+
+                    StudentWorkspaceTab.Grades -> {
+                        StudentWorkspaceGradesTab(
+                            classworkGrades = workspace?.classworkGrades,
+                            posts = posts,
+                            course = fallbackCourse,
+                            onOpenPost = { postId -> selectedPostId = postId },
+                        )
                     }
                 }
             }
@@ -414,20 +502,23 @@ fun StudentClassWorkspaceScreen(
             onDismiss = { selectedPostId = null },
             onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             onInspectError = { err -> inspectedError = err },
-            onSubmitted = { submitted ->
+            onSubmissionChanged = { updatedSub, feedbackBanner ->
                 if (!isLive) {
                     val current = workspace
                     if (current != null) {
                         val updatedPosts = current.posts.map { p ->
                             if (p.id == post.id) {
-                                p.copy(canSubmit = false, mySubmission = submitted)
+                                p.copy(
+                                    canSubmit = updatedSub.status == StudentSubmissionStatus.Unsubmitted,
+                                    mySubmission = updatedSub,
+                                )
                             } else {
                                 p
                             }
                         }
                         workspace = current.copy(
                             classInfo = current.classInfo.copy(
-                                pendingAssignmentsCount = updatedPosts.count { it.type.isSubmittable && it.mySubmission == null },
+                                pendingAssignmentsCount = updatedPosts.count { it.type.isSubmittable && it.mySubmission?.isActiveTurnedIn != true },
                             ),
                             posts = updatedPosts,
                         )
@@ -436,7 +527,7 @@ fun StudentClassWorkspaceScreen(
                     refreshNonce++
                 }
                 onSubmissionSuccess()
-                scope.launch { snackbarHostState.showSnackbar("Assignment submitted") }
+                scope.launch { snackbarHostState.showSnackbar(feedbackBanner) }
             },
         )
     }
@@ -450,6 +541,315 @@ fun StudentClassWorkspaceScreen(
                 refreshNonce++
             },
         )
+    }
+}
+
+@Composable
+private fun EmptyClassworkCard(
+    title: String,
+    body: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    GroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconBadge(
+                icon = Icons.AutoMirrored.Outlined.Assignment,
+                size = 44.dp,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopicModuleSection(
+    topic: ClassTopic,
+    posts: List<StudentClassPost>,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    onOpenPost: (StudentClassPost) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            onClick = onToggle,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Folder,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = topic.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    topic.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                StatusPill(text = "${posts.size}", tone = StatusTone.Neutral)
+                Icon(
+                    imageVector = if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                    contentDescription = if (collapsed) "Expand topic" else "Collapse topic",
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = !collapsed) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                posts.forEach { post ->
+                    ClassworkPostCard(
+                        post = post,
+                        onClick = { onOpenPost(post) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudentWorkspaceGradesTab(
+    classworkGrades: StudentClassworkGradesSummary?,
+    posts: List<StudentClassPost>,
+    course: Course?,
+    onOpenPost: (Long) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (course != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "OFFICIAL TERM GRADE (REGISTRAR)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = course.gradeSymbol ?: course.finalGrade,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary,
+                        )
+                        course.remarks?.takeIf { it.isNotBlank() }?.let { rem ->
+                            Text(
+                                text = rem,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    course.gradeOutcome?.takeIf { it.isNotBlank() }?.let { outcome ->
+                        StatusPill(
+                            text = outcome.replaceFirstChar { it.uppercaseChar() },
+                            tone = if (outcome.equals("fail", ignoreCase = true)) StatusTone.Error else StatusTone.Success,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (classworkGrades != null && !classworkGrades.enabled) {
+            InfoNote("Classwork grade visibility is disabled by your instructor for this class.")
+            return
+        }
+
+        if (classworkGrades != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.primaryContainer.copy(alpha = 0.55f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "CLASSWORK STANDING (FORMATIVE)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = classworkGrades.overallPercentage?.let { "${formatDecimalPlaces(it, 1)}%" } ?: "—",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer,
+                        )
+                    }
+                    classworkGrades.proposedGrade?.takeIf { it.isNotBlank() }?.let { proposed ->
+                        StatusPill(text = "Est. $proposed", tone = StatusTone.Primary)
+                    }
+                }
+            }
+
+            if (classworkGrades.categories.isNotEmpty()) {
+                GroupedCard {
+                    classworkGrades.categories.forEachIndexed { idx, cat ->
+                        if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = cat.label, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Weight ${formatDecimalPlaces(cat.weight, 0)}% · ${cat.gradedCount}/${cat.totalCount} graded",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = cat.percentage?.let { "${formatDecimalPlaces(it, 1)}%" } ?: "—",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (classworkGrades.items.isNotEmpty()) {
+                Text(
+                    text = "Graded & Pending Items",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                GroupedCard {
+                    classworkGrades.items.forEachIndexed { idx, item ->
+                        if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenPost(item.postId) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = buildString {
+                                    append(item.type.label)
+                                    item.categoryLabel?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                    if (item.isExcused) append(" · Excused")
+                                    else if (item.isLate) append(" · Late")
+                                }
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            val itemPoints = item.points
+                            val itemTotalPoints = item.totalPoints
+                            val scoreText = when {
+                                item.isExcused -> "Excused"
+                                itemPoints != null && itemTotalPoints != null && itemTotalPoints > 0.0 -> {
+                                    val pct = item.percentage ?: ((itemPoints / itemTotalPoints) * 100.0)
+                                    "${formatDecimalPlaces(itemPoints, 1).removeSuffix(".0")} / ${formatDecimalPlaces(itemTotalPoints, 0)} · ${round(pct).toInt()}%"
+                                }
+                                itemPoints != null -> "${formatDecimalPlaces(itemPoints, 1).removeSuffix(".0")} pts"
+                                else -> item.status.replaceFirstChar { it.uppercaseChar() }
+                            }
+                            Text(
+                                text = scoreText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val gradedOrSubmittable = posts.filter { it.type.isSubmittable }
+            if (gradedOrSubmittable.isEmpty()) {
+                InfoNote("No classwork items yet for this class.")
+            } else {
+                GroupedCard {
+                    gradedOrSubmittable.forEachIndexed { idx, post ->
+                        if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenPost(post.id) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = post.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = post.plainStatusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = post.scoreAndPercentLabel() ?: (post.totalPoints?.let { "— / $it" } ?: "Ungraded"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -490,11 +890,23 @@ private fun ClassworkPostCard(
                     },
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = post.type.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.primary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = post.type.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                        )
+                        post.gradingCategoryLabel?.takeIf { it.isNotBlank() }?.let { cat ->
+                            Text(
+                                text = "· $cat",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Text(
                         text = post.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -520,8 +932,28 @@ private fun ClassworkPostCard(
                 )
             }
 
+            // Surface teacher feedback directly on graded cards
+            post.mySubmission?.feedback?.takeIf { it.isNotBlank() }?.let { fb ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.tertiaryContainer.copy(alpha = 0.55f),
+                    contentColor = colors.onTertiaryContainer,
+                ) {
+                    Text(
+                        text = "Feedback: \"$fb\"",
+                        style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -529,19 +961,24 @@ private fun ClassworkPostCard(
                     val dueText = formatClassworkDueLabel(post.dueAt, post.dueDate, post.isOverdue)
                     StatusPill(
                         text = dueText,
-                        tone = if (post.isOverdue && post.mySubmission == null) StatusTone.Error else StatusTone.Neutral,
+                        tone = if (post.isOverdue && post.mySubmission?.isActiveTurnedIn != true) StatusTone.Error else StatusTone.Neutral,
                         icon = Icons.Outlined.Schedule,
                     )
                 }
-                post.totalPoints?.let { pts ->
-                    StatusPill(
-                        text = "$pts pts",
-                        tone = StatusTone.Neutral,
-                    )
-                }
+                StatusPill(
+                    text = post.totalPoints?.let { "$it pts" } ?: "Ungraded",
+                    tone = StatusTone.Neutral,
+                )
                 if (post.type.isSubmittable) {
                     val (label, tone) = submissionStatusBadge(post)
                     StatusPill(text = label, tone = tone)
+                }
+                if (post.commentsCount > 0) {
+                    StatusPill(
+                        text = "${post.commentsCount}",
+                        tone = StatusTone.Neutral,
+                        icon = Icons.AutoMirrored.Outlined.Comment,
+                    )
                 }
             }
         }
@@ -550,16 +987,19 @@ private fun ClassworkPostCard(
 
 private fun submissionStatusBadge(post: StudentClassPost): Pair<String, StatusTone> {
     val sub = post.mySubmission
+    val label = post.plainStatusLabel
     return when {
-        sub == null && post.isSubmissionBlockedByDeadline -> "Closed" to StatusTone.Error
-        sub == null -> "Not submitted" to StatusTone.Warning
-        sub.isGraded -> {
-            val score = post.scoreLabel()
+        sub?.isExcused == true -> "Excused" to StatusTone.Primary
+        sub?.isGraded == true -> {
+            val score = post.scoreAndPercentLabel()
             (if (score != null) "Graded · $score" else "Graded") to StatusTone.Success
         }
-        sub.isLate -> "Submitted late" to StatusTone.Warning
-        sub.status == StudentSubmissionStatus.Returned -> "Returned" to StatusTone.Primary
-        else -> "Submitted" to StatusTone.Success
+        sub?.status == StudentSubmissionStatus.Returned -> "Returned" to StatusTone.Primary
+        sub?.status == StudentSubmissionStatus.Submitted && sub.isLate -> "Late" to StatusTone.Warning
+        sub?.status == StudentSubmissionStatus.Submitted -> "Turned in" to StatusTone.Success
+        post.isSubmissionBlockedByDeadline -> "Missing (Closed)" to StatusTone.Error
+        post.isOverdue -> "Missing" to StatusTone.Error
+        else -> label to StatusTone.Warning
     }
 }
 
@@ -580,7 +1020,7 @@ private fun AssignmentDetailSheet(
     onDismiss: () -> Unit,
     onShowMessage: (String) -> Unit,
     onInspectError: (KoApiError) -> Unit,
-    onSubmitted: (StudentSubmission) -> Unit,
+    onSubmissionChanged: (StudentSubmission, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -588,12 +1028,35 @@ private fun AssignmentDetailSheet(
     val openDocument = rememberDocumentOpener()
     val platformActions = rememberPlatformActions()
 
-    var answerText by rememberSaveable(post.id) { mutableStateOf("") }
+    val existingSub = post.mySubmission
+    val isUnsubmitted = existingSub?.status == StudentSubmissionStatus.Unsubmitted
+    var answerText by rememberSaveable(post.id, isUnsubmitted) {
+        mutableStateOf(if (isUnsubmitted) existingSub?.content.orEmpty() else "")
+    }
     var pickedFiles by remember(post.id) { mutableStateOf<List<PickedMediaFile>>(emptyList()) }
     var localError by remember(post.id) { mutableStateOf<String?>(null) }
     var localApiError by remember(post.id) { mutableStateOf<KoApiError?>(null) }
     var submitting by remember(post.id) { mutableStateOf(false) }
+    var unsubmitting by remember(post.id) { mutableStateOf(false) }
+    var showAttempts by remember(post.id) { mutableStateOf(false) }
     var downloadingUrl by remember(post.id) { mutableStateOf<String?>(null) }
+
+    // Comments state
+    var comments by remember(post.id) { mutableStateOf<List<ClassComment>>(emptyList()) }
+    var commentsLoading by remember(post.id) { mutableStateOf(false) }
+    var commentTab by remember(post.id) { mutableStateOf("class") }
+    var commentDraft by remember(post.id) { mutableStateOf("") }
+    var postingComment by remember(post.id) { mutableStateOf(false) }
+
+    LaunchedEffect(post.id, isLive, authToken) {
+        val token = authToken?.takeIf { isLive && it.isNotBlank() } ?: return@LaunchedEffect
+        commentsLoading = true
+        when (val res = fetchComments(institution.serverUrl, token, post.classId, post.id)) {
+            is KoApiResult.Success -> comments = res.value
+            is KoApiResult.Failure -> Unit
+        }
+        commentsLoading = false
+    }
 
     fun addPickedFile(file: PickedMediaFile?) {
         if (file == null) return
@@ -664,9 +1127,10 @@ private fun AssignmentDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StatusPill(text = post.type.label, tone = StatusTone.Primary)
-                post.totalPoints?.let { pts ->
-                    StatusPill(text = "$pts pts", tone = StatusTone.Neutral)
-                }
+                StatusPill(
+                    text = post.totalPoints?.let { "$it pts" } ?: "Ungraded",
+                    tone = StatusTone.Neutral,
+                )
                 if (post.type.isSubmittable) {
                     val (label, tone) = submissionStatusBadge(post)
                     StatusPill(text = label, tone = tone)
@@ -678,6 +1142,16 @@ private fun AssignmentDetailSheet(
                 style = MaterialTheme.typography.headlineSmall,
             )
 
+            if (post.topicTitle != null || post.gradingCategoryLabel != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    post.topicTitle?.let { StatusPill(text = it, tone = StatusTone.Neutral, icon = Icons.Outlined.Folder) }
+                    post.gradingCategoryLabel?.let { StatusPill(text = it, tone = StatusTone.Neutral) }
+                }
+            }
+
             if (post.dueAt != null || post.dueDate != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -686,13 +1160,13 @@ private fun AssignmentDetailSheet(
                     Icon(
                         imageVector = Icons.Outlined.Schedule,
                         contentDescription = null,
-                        tint = if (post.isOverdue && post.mySubmission == null) colors.error else colors.onSurfaceVariant,
+                        tint = if (post.isOverdue && existingSub?.isActiveTurnedIn != true) colors.error else colors.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = formatClassworkDueLabel(post.dueAt, post.dueDate, post.isOverdue),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (post.isOverdue && post.mySubmission == null) colors.error else colors.onSurfaceVariant,
+                        color = if (post.isOverdue && existingSub?.isActiveTurnedIn != true) colors.error else colors.onSurfaceVariant,
                     )
                 }
             }
@@ -798,17 +1272,63 @@ private fun AssignmentDetailSheet(
 
             // Submission & Grade section for submittable posts
             if (post.type.isSubmittable) {
-                val submission = post.mySubmission
-                if (submission != null) {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+
+                if (existingSub != null && existingSub.isActiveTurnedIn) {
                     SubmittedWorkSection(
                         post = post,
-                        submission = submission,
+                        submission = existingSub,
                         downloadingUrl = downloadingUrl,
                         onOpenAttachment = ::handleAttachmentOpen,
+                        canUnsubmit = post.canUnsubmitNow,
+                        unsubmitting = unsubmitting,
+                        onUnsubmit = {
+                            localError = null
+                            if (institution.isDemo) {
+                                val nextAttempts = existingSub.attempts.ifEmpty {
+                                    listOf(
+                                        SubmissionAttempt(
+                                            attemptNumber = existingSub.attemptNumber,
+                                            content = existingSub.content,
+                                            attachments = existingSub.attachments,
+                                            status = StudentSubmissionStatus.Unsubmitted,
+                                            submittedAt = existingSub.submittedAt,
+                                            unsubmittedAt = "Just now",
+                                        ),
+                                    )
+                                }
+                                onSubmissionChanged(
+                                    existingSub.copy(
+                                        status = StudentSubmissionStatus.Unsubmitted,
+                                        unsubmittedAt = "Just now",
+                                        attempts = nextAttempts,
+                                    ),
+                                    "Submission unsubmitted — you can now edit and resubmit.",
+                                )
+                                return@SubmittedWorkSection
+                            }
+                            val token = authToken?.takeIf { isLive && it.isNotBlank() } ?: return@SubmittedWorkSection
+                            unsubmitting = true
+                            scope.launch {
+                                when (val res = unsubmitSubmission(institution.serverUrl, token, post.classId, post.id)) {
+                                    is KoApiResult.Success -> {
+                                        unsubmitting = false
+                                        onSubmissionChanged(res.value.submission, res.value.message)
+                                    }
+                                    is KoApiResult.Failure -> {
+                                        unsubmitting = false
+                                        localError = res.message
+                                        localApiError = res.error
+                                    }
+                                }
+                            }
+                        },
                     )
                 } else {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                    if (isUnsubmitted) {
+                        InfoNote("Your previous submission (Attempt #${existingSub?.attemptNumber ?: 1}) was unsubmitted. Edit your work below and resubmit.")
+                    }
+
                     if (post.isSubmissionBlockedByDeadline) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -828,15 +1348,15 @@ private fun AssignmentDetailSheet(
                                 )
                             }
                         }
-                    } else if (post.canSubmit) {
+                    } else if (post.canSubmit || isUnsubmitted) {
                         if (post.willMarkLateOnSubmit) {
                             InfoNote(
-                                text = "This assignment is past its due date. Submitting now will be marked as late.",
+                                text = "This work is past its due date. Submitting now will be marked as late.",
                             )
                         }
 
                         Text(
-                            text = "Your submission",
+                            text = if (isUnsubmitted) "Resubmit your work" else "Your submission",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -968,7 +1488,7 @@ private fun AssignmentDetailSheet(
                         }
 
                         KoButton(
-                            text = "Submit assignment",
+                            text = if (isUnsubmitted) "Resubmit work" else "Turn in work",
                             loadingText = "Submitting…",
                             loading = submitting,
                             enabled = !submitting,
@@ -982,26 +1502,35 @@ private fun AssignmentDetailSheet(
                                 localError = null
                                 localApiError = null
                                 if (institution.isDemo) {
+                                    val nextNum = (existingSub?.attemptNumber ?: 0) + 1
+                                    val newAtts = pickedFiles.map { f ->
+                                        ClassAttachment(name = f.fileName, url = "", kind = "file")
+                                    }
                                     val demoSub = StudentSubmission(
-                                        id = post.id * 10L + 1L,
+                                        id = existingSub?.id ?: (post.id * 10L + 1L),
                                         content = trimmedContent.ifEmpty { null },
                                         status = StudentSubmissionStatus.Submitted,
                                         isLate = post.willMarkLateOnSubmit,
                                         submittedAt = "Just now",
-                                        attachments = pickedFiles.map { f ->
-                                            ClassAttachment(
-                                                name = f.fileName,
-                                                url = "",
-                                                kind = "file",
-                                            )
-                                        },
+                                        attachments = newAtts,
+                                        attemptNumber = nextNum,
+                                        attempts = listOf(
+                                            SubmissionAttempt(
+                                                attemptNumber = nextNum,
+                                                content = trimmedContent.ifEmpty { null },
+                                                attachments = newAtts,
+                                                status = StudentSubmissionStatus.Submitted,
+                                                isLate = post.willMarkLateOnSubmit,
+                                                submittedAt = "Just now",
+                                            ),
+                                        ) + existingSub?.attempts.orEmpty(),
                                     )
-                                    onSubmitted(demoSub)
+                                    onSubmissionChanged(demoSub, "Work turned in")
                                     return@KoButton
                                 }
                                 val token = authToken?.takeIf { isLive && it.isNotBlank() }
                                 if (token == null) {
-                                    localError = "Sign in to your campus account before submitting assignments."
+                                    localError = "Sign in to your campus account before submitting."
                                     return@KoButton
                                 }
                                 submitting = true
@@ -1018,7 +1547,7 @@ private fun AssignmentDetailSheet(
                                     ) {
                                         is KoApiResult.Success -> {
                                             submitting = false
-                                            onSubmitted(res.value.submission)
+                                            onSubmissionChanged(res.value.submission, res.value.message)
                                         }
                                         is KoApiResult.Failure -> {
                                             submitting = false
@@ -1032,7 +1561,147 @@ private fun AssignmentDetailSheet(
                         )
                     }
                 }
+
+                if (!localError.isNullOrBlank() && existingSub?.isActiveTurnedIn == true) {
+                    KoErrorBanner(
+                        message = localError!!,
+                        apiError = localApiError,
+                        onInspectDetails = localApiError?.let { err -> { onInspectError(err) } },
+                    )
+                }
+
+                // Attempt History
+                val attempts = existingSub?.attempts.orEmpty()
+                if (attempts.isNotEmpty()) {
+                    Surface(
+                        onClick = { showAttempts = !showAttempts },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.primary)
+                            Text(
+                                text = "Attempt history (${attempts.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (showAttempts) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = showAttempts) {
+                        GroupedCard {
+                            attempts.forEachIndexed { idx, att ->
+                                if (idx > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Attempt #${att.attemptNumber} · ${att.status.label}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        att.points?.let { pts ->
+                                            StatusPill(text = "${formatDecimalPlaces(pts, 1).removeSuffix(".0")} pts", tone = StatusTone.Success)
+                                        }
+                                    }
+                                    att.submittedAt?.let {
+                                        Text(
+                                            text = "Submitted ${formatCompactIsoTimestamp(it)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    att.content?.takeIf { it.isNotBlank() }?.let {
+                                        Text(text = it, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    att.feedback?.takeIf { it.isNotBlank() }?.let {
+                                        Text(
+                                            text = "Feedback: $it",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
+
+            // Class & Private Comments
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+            StudentPostCommentsSection(
+                post = post,
+                comments = comments,
+                loading = commentsLoading,
+                selectedTab = commentTab,
+                onSelectTab = { commentTab = it },
+                draft = commentDraft,
+                onDraftChange = { commentDraft = it },
+                posting = postingComment,
+                onSend = {
+                    val body = commentDraft.trim()
+                    if (body.isEmpty() || postingComment) return@StudentPostCommentsSection
+                    if (institution.isDemo) {
+                        val nextId = (comments.maxOfOrNull { it.id } ?: 0L) + 1L
+                        comments = comments + ClassComment(
+                            id = nextId,
+                            classId = post.classId,
+                            classPostId = post.id,
+                            authorName = "You",
+                            authorRole = "student",
+                            visibility = commentTab,
+                            body = body,
+                            canDelete = true,
+                            createdAt = "Just now",
+                        )
+                        commentDraft = ""
+                        return@StudentPostCommentsSection
+                    }
+                    val token = authToken?.takeIf { isLive && it.isNotBlank() } ?: return@StudentPostCommentsSection
+                    postingComment = true
+                    scope.launch {
+                        when (val res = postComment(institution.serverUrl, token, post.classId, post.id, body, visibility = commentTab)) {
+                            is KoApiResult.Success -> {
+                                comments = comments + res.value
+                                commentDraft = ""
+                            }
+                            is KoApiResult.Failure -> {
+                                localError = res.message
+                                localApiError = res.error
+                            }
+                        }
+                        postingComment = false
+                    }
+                },
+                onDelete = { comment ->
+                    if (institution.isDemo) {
+                        comments = comments.filterNot { it.id == comment.id }
+                        return@StudentPostCommentsSection
+                    }
+                    val token = authToken?.takeIf { isLive && it.isNotBlank() } ?: return@StudentPostCommentsSection
+                    scope.launch {
+                        when (val res = deleteComment(institution.serverUrl, token, post.classId, post.id, comment.id)) {
+                            is KoApiResult.Success -> comments = comments.filterNot { it.id == comment.id }
+                            is KoApiResult.Failure -> onShowMessage(res.message)
+                        }
+                    }
+                },
+            )
         }
     }
 }
@@ -1043,6 +1712,9 @@ private fun SubmittedWorkSection(
     submission: StudentSubmission,
     downloadingUrl: String?,
     onOpenAttachment: (ClassAttachment) -> Unit,
+    canUnsubmit: Boolean,
+    unsubmitting: Boolean,
+    onUnsubmit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1052,13 +1724,13 @@ private fun SubmittedWorkSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Your submission",
+                text = "Your submission · Attempt #${submission.attemptNumber}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             StatusPill(
-                text = submission.status.label,
+                text = if (submission.isExcused) "Excused" else submission.status.label,
                 tone = if (submission.isGraded) StatusTone.Success else StatusTone.Primary,
                 icon = Icons.Outlined.CheckCircle,
             )
@@ -1094,7 +1766,7 @@ private fun SubmittedWorkSection(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        post.scoreLabel()?.let { score ->
+                        post.scoreAndPercentLabel()?.let { score ->
                             Text(
                                 text = score,
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -1117,6 +1789,30 @@ private fun SubmittedWorkSection(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    if (submission.rubricScores.isNotEmpty()) {
+                        HorizontalDivider(color = colors.onTertiaryContainer.copy(alpha = 0.15f))
+                        submission.rubricScores.forEach { rs ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append(rs.title.ifBlank { "Criterion #${rs.criterionIndex + 1}" })
+                                        rs.levelTitle?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = rs.maxPoints?.let { "${formatDecimalPlaces(rs.points, 1).removeSuffix(".0")} / ${formatDecimalPlaces(it, 0)}" }
+                                        ?: formatDecimalPlaces(rs.points, 1).removeSuffix(".0"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1132,7 +1828,7 @@ private fun SubmittedWorkSection(
             ) {
                 submission.submittedAt?.takeIf { it.isNotBlank() }?.let { ts ->
                     Text(
-                        text = "Submitted ${formatCompactIsoTimestamp(ts)}",
+                        text = "Turned in ${formatCompactIsoTimestamp(ts)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -1151,6 +1847,167 @@ private fun SubmittedWorkSection(
                             onClick = { onOpenAttachment(att) },
                         )
                     }
+                }
+                if (canUnsubmit) {
+                    Spacer(Modifier.height(4.dp))
+                    KoButton(
+                        text = "Unsubmit to edit",
+                        loadingText = "Unsubmitting…",
+                        loading = unsubmitting,
+                        enabled = !unsubmitting,
+                        onClick = onUnsubmit,
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Small,
+                        leadingIcon = Icons.Outlined.Undo,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudentPostCommentsSection(
+    post: StudentClassPost,
+    comments: List<ClassComment>,
+    loading: Boolean,
+    selectedTab: String,
+    onSelectTab: (String) -> Unit,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    posting: Boolean,
+    onSend: () -> Unit,
+    onDelete: (ClassComment) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val visibleComments = remember(comments, selectedTab) {
+        comments.filter { it.visibility.equals(selectedTab, ignoreCase = true) }
+    }
+    val classCount = comments.count { !it.isPrivate }
+    val privateCount = comments.count { it.isPrivate }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Comments",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KoMorphChip(
+                label = "Class comments",
+                selected = selectedTab == "class",
+                count = classCount,
+                onClick = { onSelectTab("class") },
+            )
+            if (post.type.isSubmittable) {
+                KoMorphChip(
+                    label = "Private to teacher",
+                    selected = selectedTab == "private",
+                    count = privateCount,
+                    icon = Icons.Outlined.Lock,
+                    onClick = { onSelectTab("private") },
+                )
+            }
+        }
+
+        if (loading && comments.isEmpty()) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        } else if (visibleComments.isEmpty()) {
+            Text(
+                text = if (selectedTab == "private") {
+                    "No private messages with your instructor yet."
+                } else {
+                    "No class comments yet."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                visibleComments.forEach { comment ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (comment.isPrivate) colors.secondaryContainer.copy(alpha = 0.5f) else colors.surfaceContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = comment.authorName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (comment.authorRole.equals("faculty", ignoreCase = true) ||
+                                        comment.authorRole.equals("teacher", ignoreCase = true)
+                                    ) {
+                                        StatusPill(text = "Instructor", tone = StatusTone.Primary)
+                                    }
+                                    comment.createdAt?.takeIf { it.isNotBlank() }?.let { ts ->
+                                        Text(
+                                            text = formatCompactIsoTimestamp(ts),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = comment.body,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (comment.canDelete) {
+                                IconButton(
+                                    onClick = { onDelete(comment) },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete comment",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = colors.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            KoTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                placeholder = if (selectedTab == "private") "Private note to instructor…" else "Add a class comment…",
+                singleLine = true,
+                enabled = !posting,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onSend,
+                enabled = !posting && draft.isNotBlank(),
+            ) {
+                if (posting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Send,
+                        contentDescription = "Send comment",
+                        tint = if (draft.isNotBlank()) colors.primary else colors.onSurfaceVariant,
+                    )
                 }
             }
         }

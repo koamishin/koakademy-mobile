@@ -155,18 +155,108 @@ class StudentClassworkTest {
             mySubmission = StudentSubmission(
                 id = 20L,
                 status = StudentSubmissionStatus.Graded,
-                points = 42,
+                points = 42.0,
                 feedback = "Thoughtful synthesis.",
             ),
         )
         assertTrue(gradedWithNullTotal.mySubmission!!.isGraded)
         assertEquals("42 pts", gradedWithNullTotal.scoreLabel())
+        assertEquals("42 pts", gradedWithNullTotal.scoreAndPercentLabel())
 
         val gradedWithTotal = gradedWithNullTotal.copy(totalPoints = 50)
         assertEquals("42 / 50", gradedWithTotal.scoreLabel())
+        assertEquals("42 / 50 · 84%", gradedWithTotal.scoreAndPercentLabel())
+
+        val decimalGraded = gradedWithTotal.copy(
+            mySubmission = gradedWithNullTotal.mySubmission.copy(points = 47.5),
+        )
+        assertEquals("47.5 / 50", decimalGraded.scoreLabel())
+        assertEquals("47.5 / 50 · 95%", decimalGraded.scoreAndPercentLabel())
+
+        val excusedPost = gradedWithTotal.copy(
+            mySubmission = StudentSubmission(
+                id = 21L,
+                status = StudentSubmissionStatus.Submitted,
+                points = null,
+                isExcused = true,
+            ),
+        )
+        assertTrue(excusedPost.mySubmission!!.isGraded)
+        assertEquals("Excused", excusedPost.scoreLabel())
+        assertEquals("Excused", excusedPost.scoreAndPercentLabel())
+        assertEquals("Excused", excusedPost.plainStatusLabel)
 
         val ungradedPost = gradedWithTotal.copy(mySubmission = ungradedSub)
         assertNull(ungradedPost.scoreLabel())
+        assertNull(ungradedPost.scoreAndPercentLabel())
+    }
+
+    @Test
+    fun phase2UnsubmittedStatusUnsubmitEligibilityPlainLabelsAndModelsWork() {
+        assertEquals(StudentSubmissionStatus.Unsubmitted, StudentSubmissionStatus.fromWire("UNSUBMITTED"))
+        assertFalse(StudentSubmission(id = 1L, status = StudentSubmissionStatus.Unsubmitted).isActiveTurnedIn)
+        assertTrue(StudentSubmission(id = 1L, status = StudentSubmissionStatus.Submitted).isActiveTurnedIn)
+        assertTrue(StudentSubmission(id = 1L, status = StudentSubmissionStatus.Graded).isActiveTurnedIn)
+        assertTrue(StudentSubmission(id = 1L, status = StudentSubmissionStatus.Returned).isActiveTurnedIn)
+
+        val activeBeforeDue = StudentClassPost(
+            id = 30L,
+            classId = 1L,
+            title = "Lab 3",
+            type = ClassPostType.Activity,
+            effectiveLatePolicy = "block",
+            isOverdue = false,
+            allowUnsubmit = true,
+            mySubmission = StudentSubmission(id = 31L, status = StudentSubmissionStatus.Submitted, isLate = false),
+        )
+        assertTrue(activeBeforeDue.canUnsubmitNow)
+        assertEquals("Turned in", activeBeforeDue.plainStatusLabel)
+
+        assertFalse(activeBeforeDue.copy(allowUnsubmit = false).canUnsubmitNow)
+        assertFalse(activeBeforeDue.copy(isOverdue = true, effectiveLatePolicy = "block").canUnsubmitNow)
+        assertTrue(activeBeforeDue.copy(isOverdue = true, effectiveLatePolicy = "mark_late").canUnsubmitNow)
+        assertFalse(
+            activeBeforeDue.copy(
+                mySubmission = activeBeforeDue.mySubmission!!.copy(status = StudentSubmissionStatus.Graded, points = 90.0),
+            ).canUnsubmitNow,
+        )
+        assertFalse(
+            activeBeforeDue.copy(
+                mySubmission = activeBeforeDue.mySubmission.copy(status = StudentSubmissionStatus.Unsubmitted),
+            ).canUnsubmitNow,
+        )
+
+        val lateSubmitted = activeBeforeDue.copy(
+            mySubmission = activeBeforeDue.mySubmission.copy(isLate = true),
+        )
+        assertEquals("Late", lateSubmitted.plainStatusLabel)
+        assertEquals("Missing", activeBeforeDue.copy(mySubmission = null, isOverdue = true).plainStatusLabel)
+        assertEquals("Assigned", activeBeforeDue.copy(mySubmission = null, isOverdue = false).plainStatusLabel)
+        assertEquals(
+            "Returned",
+            activeBeforeDue.copy(mySubmission = activeBeforeDue.mySubmission.copy(status = StudentSubmissionStatus.Returned)).plainStatusLabel,
+        )
+
+        val topic = ClassTopic(id = 5L, classId = 1L, title = "Week 1: Foundations", sortOrder = 1)
+        val publicComment = ClassComment(id = 1L, classPostId = 30L, authorName = "Ada", body = "Clarification?", visibility = "class")
+        val privateComment = ClassComment(id = 2L, classPostId = 30L, authorName = "Ada", studentId = 7L, body = "Private note", visibility = "PRIVATE")
+        assertFalse(publicComment.isPrivate)
+        assertTrue(privateComment.isPrivate)
+
+        val attempt = SubmissionAttempt(attemptNumber = 2, status = StudentSubmissionStatus.Submitted, isLate = true, points = 85.5)
+        assertEquals(2, attempt.attemptNumber)
+        assertEquals(85.5, attempt.points)
+
+        val gradesSummary = StudentClassworkGradesSummary(
+            enabled = true,
+            overallPercentage = 91.25,
+            proposedGrade = "1.50",
+            categories = listOf(StudentClassworkCategorySummary(key = "labs", label = "Labs", weight = 50.0, percentage = 91.25, gradedCount = 2, totalCount = 2)),
+            items = listOf(StudentClassworkGradeItem(postId = 30L, title = "Lab 3", points = 45.5, totalPoints = 50.0, percentage = 91.0, status = "graded")),
+        )
+        assertEquals(1, topic.sortOrder)
+        assertEquals("1.50", gradesSummary.proposedGrade)
+        assertEquals(1, gradesSummary.items.size)
     }
 
     @Test

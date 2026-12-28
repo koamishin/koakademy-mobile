@@ -234,7 +234,10 @@ fun buildStudentRecurringSeries(data: StudentPortalData): List<RecurringClassSer
 }
 
 /** Deterministic schedule fingerprint used to detect room, time, instructor, or course load changes. */
-fun computeStudentScheduleSyncHash(data: StudentPortalData): String {
+fun computeStudentScheduleSyncHash(
+    data: StudentPortalData,
+    includeDeadlines: Boolean = false,
+): String {
     val termKey = studentScheduleTermKey(data)
     val payload = buildString {
         append(termKey)
@@ -253,6 +256,20 @@ fun computeStudentScheduleSyncHash(data: StudentPortalData): String {
             append(s.room)
             append('|')
             append(s.rrule)
+        }
+        if (includeDeadlines) {
+            data.dueSoon
+                .sortedWith(compareBy({ it.classId }, { it.postId }))
+                .forEach { item ->
+                    append("\nD|")
+                    append(item.classId)
+                    append('|')
+                    append(item.postId)
+                    append('|')
+                    append(item.title)
+                    append('|')
+                    append(item.dueAt ?: item.dueDate.orEmpty())
+                }
         }
     }
     var hash = 1125899906842597L

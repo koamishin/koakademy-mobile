@@ -379,7 +379,7 @@ class KoStudentClassworkApiParserTest {
         assertEquals(9L, sub1.id)
         assertEquals(StudentSubmissionStatus.Graded, sub1.status)
         assertTrue(sub1.isLate)
-        assertEquals(88, sub1.points)
+        assertEquals(88.0, sub1.points)
         assertEquals("88 / 100", lab.scoreLabel())
         assertEquals("Late penalty applied; traversal logic is solid.", sub1.feedback)
         assertEquals(1, sub1.attachments.size)
@@ -392,7 +392,7 @@ class KoStudentClassworkApiParserTest {
         assertNull(reflection.latePolicy)
         assertEquals("mark_late", reflection.effectiveLatePolicy)
         val sub2 = assertNotNull(reflection.mySubmission)
-        assertEquals(15, sub2.points)
+        assertEquals(15.0, sub2.points)
         assertTrue(sub2.isGraded)
         assertEquals("15 pts", reflection.scoreLabel())
         assertEquals("Great insights without a fixed cap.", sub2.feedback)
@@ -405,6 +405,247 @@ class KoStudentClassworkApiParserTest {
 
         assertNull(parseStudentClassWorkspace("""{"data":{}}"""))
         assertNull(parseStudentClassWorkspace("bad-json"))
+    }
+
+    @Test
+    fun parsesPhase2TopicsAttemptsExcusedRubricScoresCommentsAndClassworkGrades() {
+        val workspaceJson = """
+            {
+              "data": {
+                "class": {
+                  "id": 12,
+                  "subject_code": "CS 201",
+                  "subject_title": "Data Structures",
+                  "section": "CS-2A",
+                  "school_year": "2026 - 2027",
+                  "semester": 1,
+                  "instructor": "Prof. Marisol Cruz",
+                  "room": "Room 304",
+                  "allow_late_submissions": true
+                },
+                "topics": [
+                  {
+                    "id": 3,
+                    "class_id": 12,
+                    "title": "Module 1: Trees",
+                    "description": "Balanced and traversal structures",
+                    "sort_order": 1,
+                    "is_collapsed": false
+                  }
+                ],
+                "posts": [
+                  {
+                    "id": 45,
+                    "class_id": 12,
+                    "title": "Tree Lab",
+                    "type": "assignment",
+                    "topic_id": 3,
+                    "topic_title": "Module 1: Trees",
+                    "grading_category_id": 8,
+                    "grading_category_label": "Activities & Labs",
+                    "term_period_key": "midterm",
+                    "allow_unsubmit": true,
+                    "comments_count": 2,
+                    "total_points": 100,
+                    "my_submission": {
+                      "id": 9,
+                      "content": "Resubmitted solution",
+                      "status": "graded",
+                      "is_late": false,
+                      "is_excused": false,
+                      "attempt_number": 2,
+                      "points": 88.5,
+                      "feedback": "Improved complexity proof.",
+                      "unsubmitted_at": "2026-12-27T09:00:00+08:00",
+                      "rubric_scores": [
+                        { "criterion_index": 0, "title": "Correctness", "points": 58.5, "max_points": 60.0, "level_title": "Exemplary" },
+                        { "criterion_index": 1, "title": "Style", "points": 30.0, "max_points": 40.0, "level_title": "Proficient" }
+                      ],
+                      "attempts": [
+                        {
+                          "id": 102,
+                          "attempt_number": 2,
+                          "content": "Resubmitted solution",
+                          "status": "graded",
+                          "is_late": false,
+                          "is_excused": false,
+                          "points": 88.5,
+                          "feedback": "Improved complexity proof.",
+                          "submitted_at": "2026-12-27T10:00:00+08:00",
+                          "graded_at": "2026-12-28T11:00:00+08:00",
+                          "attachments": []
+                        },
+                        {
+                          "id": 101,
+                          "attempt_number": 1,
+                          "content": "Initial draft",
+                          "status": "unsubmitted",
+                          "is_late": false,
+                          "submitted_at": "2026-12-26T15:00:00+08:00",
+                          "unsubmitted_at": "2026-12-27T09:00:00+08:00",
+                          "attachments": []
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  },
+                  {
+                    "id": 48,
+                    "class_id": 12,
+                    "title": "Lab Quiz 1",
+                    "type": "quiz",
+                    "total_points": 20,
+                    "my_submission": {
+                      "id": 11,
+                      "status": "submitted",
+                      "is_excused": true,
+                      "points": null
+                    }
+                  }
+                ],
+                "classwork_grades": {
+                  "enabled": true,
+                  "overall_percentage": 88.5,
+                  "proposed_grade": "1.75",
+                  "categories": [
+                    { "key": "activities_labs", "label": "Activities & Labs", "weight": 30.0, "percentage": 88.5, "graded_count": 1, "total_count": 2 }
+                  ],
+                  "items": [
+                    { "post_id": 45, "title": "Tree Lab", "type": "assignment", "category_label": "Activities & Labs", "term_period_key": "midterm", "points": 88.5, "total_points": 100.0, "percentage": 88.5, "status": "graded", "is_excused": false, "is_late": false },
+                    { "post_id": 48, "title": "Lab Quiz 1", "type": "quiz", "points": null, "total_points": 20.0, "status": "excused", "is_excused": true, "is_late": false }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val ws = assertNotNull(parseStudentClassWorkspace(workspaceJson))
+        assertEquals(1, ws.topics.size)
+        assertEquals("Module 1: Trees", ws.topics[0].title)
+        assertEquals(1, ws.topics[0].sortOrder)
+
+        val post = ws.posts[0]
+        assertEquals(3L, post.topicId)
+        assertEquals("Module 1: Trees", post.topicTitle)
+        assertEquals(8L, post.gradingCategoryId)
+        assertEquals("Activities & Labs", post.gradingCategoryLabel)
+        assertEquals("midterm", post.termPeriodKey)
+        assertTrue(post.allowUnsubmit)
+        assertEquals(2, post.commentsCount)
+        assertEquals("88.5 / 100 · 88%", post.scoreAndPercentLabel())
+
+        val sub = assertNotNull(post.mySubmission)
+        assertEquals(2, sub.attemptNumber)
+        assertEquals(88.5, sub.points)
+        assertEquals(2, sub.rubricScores.size)
+        assertEquals(58.5, sub.rubricScores[0].points)
+        assertEquals("Exemplary", sub.rubricScores[0].levelTitle)
+        assertEquals(2, sub.attempts.size)
+        assertEquals(StudentSubmissionStatus.Unsubmitted, sub.attempts[1].status)
+        assertEquals("2026-12-27T09:00:00+08:00", sub.attempts[1].unsubmittedAt)
+
+        val excusedPost = ws.posts[1]
+        assertTrue(excusedPost.mySubmission!!.isExcused)
+        assertTrue(excusedPost.mySubmission!!.isGraded)
+        assertEquals("Excused", excusedPost.plainStatusLabel)
+
+        val grades = assertNotNull(ws.classworkGrades)
+        assertTrue(grades.enabled)
+        assertEquals(88.5, grades.overallPercentage)
+        assertEquals("1.75", grades.proposedGrade)
+        assertEquals(1, grades.categories.size)
+        assertEquals("activities_labs", grades.categories[0].key)
+        assertEquals(2, grades.items.size)
+        assertTrue(grades.items[1].isExcused)
+
+        val commentsJson = """
+            {
+              "data": [
+                {
+                  "id": 10,
+                  "class_id": 12,
+                  "class_post_id": 45,
+                  "user_id": 7,
+                  "author_name": "Ada Santos",
+                  "author_role": "student",
+                  "student_id": null,
+                  "visibility": "class",
+                  "body": "Should we include iterative postorder?",
+                  "can_delete": true,
+                  "created_at": "2026-12-27T08:15:00+08:00"
+                },
+                {
+                  "id": 11,
+                  "class_id": 12,
+                  "class_post_id": 45,
+                  "user_id": 2,
+                  "author_name": "Prof. Cruz",
+                  "author_role": "faculty",
+                  "student_id": 7,
+                  "visibility": "private",
+                  "body": "Please double-check your base case.",
+                  "can_delete": false
+                }
+              ]
+            }
+        """.trimIndent()
+        val comments = assertNotNull(parseClassCommentsResponse(commentsJson, fallbackClassId = 12L, fallbackPostId = 45L))
+        assertEquals(2, comments.size)
+        assertFalse(comments[0].isPrivate)
+        assertTrue(comments[0].canDelete)
+        assertTrue(comments[1].isPrivate)
+        assertEquals(7L, comments[1].studentId)
+        assertFalse(comments[1].canDelete)
+    }
+
+    @Test
+    fun studentUnsubmitAndCommentEndpointsRoundTripOverHttp() {
+        val seenRequests = mutableListOf<Pair<String, String>>()
+        withMockServer(
+            handler = { method, path ->
+                seenRequests += method to path
+                when {
+                    method == "POST" && path == "/api/v1/student/classes/12/posts/45/unsubmit" ->
+                        200 to """{"message":"Submission unsubmitted.","data":{"id":9,"status":"unsubmitted","attempt_number":1,"unsubmitted_at":"2026-12-27T09:00:00+08:00","attachments":[]}}"""
+                    method == "GET" && path == "/api/v1/student/classes/12/posts/45/comments" ->
+                        200 to """{"data":[{"id":1,"class_post_id":45,"author_name":"Ada","visibility":"class","body":"Hello","can_delete":true}]}"""
+                    method == "POST" && path == "/api/v1/student/classes/12/posts/45/comments" ->
+                        201 to """{"data":{"id":2,"class_post_id":45,"author_name":"Ada","student_id":7,"visibility":"private","body":"Question","can_delete":true}}"""
+                    method == "DELETE" && path == "/api/v1/student/classes/12/posts/45/comments/2" ->
+                        200 to """{"message":"Deleted"}"""
+                    else -> 404 to """{"message":"Not found"}"""
+                }
+            },
+        ) { baseUrl ->
+            val unsub = assertIs<KoApiResult.Success<StudentSubmissionMutationResult>>(
+                unsubmitSubmission(baseUrl, "tok", classId = 12L, postId = 45L),
+            )
+            assertEquals(StudentSubmissionStatus.Unsubmitted, unsub.value.submission.status)
+
+            val list = assertIs<KoApiResult.Success<List<com.example.myapplication.portal.ClassComment>>>(
+                fetchComments(baseUrl, "tok", classId = 12L, postId = 45L),
+            )
+            assertEquals(1, list.value.size)
+
+            val created = assertIs<KoApiResult.Success<com.example.myapplication.portal.ClassComment>>(
+                postComment(baseUrl, "tok", classId = 12L, postId = 45L, body = "Question", visibility = "private"),
+            )
+            assertTrue(created.value.isPrivate)
+
+            val deleted = assertIs<KoApiResult.Success<Unit>>(
+                deleteComment(baseUrl, "tok", classId = 12L, postId = 45L, commentId = 2L),
+            )
+            assertEquals(Unit, deleted.value)
+        }
+        assertEquals(
+            listOf(
+                "POST" to "/api/v1/student/classes/12/posts/45/unsubmit",
+                "GET" to "/api/v1/student/classes/12/posts/45/comments",
+                "POST" to "/api/v1/student/classes/12/posts/45/comments",
+                "DELETE" to "/api/v1/student/classes/12/posts/45/comments/2",
+            ),
+            seenRequests,
+        )
     }
 
     @Test

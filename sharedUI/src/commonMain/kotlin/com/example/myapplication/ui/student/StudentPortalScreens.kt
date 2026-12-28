@@ -88,6 +88,7 @@ import com.example.myapplication.portal.SampleStudentClasswork
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentClassSummary
 import com.example.myapplication.portal.StudentClassesOverview
+import com.example.myapplication.portal.StudentGradingPolicy
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.formatClassworkDueLabel
 import com.example.myapplication.portal.greetingName
@@ -119,6 +120,7 @@ import com.example.myapplication.ui.portal.TicketHeroCard
 import com.example.myapplication.ui.portal.TimeBadge
 import com.example.myapplication.ui.portal.TimelineSessionItem
 import com.example.myapplication.ui.portal.TimetableBlock
+import com.example.myapplication.ui.portal.UpcomingDeadlinesChipRow
 import com.example.myapplication.ui.portal.WeekLoadStrip
 import com.example.myapplication.ui.portal.WeeklyTimetableCanvas
 import com.example.myapplication.ui.portal.computeDayMinutes
@@ -599,7 +601,7 @@ fun StudentHomeScreen(
                     SectionTitle(text = "Classwork")
                     InfoNote(text = "Sign in to your campus account to view classwork and upcoming assignments.")
                 } else {
-                    val dueSoonItems = classworkOverview?.dueSoon.orEmpty()
+                    val dueSoonItems = classworkOverview?.dueSoon?.takeIf { it.isNotEmpty() } ?: data.dueSoon
                     if (dueSoonItems.isNotEmpty()) {
                         SectionTitle(text = "Due soon")
                         GroupedCard {
@@ -883,9 +885,10 @@ fun StudentHomeScreen(
     selectedCourse?.let { course ->
         CourseDetailSheet(
             course = course,
+            onDismiss = { selectedCourseCode = null },
+            gradingPolicy = data.gradingPolicy,
             isArchived = !isEnrolled,
             archiveTermLabel = data.previousTermLabel,
-            onDismiss = { selectedCourseCode = null },
             canOpenClasswork = canViewClassroom && course.id != null,
             onOpenClasswork = course.id?.let { cid ->
                 {
@@ -1035,6 +1038,7 @@ private fun NoticeDetailSheet(
 internal fun CourseDetailSheet(
     course: Course,
     onDismiss: () -> Unit,
+    gradingPolicy: StudentGradingPolicy? = null,
     isLiveSession: Boolean = false,
     isArchived: Boolean = false,
     archiveTermLabel: String? = null,
@@ -1116,25 +1120,33 @@ internal fun CourseDetailSheet(
                 )
             }
 
+            val statItems = remember(course, gradingPolicy) {
+                val base = if (gradingPolicy != null && gradingPolicy.components.isNotEmpty()) {
+                    gradingPolicy.components.sortedBy { it.sortOrder }.take(2).map { comp ->
+                        val raw = course.components[comp.key] ?: when (comp.key.lowercase()) {
+                            "midterm" -> course.midtermRating.takeIf { it != "—" }
+                            "final", "finals" -> course.finalRating.takeIf { it != "—" }
+                            else -> null
+                        }
+                        comp.label to (raw ?: "—")
+                    }
+                } else {
+                    listOf(
+                        "Midterm" to course.midtermRating,
+                        "Final" to course.finalRating,
+                    )
+                }
+                base + ("Attendance" to "${course.attendancePercent}%")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    label = "Midterm",
-                    value = course.midtermRating,
-                    modifier = Modifier.weight(1f),
-                    valueStyle = MaterialTheme.typography.titleLarge,
-                )
-                StatTile(
-                    label = "Final",
-                    value = course.finalRating,
-                    modifier = Modifier.weight(1f),
-                    valueStyle = MaterialTheme.typography.titleLarge,
-                )
-                StatTile(
-                    label = "Attendance",
-                    value = "${course.attendancePercent}%",
-                    modifier = Modifier.weight(1f),
-                    valueStyle = MaterialTheme.typography.titleLarge,
-                )
+                statItems.forEach { (lbl, value) ->
+                    StatTile(
+                        label = lbl,
+                        value = value,
+                        modifier = Modifier.weight(1f),
+                        valueStyle = MaterialTheme.typography.titleLarge,
+                    )
+                }
             }
 
             if (course.sessions.isNotEmpty()) {
@@ -1505,6 +1517,15 @@ fun StudentScheduleScreen(
             label = { it.label },
         )
 
+        if (institution.supports(KoCapabilities.LMS_CLASSROOM) && data.dueSoon.isNotEmpty()) {
+            UpcomingDeadlinesChipRow(
+                deadlines = data.dueSoon,
+                onSelectDeadline = { item ->
+                    onOpenClassWorkspace(item.classId, item.postId)
+                },
+            )
+        }
+
         AnimatedContent(targetState = mode, label = "studentScheduleMode") { currentMode ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (currentMode) {
@@ -1661,6 +1682,7 @@ fun StudentScheduleScreen(
         CourseDetailSheet(
             course = course,
             onDismiss = { selectedCourseCode = null },
+            gradingPolicy = data.gradingPolicy,
             isLiveSession = isLiveSession,
             canOpenClasswork = canOpenClasswork,
             onOpenClasswork = course.id?.let { cid ->
@@ -1673,13 +1695,21 @@ fun StudentScheduleScreen(
     }
 }
 
-/** Maps GWA to `[0f, 1f]` gauge fill: 1.00 = full on point scale, 100 = full on percent scale. */
-internal fun ratingProgress(gpa: Double, higherIsBetter: Boolean = false): Float =
-    if (higherIsBetter) {
+/** Maps GWA to `[0f, 1f]` gauge fill using the active grading policy when available. */
+internal fun ratingProgress(
+    gpa: Double,
+    higherIsBetter: Boolean = false,
+    policy: StudentGradingPolicy? = null,
+): Float {
+    if (policy != null) {
+        policy.normalizedProgress(policy.formatNumber(gpa))?.let { return it }
+    }
+    return if (higherIsBetter) {
         (gpa / 100.0).toFloat().coerceIn(0f, 1f)
     } else {
         ((5.0 - gpa) / 4.0).toFloat().coerceIn(0f, 1f)
     }
+}
 
 /** 1.51, 1.50 — ratings are always shown with two decimals. */
 internal fun formatRating(value: Double): String {

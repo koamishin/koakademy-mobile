@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,8 +22,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,11 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
+import com.example.myapplication.portal.StudentDueSoonItem
+import com.example.myapplication.portal.formatClassworkDueLabel
 import com.example.myapplication.portal.parseClockMinutes
 import com.example.myapplication.portal.sessionDurationMinutes
 import com.example.myapplication.ui.theme.CalendarBadgeShape
@@ -544,6 +552,102 @@ fun WeekLoadStrip(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSelected) colors.primary else colors.onSurface,
                             maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact horizontal deadline preview strip shown in Schedule & Calendar Sync views so upcoming
+ * assignments, activities, and quizzes sit alongside weekly classes.
+ */
+@Composable
+fun UpcomingDeadlinesChipRow(
+    deadlines: List<StudentDueSoonItem>,
+    onSelectDeadline: (StudentDueSoonItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (deadlines.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "UPCOMING DEADLINES",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                color = colors.primary,
+            )
+            Text(
+                text = "${deadlines.size} due",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            deadlines.forEach { item ->
+                val bg = if (item.isOverdue) colors.errorContainer else colors.surfaceContainerLow
+                val fg = if (item.isOverdue) colors.onErrorContainer else colors.onSurface
+                Surface(
+                    onClick = { onSelectDeadline(item) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = bg,
+                    contentColor = fg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (item.isOverdue) colors.error.copy(alpha = 0.4f) else colors.outlineVariant.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(196.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = if (item.isOverdue) colors.error else colors.primary,
+                            )
+                            Text(
+                                text = "${item.subjectCode} · ${item.type.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (item.isOverdue) colors.error else colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = formatClassworkDueLabel(item.dueAt, item.dueDate, item.isOverdue),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fg.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

@@ -76,21 +76,31 @@ import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanRecord
 import com.example.myapplication.portal.GradingItem
 import com.example.myapplication.portal.GradingStatus
+import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.PushDeepLinkTarget
+import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleFacultyPortal
+import com.example.myapplication.portal.SampleStudentClasswork
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentClassesOverview
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.portal.avatarLabel
+import com.example.myapplication.portal.facultyGradeMutationPayload
+import com.example.myapplication.portal.facultySubmissionGradeMutationPayload
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
+import com.example.myapplication.ui.CalendarDeadlineEventSpec
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.KoErrorCategory
+import com.example.myapplication.ui.KoJson
+import com.example.myapplication.ui.toJsonText
 import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.KoPusherRealtimeConfig
 import com.example.myapplication.ui.LocalOfflineMutationQueue
@@ -106,6 +116,8 @@ import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoErrorDiagnosticsSheet
 import com.example.myapplication.ui.deleteNotificationItem
 import com.example.myapplication.ui.fetchNotificationInbox
+import com.example.myapplication.ui.fetchStudentClassesOverview
+import com.example.myapplication.ui.gradeFacultySubmission
 import com.example.myapplication.ui.hasSyncFailure
 import com.example.myapplication.ui.markAllNotificationsRead
 import com.example.myapplication.ui.markNotificationRead
@@ -118,6 +130,8 @@ import com.example.myapplication.ui.registerPushDeviceToken
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.resolveNotificationActionUrl
 import com.example.myapplication.ui.runPusherNotificationStream
+import com.example.myapplication.ui.saveFacultyEnrollmentGrade
+import com.example.myapplication.ui.submitFacultyClassGrades
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
@@ -131,6 +145,7 @@ import com.example.myapplication.ui.admin.AdminToolDetailPageHost
 import com.example.myapplication.ui.admin.AdminToolPageId
 import com.example.myapplication.ui.admin.AdminToolRouteRequest
 import com.example.myapplication.ui.admin.ResolvedScannedStudent
+import com.example.myapplication.ui.faculty.FacultyClassWorkspaceScreen
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
@@ -155,6 +170,8 @@ import com.example.myapplication.ui.theme.SquircleShape
 class PortalSessionState {
     var selectedTabIndex by mutableIntStateOf(0)
     var selectedFacultySectionCode by mutableStateOf<String?>(null)
+    var selectedFacultyClassId by mutableStateOf<Long?>(null)
+    var selectedFacultyPostId by mutableStateOf<Long?>(null)
     var selectedStudentClassId by mutableStateOf<Long?>(null)
     var selectedStudentPostId by mutableStateOf<Long?>(null)
     var studentClassworkRefreshNonce by mutableIntStateOf(0)
@@ -480,6 +497,47 @@ fun PortalScreen(
     val notifSessionKey = if (isLiveSession) "${institution.serverUrl.trim().trimEnd('/')}|${authToken.hashCode()}" else null
     notifState.ensureInitialized(isLiveSession = isLiveSession, currentSessionKey = notifSessionKey)
 
+    var studentClassesOverview by remember(account.id, institution.serverUrl, authToken, institution.isDemo) {
+        mutableStateOf<StudentClassesOverview?>(
+            if (account.role == PortalRole.Student && institution.isDemo && institution.supports(KoCapabilities.LMS_CLASSROOM)) {
+                SampleStudentClasswork.sampleOverview(studentData)
+            } else {
+                null
+            },
+        )
+    }
+
+    LaunchedEffect(
+        account.role,
+        isLiveSession,
+        offlineOnlyMode,
+        institution.isDemo,
+        institution.serverUrl,
+        authToken,
+        portalState.studentClassworkRefreshNonce,
+        studentData.dueSoon,
+    ) {
+        if (account.role != PortalRole.Student || !institution.supports(KoCapabilities.LMS_CLASSROOM)) return@LaunchedEffect
+        if (institution.isDemo) {
+            studentClassesOverview = SampleStudentClasswork.sampleOverview(studentData)
+            return@LaunchedEffect
+        }
+        if (isLiveSession && !offlineOnlyMode && (studentData.dueSoon.isEmpty() || portalState.studentClassworkRefreshNonce > 0)) {
+            when (val res = fetchStudentClassesOverview(institution.serverUrl, authToken!!)) {
+                is KoApiResult.Success -> studentClassesOverview = res.value
+                is KoApiResult.Failure -> Unit
+            }
+        }
+    }
+
+    val effectiveStudentData = remember(studentData, studentClassesOverview) {
+        if (studentData.dueSoon.isEmpty() && !studentClassesOverview?.dueSoon.isNullOrEmpty()) {
+            studentData.copy(dueSoon = studentClassesOverview!!.dueSoon)
+        } else {
+            studentData
+        }
+    }
+
     var notifRefreshNonce by remember { mutableIntStateOf(0) }
     val fcmRefreshPulse by KoNotificationEvents.refreshPulse.collectAsState()
 
@@ -590,23 +648,38 @@ fun PortalScreen(
     }
 
     // Automatically reconcile synced device calendar events whenever the student schedule changes
-    LaunchedEffect(account.role, studentData, preferences.calendarAutoSyncEnabled) {
-        if (account.role != PortalRole.Student || !studentData.isEnrolledCurrentTerm) return@LaunchedEffect
+    LaunchedEffect(account.role, effectiveStudentData, preferences.calendarAutoSyncEnabled) {
+        if (account.role != PortalRole.Student || !effectiveStudentData.isEnrolledCurrentTerm) return@LaunchedEffect
         if (!preferences.calendarAutoSyncEnabled || !platformActions.hasCalendarPermission()) return@LaunchedEffect
-        val series = buildStudentRecurringSeries(studentData)
-        if (series.isEmpty()) return@LaunchedEffect
-        val termKey = studentScheduleTermKey(studentData)
-        val scheduleHash = computeStudentScheduleSyncHash(studentData)
+        val series = buildStudentRecurringSeries(effectiveStudentData)
+        val deadlineSpecs = effectiveStudentData.dueSoon.mapNotNull { item ->
+            val iso = item.dueAt?.takeIf { it.isNotBlank() }
+                ?: item.dueDate?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            CalendarDeadlineEventSpec(
+                eventKey = "${item.classId}-${item.postId}",
+                title = item.title,
+                courseCode = item.subjectCode,
+                description = if (item.section.isNotBlank()) "Section ${item.section}" else "",
+                dueAtIso = iso,
+                totalPoints = item.totalPoints,
+                postTypeLabel = item.type.label,
+            )
+        }
+        if (series.isEmpty() && deadlineSpecs.isEmpty()) return@LaunchedEffect
+        val termKey = studentScheduleTermKey(effectiveStudentData)
+        val scheduleHash = computeStudentScheduleSyncHash(effectiveStudentData)
         if (preferences.calendarSyncedTermKey == termKey && preferences.calendarSyncedHash == scheduleHash) {
             return@LaunchedEffect
         }
         platformActions.syncSemesterScheduleToCalendar(
             termKey = termKey,
-            termLabel = studentData.term,
+            termLabel = effectiveStudentData.term,
             series = series,
             targetCalendarId = preferences.calendarTargetId.takeIf { it > 0L },
             reminderMinutes = preferences.calendarReminderMinutes,
-            termStartDateIso = studentData.termStartDate,
+            termStartDateIso = effectiveStudentData.termStartDate,
+            deadlines = deadlineSpecs,
         ).onSuccess { summary ->
             preferences.calendarTargetId = summary.calendarId
             preferences.calendarSyncedTermKey = termKey
@@ -829,6 +902,204 @@ fun PortalScreen(
         return
     }
 
+    fun isPermanentGradeError(err: KoApiError?, message: String): Boolean {
+        if (err != null) {
+            if (err.httpStatus == 403 || err.httpStatus == 422) return true
+            if (err.category == KoErrorCategory.Forbidden || err.category == KoErrorCategory.Validation) return true
+            val snippet = err.rawSnippet.orEmpty()
+            if (snippet.contains("GRADES_FINALIZED", ignoreCase = true) ||
+                snippet.contains("GRADES_VERIFIED", ignoreCase = true) ||
+                snippet.contains("LIS_MANAGED", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return message.contains("GRADES_FINALIZED", ignoreCase = true) ||
+            message.contains("GRADES_VERIFIED", ignoreCase = true) ||
+            message.contains("LIS_MANAGED", ignoreCase = true)
+    }
+
+    fun isTransientNetworkError(err: KoApiError?): Boolean =
+        !platformActions.isNetworkAvailable() ||
+            err?.category in setOf(
+                KoErrorCategory.NoInternet,
+                KoErrorCategory.Timeout,
+                KoErrorCategory.ConnectionRefused,
+                KoErrorCategory.DnsError,
+            )
+
+    fun saveFacultyEnrollmentGradeAction(
+        section: FacultySection,
+        student: RosterStudent,
+        components: Map<String, Double?>,
+        average: Double?,
+        gradeSymbol: String?,
+        remarks: String?,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        val classId = section.classId
+        val enrollmentId = student.enrollmentId
+        if (!isLiveSession || classId == null || enrollmentId == null) {
+            val msg = "Updated ${student.name} grade (demo)."
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+            onResult(Result.success(msg))
+            return
+        }
+        actionScope.launch {
+            val res = saveFacultyEnrollmentGrade(
+                serverUrl = institution.serverUrl,
+                bearerToken = authToken!!,
+                classId = classId,
+                enrollmentId = enrollmentId,
+                components = components,
+                average = average,
+                gradeSymbol = gradeSymbol,
+                remarks = remarks,
+            )
+            when (res) {
+                is KoApiResult.Success -> {
+                    onSilentPortalRefresh()
+                    snackbarHostState.showSnackbar(res.value.message)
+                    onResult(Result.success(res.value.message))
+                }
+                is KoApiResult.Failure -> {
+                    val permanent = isPermanentGradeError(res.error, res.message)
+                    if (!permanent && isTransientNetworkError(res.error) && mutationQueue != null) {
+                        val compJson = if (components.isNotEmpty()) {
+                            KoJson.Obj(
+                                components.mapValues { (_, v) ->
+                                    if (v != null) KoJson.Num(v.toString())
+                                    else KoJson.Null
+                                },
+                            ).toJsonText()
+                        } else {
+                            null
+                        }
+                        mutationQueue.enqueue(
+                            kind = OfflineMutationKind.FacultyGrade,
+                            summary = "${section.code} · ${student.name} grade",
+                            payload = facultyGradeMutationPayload(
+                                classId = classId,
+                                enrollmentId = enrollmentId,
+                                componentsJson = compJson,
+                                average = average,
+                                gradeSymbol = gradeSymbol,
+                                remarks = remarks,
+                            ),
+                            dedupeKey = "fg|$classId|$enrollmentId",
+                        )
+                        val msg = "Offline — queued ${student.name}'s grade for sync."
+                        snackbarHostState.showSnackbar(msg)
+                        onResult(Result.success(msg))
+                    } else {
+                        snackbarHostState.showSnackbar(res.message)
+                        onResult(Result.failure(IllegalStateException(res.message)))
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveFacultySubmissionGradeAction(
+        item: GradingItem,
+        points: Double?,
+        feedback: String?,
+        isExcused: Boolean,
+        status: GradingStatus,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        val optimisticNote = buildString {
+            if (isExcused) append("Marked excused")
+            else if (points != null) append("${if (status == GradingStatus.Draft) "Draft saved" else "Returned"} ($points)")
+            if (!feedback.isNullOrBlank()) {
+                if (isNotEmpty()) append(" — ")
+                append(feedback)
+            }
+        }.ifBlank { item.note }
+
+        val classId = item.classId
+        val postId = item.postId
+        if (!isLiveSession || classId == null || postId == null || (item.submissionId == null && item.studentDbId == null)) {
+            portalState.updateGrade(item, status, optimisticNote)
+            val msg = "Updated ${item.student} (${status.label})."
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+            onResult(Result.success(msg))
+            return
+        }
+        actionScope.launch {
+            val res = gradeFacultySubmission(
+                serverUrl = institution.serverUrl,
+                bearerToken = authToken!!,
+                classId = classId,
+                postId = postId,
+                submissionId = item.submissionId,
+                studentId = item.studentDbId,
+                points = points,
+                feedback = feedback,
+                isExcused = isExcused,
+            )
+            when (res) {
+                is KoApiResult.Success -> {
+                    portalState.updateGrade(item, status, optimisticNote)
+                    onSilentPortalRefresh()
+                    val msg = "Saved submission grade for ${item.student}."
+                    snackbarHostState.showSnackbar(msg)
+                    onResult(Result.success(msg))
+                }
+                is KoApiResult.Failure -> {
+                    val permanent = isPermanentGradeError(res.error, res.message)
+                    if (!permanent && isTransientNetworkError(res.error) && mutationQueue != null) {
+                        portalState.updateGrade(item, status, optimisticNote)
+                        mutationQueue.enqueue(
+                            kind = OfflineMutationKind.FacultySubmissionGrade,
+                            summary = "${item.sectionCode} · ${item.student}",
+                            payload = facultySubmissionGradeMutationPayload(
+                                classId = classId,
+                                postId = postId,
+                                submissionId = item.submissionId,
+                                studentId = item.studentDbId,
+                                points = points,
+                                feedback = feedback,
+                                isExcused = isExcused,
+                            ),
+                            dedupeKey = "fsg|$classId|$postId|${item.submissionId ?: item.studentDbId}",
+                        )
+                        val msg = "Offline — queued submission grade for ${item.student}."
+                        snackbarHostState.showSnackbar(msg)
+                        onResult(Result.success(msg))
+                    } else {
+                        snackbarHostState.showSnackbar(res.message)
+                        onResult(Result.failure(IllegalStateException(res.message)))
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitFacultyClassGradesAction(
+        section: FacultySection,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        val classId = section.classId
+        if (!isLiveSession || classId == null) {
+            onResult(Result.success("Grades finalized (demo)."))
+            return
+        }
+        actionScope.launch {
+            when (val res = submitFacultyClassGrades(institution.serverUrl, authToken!!, classId)) {
+                is KoApiResult.Success -> {
+                    onSilentPortalRefresh()
+                    snackbarHostState.showSnackbar(res.value)
+                    onResult(Result.success(res.value))
+                }
+                is KoApiResult.Failure -> {
+                    snackbarHostState.showSnackbar(res.message)
+                    onResult(Result.failure(IllegalStateException(res.message)))
+                }
+            }
+        }
+    }
+
     val selectedStudentClassId = portalState.selectedStudentClassId
     if (account.role == PortalRole.Student &&
         selectedStudentClassId != null &&
@@ -838,7 +1109,7 @@ fun PortalScreen(
             classId = selectedStudentClassId,
             institution = institution,
             authToken = authToken,
-            studentData = studentData,
+            studentData = effectiveStudentData,
             initialPostId = portalState.selectedStudentPostId,
             onConsumeInitialPostId = { portalState.selectedStudentPostId = null },
             onSubmissionSuccess = {
@@ -853,15 +1124,47 @@ fun PortalScreen(
         return
     }
 
+    val selectedFacultyClassId = portalState.selectedFacultyClassId
+    val selectedFacultySection = selectedFacultyClassId?.let { cid ->
+        facultyData.sections.firstOrNull { it.classId == cid }
+    }
+    if (account.role == PortalRole.Faculty && selectedFacultySection != null) {
+        CompositionLocalProvider(
+            LocalOfflineMutationQueue provides mutationQueue,
+            LocalSilentPortalRefresh provides onSilentPortalRefresh,
+        ) {
+            FacultyClassWorkspaceScreen(
+                section = selectedFacultySection,
+                institution = institution,
+                authToken = authToken,
+                initialPostId = portalState.selectedFacultyPostId,
+                onConsumeInitialPostId = { portalState.selectedFacultyPostId = null },
+                onSaveEnrollmentGrade = ::saveFacultyEnrollmentGradeAction,
+                onPortalDataChanged = onSilentPortalRefresh,
+                onBack = {
+                    portalState.selectedFacultyPostId = null
+                    portalState.selectedFacultyClassId = null
+                },
+            )
+        }
+        return
+    }
+
     PlatformBackHandler(
         enabled = portalState.selectedStudentClassId != null ||
+            portalState.selectedFacultyClassId != null ||
             (portalState.selectedTabIndex != 0 && portalState.selectedFacultySectionCode == null),
     ) {
-        if (portalState.selectedStudentClassId != null) {
-            portalState.selectedStudentPostId = null
-            portalState.selectedStudentClassId = null
-        } else {
-            portalState.selectedTabIndex = 0
+        when {
+            portalState.selectedStudentClassId != null -> {
+                portalState.selectedStudentPostId = null
+                portalState.selectedStudentClassId = null
+            }
+            portalState.selectedFacultyClassId != null -> {
+                portalState.selectedFacultyPostId = null
+                portalState.selectedFacultyClassId = null
+            }
+            else -> portalState.selectedTabIndex = 0
         }
     }
 
@@ -949,14 +1252,27 @@ fun PortalScreen(
                     syncState is PortalSyncState.Syncing
                 val pendingMutationsCount = mutationQueue?.pending?.size ?: 0
                 val mutationSummary = mutationQueue?.lastFlushSummary
+                val permanentMutationError = mutationQueue?.lastPermanentError
                 val showPendingMutationBanner = pendingMutationsCount > 0 || !mutationSummary.isNullOrBlank()
-                val hasTopBanner = showSyncBanner || showPendingMutationBanner
+                val hasTopBanner = showSyncBanner || showPendingMutationBanner || !permanentMutationError.isNullOrBlank()
                 val contentPadding = if (hasTopBanner) {
                     PaddingValues(bottom = innerPadding.calculateBottomPadding())
                 } else {
                     innerPadding
                 }
                 Column(modifier = Modifier.fillMaxSize()) {
+                    if (!permanentMutationError.isNullOrBlank() && mutationQueue != null) {
+                        KoErrorBanner(
+                            message = permanentMutationError,
+                            onDismiss = { mutationQueue.dismissPermanentError() },
+                            modifier = Modifier.padding(
+                                top = innerPadding.calculateTopPadding() + 4.dp,
+                                start = 20.dp,
+                                end = 20.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
+                    }
                     if (showSyncBanner) {
                         SyncStatusBanner(
                             syncState = syncState,
@@ -1054,7 +1370,7 @@ fun PortalScreen(
                                 PortalSection(
                                     tab = tab,
                                     account = account,
-                                    studentData = studentData,
+                                    studentData = effectiveStudentData,
                                     facultyData = facultyData,
                                     adminData = adminData,
                                     authToken = authToken,
@@ -1066,6 +1382,9 @@ fun PortalScreen(
                                     innerPadding = contentPadding,
                                     onOpenTab = ::openTab,
                                     onOpenFacultySection = ::openFacultySection,
+                                    onSaveEnrollmentGrade = ::saveFacultyEnrollmentGradeAction,
+                                    onSaveSubmissionGrade = ::saveFacultySubmissionGradeAction,
+                                    onSubmitClassGrades = ::submitFacultyClassGradesAction,
                                     onOpenDocuments = onOpenDocuments,
                                     onOpenStudentHelpDesk = { showStudentHelpDesk = true },
                                     onStartStudentEnrollment = { showContinuingEnrollmentSheet = true },
@@ -1333,11 +1652,16 @@ fun PortalScreen(
 
     if (showStudentGlobalSearch && account.role == PortalRole.Student) {
         StudentGlobalSearchSheet(
-            data = studentData,
+            data = effectiveStudentData,
             maskSensitiveGrades = privacyLocked,
             onOpenTab = { tab ->
                 showStudentGlobalSearch = false
                 openTab(tab)
+            },
+            onOpenClasswork = { classId, postId ->
+                showStudentGlobalSearch = false
+                portalState.selectedStudentClassId = classId
+                portalState.selectedStudentPostId = postId
             },
             onOpenDocuments = onOpenDocuments?.let { openDocs ->
                 {
@@ -1601,6 +1925,9 @@ private fun PortalSection(
     innerPadding: PaddingValues,
     onOpenTab: (PortalTab) -> Unit,
     onOpenFacultySection: (String) -> Unit,
+    onSaveEnrollmentGrade: (section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit = { _, _, _, _, _, _, cb -> cb(Result.success("Saved")) },
+    onSaveSubmissionGrade: (item: GradingItem, points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onResult: (Result<String>) -> Unit) -> Unit = { _, _, _, _, _, cb -> cb(Result.success("Saved")) },
+    onSubmitClassGrades: (section: FacultySection, onResult: (Result<String>) -> Unit) -> Unit = { _, cb -> cb(Result.success("Submitted")) },
     onOpenDocuments: (() -> Unit)? = null,
     onOpenStudentHelpDesk: (() -> Unit)? = null,
     onStartStudentEnrollment: (() -> Unit)? = null,
@@ -1659,6 +1986,12 @@ private fun PortalSection(
                 data = studentData,
                 innerPadding = innerPadding,
                 account = account,
+                institution = institution,
+                authToken = authToken,
+                onOpenClassWorkspace = { classId, postId ->
+                    portalState.selectedStudentClassId = classId
+                    portalState.selectedStudentPostId = postId
+                },
                 onOpenAlumniServices = if (studentData.isGraduated) {
                     { onOpenTab(PortalTab.StudentServices) }
                 } else {
@@ -1699,6 +2032,7 @@ private fun PortalSection(
                 portalState = portalState,
                 onUpdateGrade = portalState::updateGrade,
                 onMarkRead = portalState::markRead,
+                onSaveSubmissionGrade = onSaveSubmissionGrade,
             )
 
             PortalTab.FacultyClasses -> FacultyClassesScreen(
@@ -1707,12 +2041,19 @@ private fun PortalSection(
                 openSectionCode = portalState.selectedFacultySectionCode,
                 onOpenSectionCodeChange = { portalState.selectedFacultySectionCode = it },
                 portalState = portalState,
+                onOpenClassWorkspace = { classId, postId ->
+                    portalState.selectedFacultyClassId = classId
+                    portalState.selectedFacultyPostId = postId
+                },
+                onSaveEnrollmentGrade = onSaveEnrollmentGrade,
+                onSubmitClassGrades = onSubmitClassGrades,
             )
 
             PortalTab.FacultyGrading -> FacultyGradingScreen(
                 data = facultyData,
                 innerPadding = innerPadding,
                 onUpdateGrade = portalState::updateGrade,
+                onSaveSubmissionGrade = onSaveSubmissionGrade,
             )
 
             PortalTab.FacultyInbox -> FacultyInboxScreen(

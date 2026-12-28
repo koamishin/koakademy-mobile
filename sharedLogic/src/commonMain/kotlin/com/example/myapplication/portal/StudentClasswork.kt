@@ -1,5 +1,7 @@
 package com.example.myapplication.portal
 
+import kotlin.math.round
+
 enum class ClassPostType(val wireValue: String, val label: String) {
     Announcement("announcement", "Announcement"),
     Assignment("assignment", "Assignment"),
@@ -21,19 +23,102 @@ enum class ClassPostType(val wireValue: String, val label: String) {
 }
 
 enum class StudentSubmissionStatus(val wireValue: String, val label: String) {
-    Submitted("submitted", "Submitted"),
+    Submitted("submitted", "Turned in"),
+    Unsubmitted("unsubmitted", "Unsubmitted"),
     Graded("graded", "Graded"),
     Returned("returned", "Returned"),
     ;
 
     companion object {
         fun fromWire(raw: String?): StudentSubmissionStatus = when (raw?.trim()?.lowercase()) {
+            "unsubmitted" -> Unsubmitted
             "graded" -> Graded
             "returned" -> Returned
             else -> Submitted
         }
     }
 }
+
+data class ClassTopic(
+    val id: Long,
+    val classId: Long = 0L,
+    val title: String,
+    val description: String? = null,
+    val sortOrder: Int = 0,
+    val isCollapsed: Boolean = false,
+)
+
+data class ClassComment(
+    val id: Long,
+    val classId: Long = 0L,
+    val classPostId: Long,
+    val userId: Long = 0L,
+    val authorName: String,
+    val authorRole: String = "student",
+    val studentId: Long? = null,
+    val visibility: String = "class",
+    val body: String,
+    val canDelete: Boolean = false,
+    val createdAt: String? = null,
+) {
+    val isPrivate: Boolean
+        get() = visibility.equals("private", ignoreCase = true)
+}
+
+data class SubmissionRubricScore(
+    val criterionIndex: Int = 0,
+    val title: String = "",
+    val points: Double = 0.0,
+    val maxPoints: Double? = null,
+    val levelTitle: String? = null,
+)
+
+data class SubmissionAttempt(
+    val id: Long = 0L,
+    val attemptNumber: Int,
+    val content: String? = null,
+    val attachments: List<ClassAttachment> = emptyList(),
+    val status: StudentSubmissionStatus = StudentSubmissionStatus.Submitted,
+    val isLate: Boolean = false,
+    val isExcused: Boolean = false,
+    val points: Double? = null,
+    val feedback: String? = null,
+    val rubricScores: List<SubmissionRubricScore> = emptyList(),
+    val submittedAt: String? = null,
+    val unsubmittedAt: String? = null,
+    val gradedAt: String? = null,
+)
+
+data class StudentClassworkCategorySummary(
+    val key: String,
+    val label: String,
+    val weight: Double = 0.0,
+    val percentage: Double? = null,
+    val gradedCount: Int = 0,
+    val totalCount: Int = 0,
+)
+
+data class StudentClassworkGradeItem(
+    val postId: Long,
+    val title: String,
+    val type: ClassPostType = ClassPostType.Assignment,
+    val categoryLabel: String? = null,
+    val termPeriodKey: String? = null,
+    val points: Double? = null,
+    val totalPoints: Double? = null,
+    val percentage: Double? = null,
+    val status: String = "assigned",
+    val isExcused: Boolean = false,
+    val isLate: Boolean = false,
+)
+
+data class StudentClassworkGradesSummary(
+    val enabled: Boolean = true,
+    val overallPercentage: Double? = null,
+    val proposedGrade: String? = null,
+    val categories: List<StudentClassworkCategorySummary> = emptyList(),
+    val items: List<StudentClassworkGradeItem> = emptyList(),
+)
 
 data class ClassAttachment(
     val name: String,
@@ -58,19 +143,39 @@ data class ClassRubricCriterion(
     val levels: List<ClassRubricLevel> = emptyList(),
 )
 
+internal fun formatCleanClassworkPoints(value: Double): String {
+    val rounded2 = round(value * 100.0) / 100.0
+    val asLong = rounded2.toLong()
+    if (kotlin.math.abs(rounded2 - asLong.toDouble()) < 0.0001) {
+        return asLong.toString()
+    }
+    val text = formatDecimalPlaces(rounded2, 2)
+    return text.trimEnd('0').trimEnd('.')
+}
+
 data class StudentSubmission(
     val id: Long,
     val content: String? = null,
     val status: StudentSubmissionStatus = StudentSubmissionStatus.Submitted,
     val isLate: Boolean = false,
-    val points: Int? = null,
+    val points: Double? = null,
     val feedback: String? = null,
     val submittedAt: String? = null,
     val gradedAt: String? = null,
     val attachments: List<ClassAttachment> = emptyList(),
+    val isExcused: Boolean = false,
+    val attemptNumber: Int = 1,
+    val rubricScores: List<SubmissionRubricScore> = emptyList(),
+    val unsubmittedAt: String? = null,
+    val attempts: List<SubmissionAttempt> = emptyList(),
 ) {
     val isGraded: Boolean
-        get() = status == StudentSubmissionStatus.Graded || points != null
+        get() = status == StudentSubmissionStatus.Graded || points != null || isExcused
+
+    val isActiveTurnedIn: Boolean
+        get() = status == StudentSubmissionStatus.Submitted ||
+            status == StudentSubmissionStatus.Graded ||
+            status == StudentSubmissionStatus.Returned
 }
 
 data class StudentClassPost(
@@ -97,19 +202,64 @@ data class StudentClassPost(
     val attachments: List<ClassAttachment> = emptyList(),
     val mySubmission: StudentSubmission? = null,
     val createdAt: String? = null,
+    val topicId: Long? = null,
+    val topicTitle: String? = null,
+    val gradingCategoryId: Long? = null,
+    val gradingCategoryLabel: String? = null,
+    val termPeriodKey: String? = null,
+    val allowUnsubmit: Boolean = true,
+    val commentsCount: Int = 0,
 ) {
+    private val hasActiveSubmission: Boolean
+        get() = mySubmission?.isActiveTurnedIn == true
+
     val isSubmissionBlockedByDeadline: Boolean
-        get() = type.isSubmittable && mySubmission == null && isOverdue &&
+        get() = type.isSubmittable && !hasActiveSubmission && isOverdue &&
             effectiveLatePolicy.equals("block", ignoreCase = true)
 
     val willMarkLateOnSubmit: Boolean
-        get() = type.isSubmittable && mySubmission == null && isOverdue &&
+        get() = type.isSubmittable && !hasActiveSubmission && isOverdue &&
             effectiveLatePolicy.equals("mark_late", ignoreCase = true)
+
+    val canUnsubmitNow: Boolean
+        get() = type.isSubmittable &&
+            allowUnsubmit &&
+            mySubmission?.status == StudentSubmissionStatus.Submitted &&
+            (!isOverdue || !effectiveLatePolicy.equals("block", ignoreCase = true))
+
+    val plainStatusLabel: String
+        get() {
+            val sub = mySubmission
+            return when {
+                sub?.isExcused == true -> "Excused"
+                sub?.status == StudentSubmissionStatus.Graded || sub?.points != null -> "Graded"
+                sub?.status == StudentSubmissionStatus.Returned -> "Returned"
+                sub?.status == StudentSubmissionStatus.Submitted && sub.isLate -> "Late"
+                sub?.status == StudentSubmissionStatus.Submitted -> "Turned in"
+                isOverdue -> "Missing"
+                else -> "Assigned"
+            }
+        }
 
     fun scoreLabel(): String? {
         val sub = mySubmission ?: return null
+        if (sub.isExcused) return "Excused"
         val pts = sub.points ?: return null
-        return if (totalPoints != null) "$pts / $totalPoints" else "$pts pts"
+        val formatted = formatCleanClassworkPoints(pts)
+        return if (totalPoints != null) "$formatted / $totalPoints" else "$formatted pts"
+    }
+
+    fun scoreAndPercentLabel(): String? {
+        val sub = mySubmission ?: return null
+        if (sub.isExcused) return "Excused"
+        val pts = sub.points ?: return null
+        val formatted = formatCleanClassworkPoints(pts)
+        return if (totalPoints != null && totalPoints > 0) {
+            val pct = round((pts / totalPoints.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+            "$formatted / $totalPoints · $pct%"
+        } else {
+            "$formatted pts"
+        }
     }
 }
 
@@ -150,6 +300,8 @@ data class StudentClassesOverview(
 data class StudentClassWorkspace(
     val classInfo: StudentClassSummary,
     val posts: List<StudentClassPost> = emptyList(),
+    val topics: List<ClassTopic> = emptyList(),
+    val classworkGrades: StudentClassworkGradesSummary? = null,
 )
 
 fun formatClassworkDueLabel(
@@ -257,7 +409,7 @@ object SampleStudentClasswork {
                     content = "Submitted doubly linked list implementation with boundary tests for head/tail removal.",
                     status = StudentSubmissionStatus.Graded,
                     isLate = false,
-                    points = 47,
+                    points = 47.0,
                     feedback = "Clean pointer handling and thorough edge-case coverage. Minor style note on helper naming.",
                     submittedAt = "2026-12-22T18:40:00+08:00",
                     gradedAt = "2026-12-24T11:15:00+08:00",

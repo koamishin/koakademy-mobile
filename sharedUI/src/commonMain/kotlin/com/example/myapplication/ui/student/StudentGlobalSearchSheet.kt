@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Event
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.portal.formatClassworkDueLabel
 import com.example.myapplication.ui.portal.PortalTab
 import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.SoftStarburstShape
@@ -60,6 +62,7 @@ import com.example.myapplication.ui.theme.SquircleShape
 enum class StudentSearchCategory(val label: String) {
     All("All"),
     Classes("Classes"),
+    Classwork("Classwork"),
     Schedule("Schedule"),
     Announcements("Announcements"),
     Documents("Documents"),
@@ -70,6 +73,8 @@ data class StudentSearchHit(
     val title: String,
     val subtitle: String,
     val meta: String = "",
+    val classId: Long? = null,
+    val postId: Long? = null,
 )
 
 private val DefaultDocumentEntries = listOf(
@@ -111,6 +116,7 @@ internal fun searchStudentPortal(
                         maskSensitiveGrades -> "${course.units}u"
                         else -> "${course.units}u · ${course.finalGrade}"
                     },
+                    classId = course.id,
                 )
             }
         }
@@ -127,6 +133,22 @@ internal fun searchStudentPortal(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (category == StudentSearchCategory.All || category == StudentSearchCategory.Classwork) {
+        data.dueSoon.forEach { item ->
+            val hay = "${item.title} ${item.subjectCode} ${item.section} ${item.type.label} ${item.dueDate.orEmpty()} ${item.dueAt.orEmpty()} due deadline assignment".lowercase()
+            if (q in hay) {
+                hits += StudentSearchHit(
+                    category = StudentSearchCategory.Classwork,
+                    title = item.title,
+                    subtitle = "${item.subjectCode} · ${formatClassworkDueLabel(item.dueAt, item.dueDate, item.isOverdue)}",
+                    meta = item.totalPoints?.let { "$it pts" } ?: item.type.label,
+                    classId = item.classId,
+                    postId = item.postId,
+                )
             }
         }
     }
@@ -223,6 +245,7 @@ internal fun StudentGlobalSearchSheet(
     onOpenDocuments: (() -> Unit)?,
     onDismiss: () -> Unit,
     maskSensitiveGrades: Boolean = false,
+    onOpenClasswork: ((classId: Long, postId: Long?) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -275,7 +298,7 @@ internal fun StudentGlobalSearchSheet(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 shape = CircleShape,
-                placeholder = { Text("Course code, room, instructor, PSA…") },
+                placeholder = { Text("Course code, assignment, room, PSA…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
@@ -291,7 +314,9 @@ internal fun StudentGlobalSearchSheet(
 
             val visibleCategories = remember(data.isGraduated) {
                 if (data.isGraduated) {
-                    StudentSearchCategory.entries.filter { it != StudentSearchCategory.Schedule }
+                    StudentSearchCategory.entries.filter {
+                        it != StudentSearchCategory.Schedule && it != StudentSearchCategory.Classwork
+                    }
                 } else {
                     StudentSearchCategory.entries
                 }
@@ -397,6 +422,7 @@ internal fun StudentGlobalSearchSheet(
                         hits.forEach { hit ->
                             val icon: ImageVector = when (hit.category) {
                                 StudentSearchCategory.Classes -> Icons.Outlined.MenuBook
+                                StudentSearchCategory.Classwork -> Icons.AutoMirrored.Outlined.Assignment
                                 StudentSearchCategory.Schedule -> Icons.Outlined.Event
                                 StudentSearchCategory.Announcements -> Icons.Outlined.Campaign
                                 StudentSearchCategory.Documents -> Icons.Outlined.FolderShared
@@ -406,9 +432,24 @@ internal fun StudentGlobalSearchSheet(
                                 onClick = {
                                     onDismiss()
                                     when (hit.category) {
-                                        StudentSearchCategory.Classes -> onOpenTab(
-                                            if (data.isGraduated) PortalTab.StudentRecords else PortalTab.StudentGrades,
-                                        )
+                                        StudentSearchCategory.Classwork -> {
+                                            val cid = hit.classId
+                                            if (cid != null && onOpenClasswork != null) {
+                                                onOpenClasswork(cid, hit.postId)
+                                            } else {
+                                                onOpenTab(PortalTab.StudentHome)
+                                            }
+                                        }
+                                        StudentSearchCategory.Classes -> {
+                                            val cid = hit.classId
+                                            if (cid != null && onOpenClasswork != null && !data.isGraduated) {
+                                                onOpenClasswork(cid, null)
+                                            } else {
+                                                onOpenTab(
+                                                    if (data.isGraduated) PortalTab.StudentRecords else PortalTab.StudentGrades,
+                                                )
+                                            }
+                                        }
                                         StudentSearchCategory.Schedule -> onOpenTab(
                                             if (data.isGraduated) PortalTab.StudentRecords else PortalTab.StudentSchedule,
                                         )

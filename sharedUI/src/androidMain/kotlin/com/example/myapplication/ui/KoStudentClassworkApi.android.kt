@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.ClassComment
 import com.example.myapplication.portal.StudentClassWorkspace
 import com.example.myapplication.portal.StudentClassesOverview
 import com.example.myapplication.server.isLocalDevHost
@@ -162,6 +163,148 @@ actual suspend fun downloadStudentClassAttachment(
             bytes = res.bytes,
         ),
     )
+}
+
+actual suspend fun unsubmitSubmission(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+): KoApiResult<StudentSubmissionMutationResult> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/student/classes/$classId/posts/$postId/unsubmit",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (isCapabilityDisabledResponse(res)) {
+        return@withContext KoApiResult.Failure(
+            "Classroom LMS is not enabled on this campus server.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not unsubmit assignment")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val parsed = parseStudentSubmissionResponse(res.body)
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode unsubmit response", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun fetchComments(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+): KoApiResult<List<ClassComment>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/student/classes/$classId/posts/$postId/comments",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (isClassworkEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure(
+            "Post comments are not enabled on this campus server yet.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not load comments")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val parsed = parseClassCommentsResponse(res.body, fallbackClassId = classId, fallbackPostId = postId)
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode comments", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun postComment(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    body: String,
+    visibility: String,
+): KoApiResult<ClassComment> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val payload = KoJson.Obj(
+        mapOf(
+            "body" to KoJson.Str(body.trim()),
+            "visibility" to KoJson.Str(visibility.trim().lowercase().ifEmpty { "class" }),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/student/classes/$classId/posts/$postId/comments",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = payload,
+    )
+    if (isCapabilityDisabledResponse(res)) {
+        return@withContext KoApiResult.Failure(
+            "Classroom LMS is not enabled on this campus server.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not post comment")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val parsed = parseClassCommentMutationResponse(res.body, fallbackClassId = classId, fallbackPostId = postId)
+    if (parsed == null) {
+        val err = res.toDecodeApiError("Could not decode comment response", parseKoJsonWithError(res.body).second)
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(parsed)
+}
+
+actual suspend fun deleteComment(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    commentId: Long,
+): KoApiResult<Unit> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/student/classes/$classId/posts/$postId/comments/$commentId",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+    if (isCapabilityDisabledResponse(res)) {
+        return@withContext KoApiResult.Failure(
+            "Classroom LMS is not enabled on this campus server.",
+            unsupported = true,
+        )
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not delete comment")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    KoApiResult.Success(Unit)
 }
 
 internal fun shouldSendClassworkBearerToken(resolvedUrl: String, baseUrl: String): Boolean {

@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.ui.CalendarDeadlineEventSpec
 import com.example.myapplication.ui.DeviceCalendarAccount
 import com.example.myapplication.ui.PlatformActions
+import com.example.myapplication.ui.appendDeadlineEventsToIcs
 import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
@@ -100,9 +102,24 @@ internal fun ScheduleCalendarSyncSheet(
     val scope = rememberCoroutineScope()
 
     val termKey = remember(data) { studentScheduleTermKey(data) }
-    val scheduleHash = remember(data) { computeStudentScheduleSyncHash(data) }
     val series = remember(data) { buildStudentRecurringSeries(data) }
     val totalWeeklyMeetings = remember(series) { series.sumOf { it.days.size } }
+    val deadlineSpecs = remember(data.dueSoon) {
+        data.dueSoon.mapNotNull { item ->
+            val iso = item.dueAt?.takeIf { it.isNotBlank() }
+                ?: item.dueDate?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            CalendarDeadlineEventSpec(
+                eventKey = "${item.classId}-${item.postId}",
+                title = item.title,
+                courseCode = item.subjectCode,
+                description = if (item.section.isNotBlank()) "Section ${item.section}" else "",
+                dueAtIso = iso,
+                totalPoints = item.totalPoints,
+                postTypeLabel = item.type.label,
+            )
+        }
+    }
 
     var hasPermission by remember { mutableStateOf(platformActions.hasCalendarPermission()) }
     var calendars by remember { mutableStateOf<List<DeviceCalendarAccount>>(emptyList()) }
@@ -110,6 +127,10 @@ internal fun ScheduleCalendarSyncSheet(
     var selectedCalendarId by remember { mutableLongStateOf(preferences.calendarTargetId) }
     var reminderMinutes by remember { mutableIntStateOf(preferences.calendarReminderMinutes) }
     var autoSyncEnabled by remember { mutableStateOf(preferences.calendarAutoSyncEnabled) }
+    var includeDeadlines by remember { mutableStateOf(true) }
+    val scheduleHash = remember(data, includeDeadlines) {
+        computeStudentScheduleSyncHash(data, includeDeadlines = includeDeadlines)
+    }
     var syncing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
@@ -143,9 +164,10 @@ internal fun ScheduleCalendarSyncSheet(
 
     fun executeSync() {
         if (syncing || removing) return
-        if (series.isEmpty()) {
+        val activeDeadlines = if (includeDeadlines) deadlineSpecs else emptyList()
+        if (series.isEmpty() && activeDeadlines.isEmpty()) {
             feedbackIsError = true
-            feedbackMessage = "No scheduled classes to sync for this semester."
+            feedbackMessage = "No scheduled classes or deadlines to sync for this semester."
             return
         }
         syncing = true
@@ -158,6 +180,7 @@ internal fun ScheduleCalendarSyncSheet(
                 targetCalendarId = selectedCalendarId.takeIf { it > 0L },
                 reminderMinutes = reminderMinutes,
                 termStartDateIso = data.termStartDate,
+                deadlines = activeDeadlines,
             )
             result.onSuccess { summary ->
                 preferences.calendarTargetId = summary.calendarId
@@ -173,7 +196,8 @@ internal fun ScheduleCalendarSyncSheet(
                 lastSyncedLabel = summary.syncedAtLabel
                 feedbackIsError = false
                 feedbackMessage = buildString {
-                    append("Synced ${summary.totalSyncedSeries} class series to ${summary.calendarLabel}")
+                    append("Synced ${summary.totalSyncedSeries} events to ${summary.calendarLabel}")
+                    if (activeDeadlines.isNotEmpty()) append(" (incl. ${activeDeadlines.size} deadline${if (activeDeadlines.size == 1) "" else "s"})")
                     if (summary.removed > 0) append(" (${summary.removed} old removed)")
                 }
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -516,6 +540,50 @@ internal fun ScheduleCalendarSyncSheet(
                 }
             }
 
+            // Classwork Deadlines Toggle Row
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = deadlineSpecs.isNotEmpty()) {
+                            includeDeadlines = !includeDeadlines
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Include assignment deadlines",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (deadlineSpecs.isNotEmpty()) {
+                                "${deadlineSpecs.size} upcoming deadline${if (deadlineSpecs.size == 1) "" else "s"} from your enrolled classes"
+                            } else {
+                                "No upcoming classwork deadlines right now"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = includeDeadlines && deadlineSpecs.isNotEmpty(),
+                        enabled = deadlineSpecs.isNotEmpty(),
+                        onCheckedChange = { checked ->
+                            includeDeadlines = checked
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                    )
+                }
+            }
+
             // Primary Sync Button (once permission is granted)
             if (hasPermission && calendars.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -527,7 +595,7 @@ internal fun ScheduleCalendarSyncSheet(
                             else -> "Sync to Calendar"
                         },
                         onClick = ::executeSync,
-                        enabled = !syncing && !removing && series.isNotEmpty(),
+                        enabled = !syncing && !removing && (series.isNotEmpty() || (includeDeadlines && deadlineSpecs.isNotEmpty())),
                         variant = KoButtonVariant.Primary,
                         size = KoButtonSize.Medium,
                         leadingIcon = if (isUpToDate) Icons.Outlined.EventAvailable else Icons.Outlined.EventRepeat,
@@ -590,9 +658,15 @@ internal fun ScheduleCalendarSyncSheet(
                     text = "Share .ics",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val baseIcs = buildStudentScheduleIcs(data, reminderMinutes = reminderMinutes)
+                        val fullIcs = if (includeDeadlines && deadlineSpecs.isNotEmpty()) {
+                            appendDeadlineEventsToIcs(baseIcs, deadlineSpecs, reminderMinutes = reminderMinutes)
+                        } else {
+                            baseIcs
+                        }
                         platformActions.exportIcsCalendar(
                             fileName = "koakademy-${data.section.lowercase()}.ics",
-                            icsContent = buildStudentScheduleIcs(data, reminderMinutes = reminderMinutes),
+                            icsContent = fullIcs,
                             shareTitle = "Share ${data.section} schedule (.ics)",
                         )
                     },

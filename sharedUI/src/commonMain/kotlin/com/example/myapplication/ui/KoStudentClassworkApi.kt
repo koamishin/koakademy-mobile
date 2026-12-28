@@ -1,16 +1,23 @@
 package com.example.myapplication.ui
 
 import com.example.myapplication.portal.ClassAttachment
+import com.example.myapplication.portal.ClassComment
 import com.example.myapplication.portal.ClassPostType
 import com.example.myapplication.portal.ClassRubricCriterion
 import com.example.myapplication.portal.ClassRubricLevel
+import com.example.myapplication.portal.ClassTopic
 import com.example.myapplication.portal.StudentClassPost
 import com.example.myapplication.portal.StudentClassSummary
 import com.example.myapplication.portal.StudentClassWorkspace
 import com.example.myapplication.portal.StudentClassesOverview
+import com.example.myapplication.portal.StudentClassworkCategorySummary
+import com.example.myapplication.portal.StudentClassworkGradeItem
+import com.example.myapplication.portal.StudentClassworkGradesSummary
 import com.example.myapplication.portal.StudentDueSoonItem
 import com.example.myapplication.portal.StudentSubmission
 import com.example.myapplication.portal.StudentSubmissionStatus
+import com.example.myapplication.portal.SubmissionAttempt
+import com.example.myapplication.portal.SubmissionRubricScore
 
 data class StudentSubmissionMutationResult(
     val message: String,
@@ -67,46 +74,83 @@ expect suspend fun downloadStudentClassAttachment(
     fallbackFileName: String? = null,
 ): KoApiResult<DownloadedClassAttachment>
 
+/** `POST /api/v1/student/classes/{classId}/posts/{postId}/unsubmit` — unsubmits an active submission when allowed. */
+expect suspend fun unsubmitSubmission(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+): KoApiResult<StudentSubmissionMutationResult>
+
+/** `GET /api/v1/student/classes/{classId}/posts/{postId}/comments` — loads class and private comments for the student. */
+expect suspend fun fetchComments(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+): KoApiResult<List<ClassComment>>
+
+/** `POST /api/v1/student/classes/{classId}/posts/{postId}/comments` — posts a class or private comment. */
+expect suspend fun postComment(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    body: String,
+    visibility: String = "class",
+): KoApiResult<ClassComment>
+
+/** `DELETE /api/v1/student/classes/{classId}/posts/{postId}/comments/{commentId}` — deletes a comment authored by the student. */
+expect suspend fun deleteComment(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    commentId: Long,
+): KoApiResult<Unit>
+
+internal fun parseStudentDueSoonItem(item: KoJson.Obj): StudentDueSoonItem? {
+    val postId = item.koLong("post_id") ?: item.koLong("id") ?: return null
+    val classId = item.koLong("class_id") ?: return null
+    return StudentDueSoonItem(
+        postId = postId,
+        classId = classId,
+        subjectCode = item.koCleanStr("subject_code") ?: "CLASS",
+        section = item.koCleanStr("section").orEmpty(),
+        title = item.koCleanStr("title") ?: "Assignment",
+        type = ClassPostType.fromWire(item.koCleanStr("type")),
+        dueDate = item.koCleanStr("due_date"),
+        dueAt = item.koCleanStr("due_at"),
+        latePolicy = item.koCleanStr("late_policy"),
+        totalPoints = item.koInt("total_points"),
+        isOverdue = item.bool("is_overdue", false),
+    )
+}
+
 internal fun parseStudentClassesOverview(json: String): StudentClassesOverview? {
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val rawClasses = root.arr("data")
     val rawDueSoon = root.arr("due_soon")
 
     val classes = rawClasses.filterIsInstance<KoJson.Obj>().mapNotNull { item ->
-        val id = item.optLong("id") ?: return@mapNotNull null
+        val id = item.koLong("id") ?: return@mapNotNull null
         StudentClassSummary(
             id = id,
-            subjectCode = item.optCleanStr("subject_code") ?: item.optCleanStr("code") ?: "CLASS",
-            subjectTitle = item.optCleanStr("subject_title") ?: item.optCleanStr("title") ?: "Enrolled Class",
-            section = item.optCleanStr("section").orEmpty(),
-            schoolYear = item.optCleanStr("school_year").orEmpty(),
+            subjectCode = item.koCleanStr("subject_code") ?: item.koCleanStr("code") ?: "CLASS",
+            subjectTitle = item.koCleanStr("subject_title") ?: item.koCleanStr("title") ?: "Enrolled Class",
+            section = item.koCleanStr("section").orEmpty(),
+            schoolYear = item.koCleanStr("school_year").orEmpty(),
             semester = item.int("semester", 1),
-            instructor = item.optCleanStr("instructor") ?: "TBA",
-            room = item.optCleanStr("room") ?: "TBA",
+            instructor = item.koCleanStr("instructor") ?: "TBA",
+            room = item.koCleanStr("room") ?: "TBA",
             postsCount = item.int("posts_count", 0).coerceAtLeast(0),
             pendingAssignmentsCount = item.int("pending_assignments_count", 0).coerceAtLeast(0),
-            nextDueAt = item.optCleanStr("next_due_at"),
+            nextDueAt = item.koCleanStr("next_due_at"),
             allowLateSubmissions = item.bool("allow_late_submissions", false),
         )
     }
 
-    val dueSoon = rawDueSoon.filterIsInstance<KoJson.Obj>().mapNotNull { item ->
-        val postId = item.optLong("post_id") ?: item.optLong("id") ?: return@mapNotNull null
-        val classId = item.optLong("class_id") ?: return@mapNotNull null
-        StudentDueSoonItem(
-            postId = postId,
-            classId = classId,
-            subjectCode = item.optCleanStr("subject_code") ?: "CLASS",
-            section = item.optCleanStr("section").orEmpty(),
-            title = item.optCleanStr("title") ?: "Assignment",
-            type = ClassPostType.fromWire(item.optCleanStr("type")),
-            dueDate = item.optCleanStr("due_date"),
-            dueAt = item.optCleanStr("due_at"),
-            latePolicy = item.optCleanStr("late_policy"),
-            totalPoints = item.optInt("total_points"),
-            isOverdue = item.bool("is_overdue", false),
-        )
-    }
+    val dueSoon = rawDueSoon.filterIsInstance<KoJson.Obj>().mapNotNull(::parseStudentDueSoonItem)
 
     return StudentClassesOverview(classes = classes, dueSoon = dueSoon)
 }
@@ -115,31 +159,141 @@ internal fun parseStudentClassWorkspace(json: String): StudentClassWorkspace? {
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val data = root.obj("data") ?: root
     val clsObj = data.obj("class") ?: return null
-    val classId = clsObj.optLong("id") ?: return null
+    val classId = clsObj.koLong("id") ?: return null
 
     val classInfo = StudentClassSummary(
         id = classId,
-        subjectCode = clsObj.optCleanStr("subject_code") ?: clsObj.optCleanStr("code") ?: "CLASS",
-        subjectTitle = clsObj.optCleanStr("subject_title") ?: clsObj.optCleanStr("title") ?: "Class",
-        section = clsObj.optCleanStr("section").orEmpty(),
-        schoolYear = clsObj.optCleanStr("school_year").orEmpty(),
+        subjectCode = clsObj.koCleanStr("subject_code") ?: clsObj.koCleanStr("code") ?: "CLASS",
+        subjectTitle = clsObj.koCleanStr("subject_title") ?: clsObj.koCleanStr("title") ?: "Class",
+        section = clsObj.koCleanStr("section").orEmpty(),
+        schoolYear = clsObj.koCleanStr("school_year").orEmpty(),
         semester = clsObj.int("semester", 1),
-        instructor = clsObj.optCleanStr("instructor") ?: "TBA",
-        room = clsObj.optCleanStr("room") ?: "TBA",
+        instructor = clsObj.koCleanStr("instructor") ?: "TBA",
+        room = clsObj.koCleanStr("room") ?: "TBA",
         allowLateSubmissions = clsObj.bool("allow_late_submissions", false),
     )
 
+    val topics = data.arr("topics").filterIsInstance<KoJson.Obj>().mapNotNull { t ->
+        parseClassTopicObject(t, fallbackClassId = classId)
+    }
     val posts = data.arr("posts").filterIsInstance<KoJson.Obj>().mapNotNull { postObj ->
         parseStudentClassPostObject(postObj, fallbackClassId = classId)
     }
+    val classworkGrades = data.obj("classwork_grades")?.let(::parseStudentClassworkGradesSummary)
 
-    val pendingCount = posts.count { it.type.isSubmittable && it.mySubmission == null }
+    val pendingCount = posts.count { it.type.isSubmittable && it.mySubmission?.isActiveTurnedIn != true }
     return StudentClassWorkspace(
         classInfo = classInfo.copy(
             postsCount = posts.size,
             pendingAssignmentsCount = pendingCount,
         ),
         posts = posts,
+        topics = topics,
+        classworkGrades = classworkGrades,
+    )
+}
+
+internal fun parseClassTopicObject(
+    obj: KoJson.Obj,
+    fallbackClassId: Long = 0L,
+): ClassTopic? {
+    val id = obj.koLong("id") ?: return null
+    val title = obj.koCleanStr("title") ?: return null
+    return ClassTopic(
+        id = id,
+        classId = obj.koLong("class_id") ?: fallbackClassId,
+        title = title,
+        description = obj.koCleanStr("description"),
+        sortOrder = obj.int("sort_order", 0),
+        isCollapsed = obj.bool("is_collapsed", false),
+    )
+}
+
+internal fun parseClassCommentObject(
+    obj: KoJson.Obj,
+    fallbackClassId: Long = 0L,
+    fallbackPostId: Long = 0L,
+): ClassComment? {
+    val id = obj.koLong("id") ?: return null
+    val body = obj.koCleanStr("body") ?: return null
+    val userObj = obj.obj("user")
+    val authorName = obj.koCleanStr("author_name")
+        ?: userObj?.koCleanStr("name")
+        ?: "Member"
+    val authorRole = obj.koCleanStr("author_role")
+        ?: userObj?.koCleanStr("role")
+        ?: "student"
+    return ClassComment(
+        id = id,
+        classId = obj.koLong("class_id") ?: fallbackClassId,
+        classPostId = obj.koLong("class_post_id") ?: fallbackPostId,
+        userId = obj.koLong("user_id") ?: userObj?.koLong("id") ?: 0L,
+        authorName = authorName,
+        authorRole = authorRole,
+        studentId = obj.koLong("student_id"),
+        visibility = obj.koCleanStr("visibility") ?: "class",
+        body = body,
+        canDelete = obj.bool("can_delete", false),
+        createdAt = obj.koCleanStr("created_at"),
+    )
+}
+
+internal fun parseClassCommentsResponse(
+    json: String,
+    fallbackClassId: Long = 0L,
+    fallbackPostId: Long = 0L,
+): List<ClassComment>? {
+    val root = parseKoJson(json) as? KoJson.Obj ?: return null
+    val items = root.arr("data")
+    return items.filterIsInstance<KoJson.Obj>().mapNotNull {
+        parseClassCommentObject(it, fallbackClassId = fallbackClassId, fallbackPostId = fallbackPostId)
+    }
+}
+
+internal fun parseClassCommentMutationResponse(
+    json: String,
+    fallbackClassId: Long = 0L,
+    fallbackPostId: Long = 0L,
+): ClassComment? {
+    val root = parseKoJson(json) as? KoJson.Obj ?: return null
+    val data = root.obj("data") ?: root
+    return parseClassCommentObject(data, fallbackClassId = fallbackClassId, fallbackPostId = fallbackPostId)
+}
+
+internal fun parseStudentClassworkGradesSummary(obj: KoJson.Obj): StudentClassworkGradesSummary {
+    val categories = obj.arr("categories").filterIsInstance<KoJson.Obj>().mapNotNull { c ->
+        val label = c.koCleanStr("label") ?: return@mapNotNull null
+        StudentClassworkCategorySummary(
+            key = c.koCleanStr("key") ?: label.lowercase().replace(' ', '_'),
+            label = label,
+            weight = c.koDouble("weight") ?: 0.0,
+            percentage = c.koDouble("percentage"),
+            gradedCount = c.int("graded_count", 0),
+            totalCount = c.int("total_count", 0),
+        )
+    }
+    val items = obj.arr("items").filterIsInstance<KoJson.Obj>().mapNotNull { item ->
+        val postId = item.koLong("post_id") ?: item.koLong("id") ?: return@mapNotNull null
+        StudentClassworkGradeItem(
+            postId = postId,
+            title = item.koCleanStr("title") ?: "Classwork",
+            type = ClassPostType.fromWire(item.koCleanStr("type")),
+            categoryLabel = item.koCleanStr("category_label") ?: item.koCleanStr("grading_category_label"),
+            termPeriodKey = item.koCleanStr("term_period_key"),
+            points = item.koDouble("points"),
+            totalPoints = item.koDouble("total_points"),
+            percentage = item.koDouble("percentage"),
+            status = item.koCleanStr("status") ?: "assigned",
+            isExcused = item.bool("is_excused", false),
+            isLate = item.bool("is_late", false),
+        )
+    }
+    return StudentClassworkGradesSummary(
+        enabled = obj.bool("enabled", true),
+        overallPercentage = obj.koDouble("overall_percentage"),
+        proposedGrade = obj.koCleanStr("proposed_grade"),
+        categories = categories,
+        items = items,
     )
 }
 
@@ -147,7 +301,7 @@ internal fun parseStudentSubmissionResponse(json: String): StudentSubmissionMuta
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val subObj = root.obj("data") ?: root
     val submission = parseStudentSubmissionObject(subObj) ?: return null
-    val msg = root.optCleanStr("message") ?: "Assignment submitted successfully."
+    val msg = root.koCleanStr("message") ?: "Submission updated."
     return StudentSubmissionMutationResult(message = msg, submission = submission)
 }
 
@@ -155,92 +309,136 @@ internal fun parseStudentClassPostObject(
     obj: KoJson.Obj,
     fallbackClassId: Long = 0L,
 ): StudentClassPost? {
-    val id = obj.optLong("id") ?: return null
-    val classId = obj.optLong("class_id") ?: fallbackClassId
+    val id = obj.koLong("id") ?: return null
+    val classId = obj.koLong("class_id") ?: fallbackClassId
     val assignmentObj = obj.obj("assignment")
-    val instruction = assignmentObj?.optCleanStr("instruction") ?: obj.optCleanStr("instruction")
-    val audienceMode = assignmentObj?.optCleanStr("audience_mode")
-        ?: obj.optCleanStr("audience_mode")
+    val instruction = assignmentObj?.koCleanStr("instruction") ?: obj.koCleanStr("instruction")
+    val audienceMode = assignmentObj?.koCleanStr("audience_mode")
+        ?: obj.koCleanStr("audience_mode")
         ?: "all_students"
     val rawRubric = assignmentObj?.arr("rubric")?.takeIf { it.isNotEmpty() } ?: obj.arr("rubric")
     val rubric = rawRubric.filterIsInstance<KoJson.Obj>().mapNotNull(::parseRubricCriterion)
     val attachments = obj.arr("attachments").mapNotNull(::parseClassAttachment)
     val mySubmission = obj.obj("my_submission")?.let(::parseStudentSubmissionObject)
-    val type = ClassPostType.fromWire(obj.optCleanStr("type"))
-    val effectiveLatePolicy = obj.optCleanStr("effective_late_policy")
-        ?: obj.optCleanStr("late_policy")
+    val type = ClassPostType.fromWire(obj.koCleanStr("type"))
+    val effectiveLatePolicy = obj.koCleanStr("effective_late_policy")
+        ?: obj.koCleanStr("late_policy")
         ?: "block"
     val isOverdue = obj.bool("is_overdue", false)
+    val hasActiveSub = mySubmission?.isActiveTurnedIn == true
     val defaultCanSubmit = type.isSubmittable &&
-        mySubmission == null &&
+        !hasActiveSub &&
         (!isOverdue || !effectiveLatePolicy.equals("block", ignoreCase = true))
 
     return StudentClassPost(
         id = id,
         classId = classId,
-        title = obj.optCleanStr("title") ?: "Untitled post",
-        content = obj.optCleanStr("content").orEmpty(),
+        title = obj.koCleanStr("title") ?: "Untitled post",
+        content = obj.koCleanStr("content").orEmpty(),
         instruction = instruction,
         type = type,
-        publicationStatus = obj.optCleanStr("publication_status") ?: "published",
-        publishedAt = obj.optCleanStr("published_at"),
-        workflowStatus = obj.optCleanStr("status") ?: "backlog",
-        priority = obj.optCleanStr("priority"),
-        startDate = obj.optCleanStr("start_date"),
-        dueDate = obj.optCleanStr("due_date"),
-        dueAt = obj.optCleanStr("due_at"),
-        latePolicy = obj.optCleanStr("late_policy"),
+        publicationStatus = obj.koCleanStr("publication_status") ?: "published",
+        publishedAt = obj.koCleanStr("published_at"),
+        workflowStatus = obj.koCleanStr("status") ?: "backlog",
+        priority = obj.koCleanStr("priority"),
+        startDate = obj.koCleanStr("start_date"),
+        dueDate = obj.koCleanStr("due_date"),
+        dueAt = obj.koCleanStr("due_at"),
+        latePolicy = obj.koCleanStr("late_policy"),
         effectiveLatePolicy = effectiveLatePolicy,
         isOverdue = isOverdue,
         canSubmit = obj.bool("can_submit", defaultCanSubmit),
-        totalPoints = obj.optInt("total_points"),
+        totalPoints = obj.koInt("total_points"),
         audienceMode = audienceMode,
         rubric = rubric,
         attachments = attachments,
         mySubmission = mySubmission,
-        createdAt = obj.optCleanStr("created_at"),
+        createdAt = obj.koCleanStr("created_at"),
+        topicId = obj.koLong("topic_id"),
+        topicTitle = obj.koCleanStr("topic_title") ?: obj.obj("topic")?.koCleanStr("title"),
+        gradingCategoryId = obj.koLong("grading_category_id"),
+        gradingCategoryLabel = obj.koCleanStr("grading_category_label")
+            ?: obj.obj("grading_category")?.koCleanStr("label"),
+        termPeriodKey = obj.koCleanStr("term_period_key"),
+        allowUnsubmit = obj.bool("allow_unsubmit", true),
+        commentsCount = obj.int("comments_count", 0).coerceAtLeast(0),
+    )
+}
+
+internal fun parseRubricScoreObject(obj: KoJson.Obj): SubmissionRubricScore? {
+    val pts = obj.koDouble("points") ?: return null
+    return SubmissionRubricScore(
+        criterionIndex = obj.int("criterion_index", 0),
+        title = obj.koCleanStr("title").orEmpty(),
+        points = pts,
+        maxPoints = obj.koDouble("max_points"),
+        levelTitle = obj.koCleanStr("level_title"),
+    )
+}
+
+internal fun parseSubmissionAttemptObject(obj: KoJson.Obj): SubmissionAttempt? {
+    val attemptNum = obj.int("attempt_number", -1).takeIf { it > 0 } ?: return null
+    return SubmissionAttempt(
+        id = obj.koLong("id") ?: 0L,
+        attemptNumber = attemptNum,
+        content = obj.koCleanStr("content"),
+        attachments = obj.arr("attachments").mapNotNull(::parseClassAttachment),
+        status = StudentSubmissionStatus.fromWire(obj.koCleanStr("status")),
+        isLate = obj.bool("is_late", false),
+        isExcused = obj.bool("is_excused", false),
+        points = obj.koDouble("points"),
+        feedback = obj.koCleanStr("feedback"),
+        rubricScores = obj.arr("rubric_scores").filterIsInstance<KoJson.Obj>().mapNotNull(::parseRubricScoreObject),
+        submittedAt = obj.koCleanStr("submitted_at"),
+        unsubmittedAt = obj.koCleanStr("unsubmitted_at"),
+        gradedAt = obj.koCleanStr("graded_at"),
     )
 }
 
 internal fun parseStudentSubmissionObject(obj: KoJson.Obj): StudentSubmission? {
-    val id = obj.optLong("id") ?: return null
+    val id = obj.koLong("id") ?: return null
     val attachments = obj.arr("attachments").mapNotNull(::parseClassAttachment)
     return StudentSubmission(
         id = id,
-        content = obj.optCleanStr("content"),
-        status = StudentSubmissionStatus.fromWire(obj.optCleanStr("status")),
+        content = obj.koCleanStr("content"),
+        status = StudentSubmissionStatus.fromWire(obj.koCleanStr("status")),
         isLate = obj.bool("is_late", false),
-        points = obj.optInt("points"),
-        feedback = obj.optCleanStr("feedback"),
-        submittedAt = obj.optCleanStr("submitted_at"),
-        gradedAt = obj.optCleanStr("graded_at"),
+        points = obj.koDouble("points"),
+        feedback = obj.koCleanStr("feedback"),
+        submittedAt = obj.koCleanStr("submitted_at"),
+        gradedAt = obj.koCleanStr("graded_at"),
         attachments = attachments,
+        isExcused = obj.bool("is_excused", false),
+        attemptNumber = obj.int("attempt_number", 1).coerceAtLeast(1),
+        rubricScores = obj.arr("rubric_scores").filterIsInstance<KoJson.Obj>().mapNotNull(::parseRubricScoreObject),
+        unsubmittedAt = obj.koCleanStr("unsubmitted_at"),
+        attempts = obj.arr("attempts").filterIsInstance<KoJson.Obj>().mapNotNull(::parseSubmissionAttemptObject),
     )
 }
 
-private fun parseRubricCriterion(obj: KoJson.Obj): ClassRubricCriterion? {
-    val title = obj.optCleanStr("title")
-        ?: obj.optCleanStr("criterion")
-        ?: obj.optCleanStr("name")
+internal fun parseRubricCriterion(obj: KoJson.Obj): ClassRubricCriterion? {
+    val title = obj.koCleanStr("title")
+        ?: obj.koCleanStr("criterion")
+        ?: obj.koCleanStr("name")
         ?: return null
-    val points = obj.optInt("points") ?: obj.optInt("max_points")
+    val points = obj.koInt("points") ?: obj.koInt("max_points")
     val levels = obj.arr("levels").filterIsInstance<KoJson.Obj>().mapNotNull { lvl ->
-        val lvlTitle = lvl.optCleanStr("title") ?: lvl.optCleanStr("label") ?: return@mapNotNull null
+        val lvlTitle = lvl.koCleanStr("title") ?: lvl.koCleanStr("label") ?: return@mapNotNull null
         ClassRubricLevel(
             title = lvlTitle,
-            points = lvl.optInt("points") ?: lvl.optInt("score"),
-            description = lvl.optCleanStr("description"),
+            points = lvl.koInt("points") ?: lvl.koInt("score"),
+            description = lvl.koCleanStr("description"),
         )
     }
     return ClassRubricCriterion(
         title = title,
         points = points,
-        description = obj.optCleanStr("description"),
+        description = obj.koCleanStr("description"),
         levels = levels,
     )
 }
 
-private fun parseClassAttachment(node: KoJson): ClassAttachment? = when (node) {
+internal fun parseClassAttachment(node: KoJson): ClassAttachment? = when (node) {
     is KoJson.Str -> {
         val raw = node.value.trim()
         if (raw.isEmpty()) null else {
@@ -249,10 +447,10 @@ private fun parseClassAttachment(node: KoJson): ClassAttachment? = when (node) {
         }
     }
     is KoJson.Obj -> {
-        val path = node.optCleanStr("path")
-        val url = node.optCleanStr("url") ?: path ?: return null
-        val kind = node.optCleanStr("kind") ?: if (path.isNullOrBlank() && !url.contains("/attachments/")) "link" else "file"
-        val name = node.optCleanStr("name")
+        val path = node.koCleanStr("path")
+        val url = node.koCleanStr("url") ?: path ?: return null
+        val kind = node.koCleanStr("kind") ?: if (path.isNullOrBlank() && !url.contains("/attachments/")) "link" else "file"
+        val name = node.koCleanStr("name")
             ?: path?.substringAfterLast('/')
             ?: url.substringAfterLast('/').substringBefore('?').ifEmpty { "Attachment" }
         ClassAttachment(
@@ -265,19 +463,26 @@ private fun parseClassAttachment(node: KoJson): ClassAttachment? = when (node) {
     else -> null
 }
 
-private fun KoJson.Obj.optCleanStr(key: String): String? =
+internal fun KoJson.Obj.koCleanStr(key: String): String? =
     str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
-private fun KoJson.Obj.optLong(key: String): Long? =
+internal fun KoJson.Obj.koLong(key: String): Long? =
     when (val v = this[key]) {
         is KoJson.Num -> v.raw.trim().toLongOrNull() ?: v.toDoubleOrNull()?.toLong()
         is KoJson.Str -> v.value.trim().toLongOrNull()
         else -> null
     }
 
-private fun KoJson.Obj.optInt(key: String): Int? =
+internal fun KoJson.Obj.koInt(key: String): Int? =
     when (val v = this[key]) {
         is KoJson.Num -> v.toIntOrNull()
         is KoJson.Str -> v.value.trim().toIntOrNull()
+        else -> null
+    }
+
+internal fun KoJson.Obj.koDouble(key: String): Double? =
+    when (val v = this[key]) {
+        is KoJson.Num -> v.toDoubleOrNull()
+        is KoJson.Str -> v.value.trim().toDoubleOrNull()
         else -> null
     }

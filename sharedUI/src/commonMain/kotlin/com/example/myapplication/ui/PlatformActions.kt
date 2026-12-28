@@ -16,6 +16,76 @@ data class CalendarEventSpec(
     val rrule: String? = null,
 )
 
+/** One-shot LMS assignment/activity/quiz deadline event synced into device calendar or `.ics`. */
+data class CalendarDeadlineEventSpec(
+    val eventKey: String,
+    val title: String,
+    val courseCode: String,
+    val description: String = "",
+    val dueAtIso: String,
+    val totalPoints: Int? = null,
+    val postTypeLabel: String = "Assignment",
+)
+
+/** Appends one-shot deadline VEVENT entries to an existing `.ics` calendar string. */
+fun appendDeadlineEventsToIcs(
+    icsContent: String,
+    deadlines: List<CalendarDeadlineEventSpec>,
+    reminderMinutes: Int = 15,
+): String {
+    if (deadlines.isEmpty()) return icsContent
+    val extraEvents = buildString {
+        deadlines.forEach { dl ->
+            val dtCompact = formatIcsDateTimeUtcOrLocal(dl.dueAtIso) ?: return@forEach
+            val summary = "[${dl.courseCode}] ${dl.title} (${dl.postTypeLabel} due)"
+            val desc = buildString {
+                append("${dl.postTypeLabel} due for ${dl.courseCode}")
+                dl.totalPoints?.let { append(" · $it pts") }
+                if (dl.description.isNotBlank()) {
+                    append("\\n").append(dl.description.replace("\n", "\\n"))
+                }
+            }
+            append("BEGIN:VEVENT\r\n")
+            append("UID:deadline-${dl.eventKey}@koakademy.local\r\n")
+            append("DTSTART:$dtCompact\r\n")
+            append("DTEND:$dtCompact\r\n")
+            append("SUMMARY:$summary\r\n")
+            append("DESCRIPTION:$desc\r\n")
+            if (reminderMinutes > 0) {
+                append("BEGIN:VALARM\r\n")
+                append("TRIGGER:-PT${reminderMinutes}M\r\n")
+                append("ACTION:DISPLAY\r\n")
+                append("DESCRIPTION:$summary\r\n")
+                append("END:VALARM\r\n")
+            }
+            append("END:VEVENT\r\n")
+        }
+    }
+    if (extraEvents.isEmpty()) return icsContent
+    val marker = "END:VCALENDAR"
+    val idx = icsContent.lastIndexOf(marker)
+    return if (idx >= 0) {
+        icsContent.substring(0, idx) + extraEvents + icsContent.substring(idx)
+    } else {
+        icsContent + extraEvents
+    }
+}
+
+private fun formatIcsDateTimeUtcOrLocal(rawIso: String): String? {
+    val clean = rawIso.trim()
+    if (clean.length < 10) return null
+    val dateDigits = clean.substring(0, 10).replace("-", "")
+    if (dateDigits.length != 8 || !dateDigits.all(Char::isDigit)) return null
+    val timePart = clean.drop(10).trimStart('T', ' ')
+    val hh = timePart.take(2).toIntOrNull()?.coerceIn(0, 23) ?: 23
+    val mm = if (timePart.length >= 5 && timePart[2] == ':') {
+        timePart.substring(3, 5).toIntOrNull()?.coerceIn(0, 59) ?: 59
+    } else {
+        59
+    }
+    return "${dateDigits}T${hh.toString().padStart(2, '0')}${mm.toString().padStart(2, '0')}00"
+}
+
 /** Writable calendar discovered on the device (Google Calendar, Samsung/system primary, or local). */
 data class DeviceCalendarAccount(
     val id: Long,
@@ -200,9 +270,9 @@ interface PlatformActions {
     suspend fun listWritableCalendars(): List<DeviceCalendarAccount> = emptyList()
 
     /**
-     * Reconciles all recurring class series for [termKey] into [targetCalendarId] (or auto-selected
-     * Google / primary calendar when null), updating existing KoAkademy events in place and removing
-     * stale classes without touching any personal events.
+     * Reconciles all recurring class series (and optional one-shot LMS deadlines) for [termKey] into
+     * [targetCalendarId] (or auto-selected Google / primary calendar when null), updating existing
+     * KoAkademy events in place and removing stale classes/deadlines without touching personal events.
      */
     suspend fun syncSemesterScheduleToCalendar(
         termKey: String,
@@ -211,6 +281,7 @@ interface PlatformActions {
         targetCalendarId: Long? = null,
         reminderMinutes: Int = 15,
         termStartDateIso: String? = null,
+        deadlines: List<CalendarDeadlineEventSpec> = emptyList(),
     ): Result<CalendarSyncResult> = Result.failure(UnsupportedOperationException("Calendar sync is unavailable on this platform."))
 
     /** Deletes all KoAkademy-synced events for [termKey] from the device calendar. */

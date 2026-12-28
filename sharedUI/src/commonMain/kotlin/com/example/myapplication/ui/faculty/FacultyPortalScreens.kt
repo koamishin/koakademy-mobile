@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AttachFile
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Schedule
@@ -57,12 +60,15 @@ import com.example.myapplication.ui.components.KoBottomSheet
 import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
+import com.example.myapplication.ui.components.KoErrorBanner
 import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoSegmentedTrack
+import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +78,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +99,8 @@ import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.SampleFacultyPortal
+import com.example.myapplication.portal.StudentGradingPolicy
+import com.example.myapplication.portal.formatDecimalPlaces
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.portal.parseClockMinutes
 import com.example.myapplication.portal.sessionDurationMinutes
@@ -142,9 +152,176 @@ import com.example.myapplication.ui.theme.KoMotion
 import com.example.myapplication.ui.theme.NotchShape
 import com.example.myapplication.ui.theme.onHero
 import androidx.compose.ui.unit.sp
+import kotlin.math.round
 import kotlin.math.roundToInt
 
-private val DeskQuickScores = listOf("1.00", "1.25", "1.50", "1.75", "2.00")
+/**
+ * Generates dynamic quick-score chips from the section's [StudentGradingPolicy] (replacing the old
+ * hardcoded Philippine 1.00–5.00 list). Works across `0–100%`, `1.00–5.00`, `0.00–4.00`, custom
+ * numeric ranges, and `symbol` policies.
+ */
+internal fun generatePolicyQuickChips(policy: StudentGradingPolicy?): List<String> {
+    val active = policy ?: StudentGradingPolicy()
+    if (active.isSymbolScale) {
+        return active.bands
+            .sortedBy { it.sortOrder }
+            .mapNotNull { it.symbol.takeIf(String::isNotBlank) }
+            .distinct()
+    }
+    val min = active.numericMin
+    val max = active.numericMax
+    val span = (max - min).coerceAtLeast(0.0)
+    if (span <= 0.0001) return listOf(active.formatNumber(min))
+
+    val bandValues = active.bands.flatMap { b ->
+        listOfNotNull(b.min, b.max)
+    }.filter { it in (min - 0.0001)..(max + 0.0001) }
+
+    val rawCandidates = if (span <= 5.5) {
+        val step = if (span <= 4.5 && min == 0.0) 0.25 else 0.25
+        val steps = buildList {
+            var v = min
+            while (v <= max + 0.0001) {
+                add(v.coerceIn(min, max))
+                v += step
+            }
+        }
+        val combined = (steps + bandValues).distinctBy { active.formatNumber(it) }
+        if (active.isHigherBetter) combined.sortedDescending() else combined.sorted()
+    } else {
+        val passingBound = active.passingThreshold
+            ?: active.bands.filter { it.outcome.equals("pass", true) }
+                .let { pass ->
+                    if (active.isHigherBetter) pass.mapNotNull { it.min }.minOrNull()
+                    else pass.mapNotNull { it.max }.maxOrNull()
+                }
+            ?: (min + 0.75 * span)
+        val milestones = listOf(
+            max,
+            min + 0.95 * span,
+            min + 0.90 * span,
+            min + 0.85 * span,
+            min + 0.80 * span,
+            passingBound.coerceIn(min, max),
+            min + 0.65 * span,
+            min,
+        )
+        val combined = (milestones + bandValues).distinctBy { active.formatNumber(it) }
+        if (active.isHigherBetter) combined.sortedDescending() else combined.sorted()
+    }
+    return rawCandidates.take(10).map { active.formatNumber(it) }
+}
+
+internal fun computePolicyWeightedAverage(
+    componentValues: Map<String, Double?>,
+    policy: StudentGradingPolicy,
+): Double? {
+    val comps = policy.components.sortedBy { it.sortOrder }
+    if (comps.isEmpty()) return null
+    var weightedSum = 0.0
+    var enteredWeightSum = 0.0
+    for (comp in comps) {
+        val score = componentValues[comp.key]
+        if (score == null) {
+            if (comp.required) return null
+            continue
+        }
+        weightedSum += score * (comp.weight / 100.0)
+        enteredWeightSum += comp.weight
+    }
+    if (enteredWeightSum <= 0.0001) return null
+    val avg = weightedSum / (enteredWeightSum / 100.0)
+    val places = policy.decimalPlaces.coerceIn(0, 4)
+    val factor = when (places) {
+        0 -> 1.0
+        1 -> 10.0
+        2 -> 100.0
+        3 -> 1000.0
+        else -> 10000.0
+    }
+    return round(avg * factor) / factor
+}
+
+/**
+ * Policy-driven grade value editor supporting symbol chips, 1.00–5.00 / 0.00–4.00 dynamic chips,
+ * and 0–100% / custom numeric decimal input with inline range validation.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PolicyGradeValueEditor(
+    policy: StudentGradingPolicy?,
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String = "Grade",
+    enabled: Boolean = true,
+) {
+    val active = policy ?: StudentGradingPolicy()
+    val colors = MaterialTheme.colorScheme
+    val quickChips = remember(active) { generatePolicyQuickChips(active) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "$label · ${active.formatDisplayScale()} (${active.decimalPlaces} dec.)",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
+        if (active.isSymbolScale) {
+            val bands = active.bands.sortedBy { it.sortOrder }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                bands.forEach { band ->
+                    val sym = band.symbol.takeIf { it.isNotBlank() } ?: return@forEach
+                    val chipText = if (!band.label.isNullOrBlank()) "$sym · ${band.label}" else sym
+                    KoMorphChip(
+                        label = chipText,
+                        selected = value.equals(sym, ignoreCase = true),
+                        enabled = enabled,
+                        onClick = { onValueChange(sym) },
+                    )
+                }
+            }
+        } else {
+            val parsed = value.trim().toDoubleOrNull()
+            val outOfRange = value.isNotBlank() && (
+                parsed == null ||
+                    parsed < active.numericMin - 0.0001 ||
+                    parsed > active.numericMax + 0.0001
+                )
+            KoTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = label,
+                placeholder = "${active.formatNumber(active.numericMin)} – ${active.formatNumber(active.numericMax)}",
+                isError = outOfRange,
+                enabled = enabled,
+                supportingText = if (outOfRange) {
+                    "Must be between ${active.formatNumber(active.numericMin)} and ${active.formatNumber(active.numericMax)}"
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+            )
+            if (quickChips.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    quickChips.forEach { chip ->
+                        KoMorphChip(
+                            label = chip,
+                            selected = value.trim() == chip,
+                            enabled = enabled,
+                            onClick = { onValueChange(chip) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Dedicated Faculty Teaching Desk: built around real classroom tasks (live attendance roll call,
@@ -162,6 +339,7 @@ fun FacultyHomeScreen(
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit = portalState::updateGrade,
     onMarkRead: (String) -> Unit = portalState::markRead,
+    onSaveSubmissionGrade: ((item: GradingItem, points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onResult: (Result<String>) -> Unit) -> Unit)? = null,
 ) {
     val canTrackAttendance = institution.supports(KoCapabilities.FACULTY_ATTENDANCE)
     val canGradeSubmissions = institution.supports(KoCapabilities.FACULTY_GRADING)
@@ -336,7 +514,11 @@ fun FacultyHomeScreen(
             )
             NextToGradeDeskCard(
                 item = nextPending,
+                sectionPolicy = nextPending?.let { item ->
+                    data.sections.firstOrNull { it.code == item.sectionCode }?.gradingPolicy
+                },
                 onUpdateGrade = onUpdateGrade,
+                onSaveSubmissionGrade = onSaveSubmissionGrade,
                 onOpenGrading = { onOpenTab(PortalTab.FacultyGrading) },
             )
         }
@@ -518,7 +700,9 @@ fun FacultyHomeScreen(
 @Composable
 private fun NextToGradeDeskCard(
     item: GradingItem?,
+    sectionPolicy: StudentGradingPolicy?,
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit,
+    onSaveSubmissionGrade: ((item: GradingItem, points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onResult: (Result<String>) -> Unit) -> Unit)?,
     onOpenGrading: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -547,7 +731,53 @@ private fun NextToGradeDeskCard(
     }
 
     val itemKey = "${item.sectionCode}|${item.activity}|${item.student}"
-    var pickedScore by rememberSaveable(itemKey) { mutableStateOf("1.50") }
+    val maxPoints = item.totalPoints
+    val hasRawPoints = item.postId != null && maxPoints != null && maxPoints > 0.0
+    val chips = remember(itemKey, hasRawPoints, maxPoints, sectionPolicy) {
+        if (hasRawPoints) {
+            val max = maxPoints!!
+            listOf(1.0, 0.9, 0.85, 0.8, 0.75).map { pct ->
+                formatDecimalPlaces(max * pct, 1).removeSuffix(".0")
+            }.distinct()
+        } else {
+            generatePolicyQuickChips(sectionPolicy).take(6)
+        }
+    }
+    var pickedScore by rememberSaveable(itemKey) {
+        mutableStateOf(
+            item.points?.let { formatDecimalPlaces(it, 1).removeSuffix(".0") }
+                ?: chips.getOrNull(1)
+                ?: chips.firstOrNull().orEmpty(),
+        )
+    }
+    var saving by remember(itemKey) { mutableStateOf(false) }
+    var deskError by remember(itemKey) { mutableStateOf<String?>(null) }
+
+    fun submitDeskGrade(targetStatus: GradingStatus) {
+        deskError = null
+        val parsedPoints = pickedScore.trim().toDoubleOrNull()
+        if (hasRawPoints && maxPoints != null && (parsedPoints == null || parsedPoints < 0.0 || parsedPoints > maxPoints)) {
+            deskError = "Enter points between 0 and ${formatDecimalPlaces(maxPoints, 1).removeSuffix(".0")}"
+            return
+        }
+        if (onSaveSubmissionGrade != null && item.classId != null && item.postId != null) {
+            saving = true
+            onSaveSubmissionGrade(
+                item,
+                parsedPoints,
+                "Rated $pickedScore",
+                false,
+                targetStatus,
+            ) { result ->
+                saving = false
+                result.onFailure { err ->
+                    deskError = err.message ?: "Failed to save grade"
+                }
+            }
+        } else {
+            onUpdateGrade(item, targetStatus, "Rated $pickedScore")
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -594,7 +824,7 @@ private fun NextToGradeDeskCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                DeskQuickScores.forEach { score ->
+                chips.forEach { score ->
                     val picked = score == pickedScore
                     Surface(
                         onClick = { pickedScore = score },
@@ -603,7 +833,7 @@ private fun NextToGradeDeskCard(
                         contentColor = if (picked) colors.onPrimary else colors.onSurface,
                     ) {
                         Text(
-                            text = score,
+                            text = if (hasRawPoints) "$score pts" else score,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             maxLines = 1,
@@ -611,16 +841,22 @@ private fun NextToGradeDeskCard(
                     }
                 }
             }
+            if (!deskError.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                KoErrorBanner(message = deskError!!)
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    onClick = { onUpdateGrade(item, GradingStatus.Draft, "Rated $pickedScore") },
+                    onClick = { submitDeskGrade(GradingStatus.Draft) },
+                    enabled = !saving,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("Save draft", maxLines = 1)
                 }
                 Button(
-                    onClick = { onUpdateGrade(item, GradingStatus.Returned, "Rated $pickedScore") },
+                    onClick = { submitDeskGrade(GradingStatus.Returned) },
+                    enabled = !saving,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("Return grade", maxLines = 1)
@@ -936,6 +1172,9 @@ fun FacultyClassesScreen(
     openSectionCode: String? = null,
     onOpenSectionCodeChange: (String?) -> Unit = {},
     portalState: PortalSessionState = remember { PortalSessionState() },
+    onOpenClassWorkspace: (classId: Long, postId: Long?) -> Unit = { _, _ -> },
+    onSaveEnrollmentGrade: ((section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit)? = null,
+    onSubmitClassGrades: ((section: FacultySection, onResult: (Result<String>) -> Unit) -> Unit)? = null,
 ) {
     var localCode by rememberSaveable { mutableStateOf<String?>(null) }
     var mode by rememberSaveable { mutableStateOf(FacultyClassesMode.Sections) }
@@ -950,6 +1189,9 @@ fun FacultyClassesScreen(
             section = openSection,
             portalState = portalState,
             innerPadding = innerPadding,
+            onOpenClassWorkspace = onOpenClassWorkspace,
+            onSaveEnrollmentGrade = onSaveEnrollmentGrade,
+            onSubmitClassGrades = onSubmitClassGrades,
             onBack = {
                 localCode = null
                 onOpenSectionCodeChange(null)
@@ -1084,9 +1326,17 @@ fun FacultyClassesScreen(
                                         }
                                     }
                                     Spacer(Modifier.height(12.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         StatusPill(text = "Avg ${section.average}", tone = StatusTone.Primary)
-                                        Spacer(Modifier.width(6.dp))
+                                        if (section.isShs) {
+                                            StatusPill(text = "SHS", tone = StatusTone.Neutral)
+                                        }
                                         if (section.atRisk > 0) {
                                             StatusPill(
                                                 text = "${section.atRisk} at risk",
@@ -1094,13 +1344,20 @@ fun FacultyClassesScreen(
                                             )
                                         }
                                         Spacer(Modifier.weight(1f))
+                                        if (section.classId != null) {
+                                            FilledTonalButton(
+                                                onClick = { onOpenClassWorkspace(section.classId!!, null) },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            ) {
+                                                Text("Classwork", maxLines = 1)
+                                            }
+                                        }
                                         FilledTonalButton(
                                             onClick = { rollCallSectionCode = section.code },
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         ) {
                                             Text("Roll call", maxLines = 1)
                                         }
-                                        Spacer(Modifier.width(4.dp))
                                         Icon(
                                             imageVector = Icons.Outlined.ChevronRight,
                                             contentDescription = "Open roster",
@@ -1208,6 +1465,9 @@ private fun SectionDetailScreen(
     section: FacultySection,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
+    onOpenClassWorkspace: (classId: Long, postId: Long?) -> Unit = { _, _ -> },
+    onSaveEnrollmentGrade: ((section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit)? = null,
+    onSubmitClassGrades: ((section: FacultySection, onResult: (Result<String>) -> Unit) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1215,6 +1475,9 @@ private fun SectionDetailScreen(
     var rosterQuery by rememberSaveable(section.code) { mutableStateOf("") }
     var rosterFilter by rememberSaveable(section.code) { mutableStateOf("All") }
     var selectedStudentId by rememberSaveable(section.code) { mutableStateOf<String?>(null) }
+    var submitGradesBusy by remember(section.code) { mutableStateOf(false) }
+    var submitGradesMessage by remember(section.code) { mutableStateOf<String?>(null) }
+    var submitGradesError by remember(section.code) { mutableStateOf<String?>(null) }
     val normalizedQuery = rosterQuery.trim().lowercase()
     val filteredRoster = section.roster.filter { student ->
         val matchesStanding = when (rosterFilter) {
@@ -1287,6 +1550,38 @@ private fun SectionDetailScreen(
             }
         }
 
+        if (section.classId != null) {
+            KoButton(
+                text = "Open Classwork & Gradebook",
+                onClick = { onOpenClassWorkspace(section.classId!!, null) },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                leadingIcon = Icons.AutoMirrored.Outlined.Assignment,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (section.isShs) {
+            InfoNote(
+                "Official SHS term grades are managed through LIS. Use the Classwork Gradebook inside Classwork for formative tracking and export.",
+            )
+        } else if (section.allGradesFinalized) {
+            InfoNote(
+                "All official grades in this section are finalized and locked (${section.gradesFinalizedCount}/${section.gradesFinalizedTotal}).",
+            )
+        } else if (section.anyGradesFinalized) {
+            InfoNote(
+                "${section.gradesFinalizedCount} of ${section.gradesFinalizedTotal} enrollments are finalized and locked from editing.",
+            )
+        }
+
+        section.gradingPolicy?.let { pol ->
+            StatusPill(
+                text = "${pol.name} · ${pol.formatDisplayScale()} (${pol.decimalPlaces} dec.)",
+                tone = StatusTone.Primary,
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile(
                 label = "Enrolled",
@@ -1318,7 +1613,7 @@ private fun SectionDetailScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(icon = Icons.Outlined.Schedule, size = 38.dp)
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${section.schedule} · ${section.room}",
                             style = MaterialTheme.typography.titleSmall,
@@ -1346,8 +1641,33 @@ private fun SectionDetailScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 BarMeter(progress = section.gradedFraction)
+                if (!section.isShs && !section.allGradesFinalized && section.classId != null && onSubmitClassGrades != null) {
+                    Spacer(Modifier.height(12.dp))
+                    KoButton(
+                        text = "Submit Final Grades",
+                        loadingText = "Submitting…",
+                        loading = submitGradesBusy,
+                        enabled = !submitGradesBusy,
+                        onClick = {
+                            submitGradesBusy = true
+                            submitGradesError = null
+                            submitGradesMessage = null
+                            onSubmitClassGrades(section) { result ->
+                                submitGradesBusy = false
+                                result.onSuccess { msg -> submitGradesMessage = msg }
+                                    .onFailure { err -> submitGradesError = err.message ?: "Failed to submit final grades." }
+                            }
+                        },
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Small,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
+
+        submitGradesError?.let { KoErrorBanner(message = it) }
+        submitGradesMessage?.let { InfoNote(it) }
 
         SectionTitle(text = "Roster · ${filteredRoster.size} shown")
         KoTextField(
@@ -1404,10 +1724,23 @@ private fun SectionDetailScreen(
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = student.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = student.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    if (student.isGradeLocked) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Lock,
+                                            contentDescription = "Locked",
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "${student.id} · ${student.attendancePercent}% attendance",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1416,7 +1749,7 @@ private fun SectionDetailScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = student.rating,
+                                    text = student.gradeSymbol ?: student.rating,
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 StandingPill(standing = student.standing)
@@ -1428,15 +1761,15 @@ private fun SectionDetailScreen(
         }
 
         InfoNote(
-            "Showing ${section.roster.size} of ${section.enrolled} students. The complete " +
-                "roster and grade sheets are in the web panel.",
+            "Tap any student to view or encode grades using ${section.gradingPolicy?.name ?: "the school grading policy"}.",
         )
     }
 
     selectedStudent?.let { student ->
         StudentRosterSheet(
-            sectionCode = section.code,
+            section = section,
             student = student,
+            onSaveGrade = onSaveEnrollmentGrade,
             onClose = { selectedStudentId = null },
         )
     }
@@ -1444,19 +1777,90 @@ private fun SectionDetailScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StudentRosterSheet(
-    sectionCode: String,
+internal fun StudentRosterSheet(
+    section: FacultySection,
     student: RosterStudent,
+    onSaveGrade: ((section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val haptics = LocalHapticFeedback.current
+    val policy = section.gradingPolicy ?: StudentGradingPolicy()
+    val isReadOnly = section.isShs || student.isGradeLocked || section.classId == null || student.enrollmentId == null || onSaveGrade == null
+
+    val componentInputs = remember(student.id, student.enrollmentId, policy) {
+        mutableStateMapOf<String, String>().apply {
+            policy.components.forEach { comp ->
+                val initial = student.components[comp.key] ?: when (comp.key.lowercase()) {
+                    "prelim" -> student.prelimGrade
+                    "midterm" -> student.midtermGrade
+                    "final", "finals" -> student.finalsGrade
+                    else -> null
+                }
+                put(comp.key, initial?.let { policy.formatNumber(it) }.orEmpty())
+            }
+        }
+    }
+    var autoCalculate by remember(student.id, section.autoAverage) {
+        mutableStateOf(section.autoAverage)
+    }
+    var manualAverageOrSymbol by remember(student.id, student.rating, student.gradeSymbol) {
+        mutableStateOf(
+            if (policy.isSymbolScale) {
+                student.gradeSymbol ?: student.rating.takeIf { it != "—" }.orEmpty()
+            } else {
+                student.totalAverage?.let { policy.formatNumber(it) }
+                    ?: student.rating.takeIf { it != "—" }.orEmpty()
+            },
+        )
+    }
+    var remarks by remember(student.id, student.remarks) {
+        mutableStateOf(student.remarks.orEmpty())
+    }
+    var saving by remember(student.id) { mutableStateOf(false) }
+    var saveError by remember(student.id) { mutableStateOf<String?>(null) }
+
+    val parsedComponents = policy.components.associate { comp ->
+        comp.key to componentInputs[comp.key]?.trim()?.takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    }
+    val hasComponentOutOfRange = policy.components.any { comp ->
+        val raw = componentInputs[comp.key]?.trim().orEmpty()
+        if (raw.isEmpty()) false else {
+            val v = raw.toDoubleOrNull()
+            v == null || v < policy.numericMin - 0.0001 || v > policy.numericMax + 0.0001
+        }
+    }
+    val computedAvg = remember(parsedComponents.values.toList(), policy) {
+        computePolicyWeightedAverage(parsedComponents, policy)
+    }
+    val effectiveNumericAverage = when {
+        policy.isSymbolScale -> null
+        policy.components.isNotEmpty() && autoCalculate -> computedAvg
+        else -> manualAverageOrSymbol.trim().toDoubleOrNull()
+    }
+    val manualOutOfRange = !policy.isSymbolScale &&
+        (!autoCalculate || policy.components.isEmpty()) &&
+        manualAverageOrSymbol.trim().isNotEmpty() && (
+            effectiveNumericAverage == null ||
+                effectiveNumericAverage < policy.numericMin - 0.0001 ||
+                effectiveNumericAverage > policy.numericMax + 0.0001
+            )
+
+    val previewLabel = when {
+        policy.isSymbolScale -> manualAverageOrSymbol.takeIf { it.isNotBlank() } ?: "—"
+        effectiveNumericAverage != null -> policy.formatNumber(effectiveNumericAverage)
+        else -> "—"
+    }
+    val previewStanding = policy.evaluateStanding(previewLabel)
+
     KoBottomSheet(
-        onDismissRequest = onClose,
+        onDismissRequest = { if (!saving) onClose() },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1471,7 +1875,7 @@ private fun StudentRosterSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "$sectionCode · ${student.id}",
+                        text = "${section.code} · ${student.id}",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.primary,
                     )
@@ -1480,19 +1884,105 @@ private fun StudentRosterSheet(
                 StandingPill(standing = student.standing)
             }
 
+            if (section.isShs) {
+                InfoNote("SHS official grades are managed through LIS and cannot be edited here.")
+            } else if (student.isVerified) {
+                InfoNote("Verified by Registrar — this grade record is locked.")
+            } else if (student.isFinalized) {
+                InfoNote("Finalized — this grade record is locked.")
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile(
-                    label = "Current rating",
-                    value = student.rating,
+                    label = if (policy.isSymbolScale) "Symbol" else "Computed",
+                    value = previewLabel,
+                    caption = previewStanding,
                     modifier = Modifier.weight(1f),
                     valueStyle = MaterialTheme.typography.titleLarge,
                 )
                 StatTile(
                     label = "Attendance",
                     value = "${student.attendancePercent}%",
+                    caption = student.gradeQualityPoints?.let { "QP ${policy.formatNumber(it)}" },
                     modifier = Modifier.weight(1f),
                     valueStyle = MaterialTheme.typography.titleLarge,
                 )
+            }
+
+            if (!isReadOnly) {
+                if (!policy.isSymbolScale && policy.components.isNotEmpty()) {
+                    Text(
+                        text = "Grade components (${policy.formatDisplayScale()})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                    policy.components.sortedBy { it.sortOrder }.forEach { comp ->
+                        val raw = componentInputs[comp.key].orEmpty()
+                        val parsed = raw.trim().toDoubleOrNull()
+                        val bad = raw.isNotBlank() && (parsed == null || parsed < policy.numericMin - 0.0001 || parsed > policy.numericMax + 0.0001)
+                        KoTextField(
+                            value = raw,
+                            onValueChange = {
+                                componentInputs[comp.key] = it
+                                saveError = null
+                            },
+                            label = "${comp.label} (${formatDecimalPlaces(comp.weight, 0)}%${if (comp.required) "" else " · optional"})",
+                            placeholder = "${policy.formatNumber(policy.numericMin)} – ${policy.formatNumber(policy.numericMax)}",
+                            isError = bad,
+                            enabled = !saving,
+                            supportingText = if (bad) {
+                                "Must be between ${policy.formatNumber(policy.numericMin)} and ${policy.formatNumber(policy.numericMax)}"
+                            } else {
+                                null
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                        )
+                    }
+
+                    KoSwitchRow(
+                        title = "Auto-calculate average",
+                        subtitle = if (autoCalculate) {
+                            "Weighted across entered components (blank optional weights re-normalize)"
+                        } else {
+                            "Manual override enabled — enter final average below"
+                        },
+                        checked = autoCalculate,
+                        onCheckedChange = { checked ->
+                            autoCalculate = checked
+                            if (!checked && manualAverageOrSymbol.isBlank() && computedAvg != null) {
+                                manualAverageOrSymbol = policy.formatNumber(computedAvg)
+                            }
+                        },
+                        enabled = !saving,
+                    )
+                }
+
+                if (policy.isSymbolScale || !autoCalculate || policy.components.isEmpty()) {
+                    PolicyGradeValueEditor(
+                        policy = policy,
+                        value = manualAverageOrSymbol,
+                        onValueChange = {
+                            manualAverageOrSymbol = it
+                            saveError = null
+                        },
+                        label = if (policy.isSymbolScale) "Select Grade Symbol" else "Final Grade Override",
+                        enabled = !saving,
+                    )
+                }
+
+                KoTextField(
+                    value = remarks,
+                    onValueChange = { remarks = it },
+                    label = "Remarks (optional)",
+                    placeholder = "Registrar / student notes",
+                    enabled = !saving,
+                    singleLine = true,
+                )
+            }
+
+            if (!saveError.isNullOrBlank()) {
+                KoErrorBanner(message = saveError!!)
             }
 
             Row(
@@ -1503,20 +1993,56 @@ private fun StudentRosterSheet(
                     onClick = {
                         platformActions.openEmail(
                             email = deriveInstitutionalEmail(student.name),
-                            subject = "$sectionCode — Academic Check-in (${student.id})",
+                            subject = "${section.code} — Academic Check-in (${student.id})",
                         )
                     },
                     modifier = Modifier.weight(1f).height(48.dp),
                 ) {
                     Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Email student", maxLines = 1)
+                    Text("Email", maxLines = 1)
                 }
-                Button(
-                    onClick = onClose,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text("Done")
+                if (!isReadOnly) {
+                    KoButton(
+                        text = "Save grade",
+                        loadingText = "Saving…",
+                        loading = saving,
+                        enabled = !saving && !hasComponentOutOfRange && !manualOutOfRange &&
+                            (!policy.isSymbolScale || manualAverageOrSymbol.isNotBlank()),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            saving = true
+                            saveError = null
+                            val avgOverride = if (!policy.isSymbolScale && (!autoCalculate || policy.components.isEmpty())) {
+                                effectiveNumericAverage
+                            } else {
+                                null
+                            }
+                            val symbolToSend = if (policy.isSymbolScale) manualAverageOrSymbol.trim() else null
+                            onSaveGrade!!.invoke(
+                                section,
+                                student,
+                                parsedComponents,
+                                avgOverride,
+                                symbolToSend,
+                                remarks.trim().takeIf { it.isNotEmpty() },
+                            ) { result ->
+                                saving = false
+                                result.onSuccess { onClose() }
+                                    .onFailure { err -> saveError = err.message ?: "Failed to save grade." }
+                            }
+                        },
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Button(
+                        onClick = onClose,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("Done")
+                    }
                 }
             }
         }
@@ -1541,6 +2067,7 @@ fun FacultyGradingScreen(
     data: FacultyPortalData,
     innerPadding: PaddingValues,
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit = { _, _, _ -> },
+    onSaveSubmissionGrade: ((item: GradingItem, points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onResult: (Result<String>) -> Unit) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val filters = listOf("All", "Awaiting", "Draft", "Returned")
@@ -1701,12 +2228,38 @@ fun FacultyGradingScreen(
 
     val gradingTarget = gradingTargetIndex?.let { idx -> filtered.getOrNull(idx) }
     if (gradingTarget != null) {
+        val targetSection = data.sections.firstOrNull { it.code == gradingTarget.sectionCode }
         QuickGradeSheet(
             item = gradingTarget,
+            sectionPolicy = targetSection?.gradingPolicy,
             onDismiss = { gradingTargetIndex = null },
-            onSave = { status, note ->
-                onUpdateGrade(gradingTarget, status, note)
-                gradingTargetIndex = null
+            onSave = { points, feedback, isExcused, status, onDone ->
+                if (onSaveSubmissionGrade != null && gradingTarget.classId != null && gradingTarget.postId != null) {
+                    onSaveSubmissionGrade(
+                        gradingTarget,
+                        points,
+                        feedback,
+                        isExcused,
+                        status,
+                    ) { res ->
+                        onDone(res)
+                        if (res.isSuccess) {
+                            gradingTargetIndex = null
+                        }
+                    }
+                } else {
+                    val remark = buildString {
+                        if (isExcused) append("Marked excused")
+                        else if (points != null) append("${if (status == GradingStatus.Draft) "Draft saved" else "Returned"} (${formatDecimalPlaces(points, targetSection?.gradingPolicy?.decimalPlaces ?: 2)})")
+                        if (!feedback.isNullOrBlank()) {
+                            if (isNotEmpty()) append(" — ")
+                            append(feedback)
+                        }
+                    }.ifBlank { null }
+                    onUpdateGrade(gradingTarget, status, remark)
+                    onDone(Result.success("Saved"))
+                    gradingTargetIndex = null
+                }
             },
         )
     }
@@ -1841,17 +2394,46 @@ private fun FeaturedSubmission(
 @Composable
 private fun QuickGradeSheet(
     item: GradingItem,
+    sectionPolicy: StudentGradingPolicy?,
     onDismiss: () -> Unit,
-    onSave: (GradingStatus, String?) -> Unit,
+    onSave: (points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onDone: (Result<String>) -> Unit) -> Unit,
 ) {
-    val ratings = listOf("1.00", "1.25", "1.50", "1.75", "2.00", "2.25", "2.50", "2.75", "3.00", "5.00")
-    var selectedRating by rememberSaveable(item.student, item.activity) { mutableStateOf("1.50") }
+    val activePolicy = sectionPolicy ?: StudentGradingPolicy()
+    val maxPoints = item.totalPoints
+    val hasRawPoints = item.postId != null && maxPoints != null && maxPoints > 0.0
+    val chips = remember(item, hasRawPoints, maxPoints, activePolicy) {
+        if (hasRawPoints) {
+            val max = maxPoints!!
+            listOf(1.0, 0.9, 0.85, 0.8, 0.75, 0.5).map { pct ->
+                formatDecimalPlaces(max * pct, 1).removeSuffix(".0")
+            }.distinct()
+        } else {
+            generatePolicyQuickChips(activePolicy)
+        }
+    }
+    var scoreText by rememberSaveable(item.student, item.activity) {
+        mutableStateOf(
+            item.points?.let { formatDecimalPlaces(it, if (hasRawPoints) 1 else activePolicy.decimalPlaces).removeSuffix(".0") }
+                ?: chips.getOrNull(1)
+                ?: chips.firstOrNull().orEmpty(),
+        )
+    }
+    var isExcused by rememberSaveable(item.student, item.activity) { mutableStateOf(item.isExcused) }
     var feedback by rememberSaveable(item.student, item.activity) { mutableStateOf("") }
+    var saving by remember(item.student, item.activity) { mutableStateOf(false) }
+    var errorMsg by remember(item.student, item.activity) { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
 
+    val parsedScore = scoreText.trim().toDoubleOrNull()
+    val outOfRange = !isExcused && scoreText.isNotBlank() && when {
+        hasRawPoints && maxPoints != null -> parsedScore == null || parsedScore < 0.0 || parsedScore > maxPoints
+        activePolicy.isSymbolScale -> false
+        else -> parsedScore == null || parsedScore < activePolicy.numericMin - 0.0001 || parsedScore > activePolicy.numericMax + 0.0001
+    }
+
     KoBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
     ) {
         Column(
             modifier = Modifier
@@ -1876,34 +2458,73 @@ private fun QuickGradeSheet(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Select rating (1.00–5.00)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
+            if (item.postId != null) {
+                KoSwitchRow(
+                    title = "Mark Excused",
+                    subtitle = "Excludes this item from the student's weighted average",
+                    checked = isExcused,
+                    onCheckedChange = { isExcused = it },
+                    enabled = !saving,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ratings.forEach { rating ->
-                        KoMorphChip(
-                            label = rating,
-                            selected = selectedRating == rating,
-                            onClick = { selectedRating = rating },
-                        )
+            }
+
+            if (!isExcused) {
+                if (hasRawPoints && maxPoints != null) {
+                    val maxLabel = formatDecimalPlaces(maxPoints, 1).removeSuffix(".0")
+                    KoTextField(
+                        value = scoreText,
+                        onValueChange = {
+                            scoreText = it
+                            errorMsg = null
+                        },
+                        label = "Points (max $maxLabel)",
+                        placeholder = "0 – $maxLabel",
+                        isError = outOfRange,
+                        enabled = !saving,
+                        supportingText = if (outOfRange) "Enter a score between 0 and $maxLabel" else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        chips.forEach { chip ->
+                            KoMorphChip(
+                                label = "$chip pts",
+                                selected = scoreText.trim() == chip,
+                                enabled = !saving,
+                                onClick = { scoreText = chip },
+                            )
+                        }
                     }
+                } else {
+                    PolicyGradeValueEditor(
+                        policy = activePolicy,
+                        value = scoreText,
+                        onValueChange = {
+                            scoreText = it
+                            errorMsg = null
+                        },
+                        label = "Score",
+                        enabled = !saving,
+                    )
                 }
             }
 
             KoTextField(
                 value = feedback,
                 onValueChange = { feedback = it },
-                label = "Remarks (optional)",
+                label = "Feedback (optional)",
                 placeholder = "Brief feedback for ${item.student}",
+                enabled = !saving,
                 singleLine = false,
                 maxLines = 3,
             )
+
+            if (!errorMsg.isNullOrBlank()) {
+                KoErrorBanner(message = errorMsg!!)
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1911,12 +2532,19 @@ private fun QuickGradeSheet(
             ) {
                 KoButton(
                     text = "Save draft",
+                    enabled = !saving && !outOfRange,
                     onClick = {
-                        val remark = buildString {
-                            append("Draft saved ($selectedRating)")
-                            if (feedback.isNotBlank()) append(": ${feedback.trim()}")
+                        saving = true
+                        errorMsg = null
+                        onSave(
+                            if (isExcused) null else parsedScore,
+                            feedback.trim().ifBlank { scoreText.trim().takeIf { !isExcused && activePolicy.isSymbolScale } },
+                            isExcused,
+                            GradingStatus.Draft,
+                        ) { res ->
+                            saving = false
+                            res.onFailure { err -> errorMsg = err.message ?: "Could not save draft." }
                         }
-                        onSave(GradingStatus.Draft, remark)
                     },
                     variant = KoButtonVariant.Tonal,
                     size = KoButtonSize.Medium,
@@ -1924,13 +2552,22 @@ private fun QuickGradeSheet(
                 )
                 KoButton(
                     text = "Return grade",
+                    loadingText = "Saving…",
+                    loading = saving,
+                    enabled = !saving && !outOfRange,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val remark = buildString {
-                            append("Returned with rating $selectedRating")
-                            if (feedback.isNotBlank()) append(" — ${feedback.trim()}")
+                        saving = true
+                        errorMsg = null
+                        onSave(
+                            if (isExcused) null else parsedScore,
+                            feedback.trim().ifBlank { scoreText.trim().takeIf { !isExcused && activePolicy.isSymbolScale } },
+                            isExcused,
+                            GradingStatus.Returned,
+                        ) { res ->
+                            saving = false
+                            res.onFailure { err -> errorMsg = err.message ?: "Could not return grade." }
                         }
-                        onSave(GradingStatus.Returned, remark)
                     },
                     variant = KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,

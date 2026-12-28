@@ -429,6 +429,33 @@ private class AndroidPlatformActions(
         }
     }
 
+    private fun parseDeadlineDueMillis(rawIso: String): Long? {
+        val trimmed = rawIso.trim()
+        if (trimmed.isEmpty()) return null
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    if (pattern.endsWith("'Z'")) {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }
+                }.parse(trimmed)
+            }.getOrNull()
+            if (parsed != null) return parsed.time
+        }
+        val dateOnly = parseIsoDateToCalendar(trimmed) ?: return null
+        dateOnly.set(Calendar.HOUR_OF_DAY, 23)
+        dateOnly.set(Calendar.MINUTE, 59)
+        return dateOnly.timeInMillis
+    }
+
     override suspend fun syncSemesterScheduleToCalendar(
         termKey: String,
         termLabel: String,
@@ -436,12 +463,13 @@ private class AndroidPlatformActions(
         targetCalendarId: Long?,
         reminderMinutes: Int,
         termStartDateIso: String?,
+        deadlines: List<CalendarDeadlineEventSpec>,
     ): Result<CalendarSyncResult> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission()) {
             return@withContext Result.failure(SecurityException("Calendar permission is required to sync your schedule."))
         }
-        if (series.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("No scheduled class sessions to sync for this term."))
+        if (series.isEmpty() && deadlines.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No scheduled class sessions or deadlines to sync for this term."))
         }
         runCatching {
             val calendars = listWritableCalendars()
@@ -450,7 +478,8 @@ private class AndroidPlatformActions(
                 ?: throw IllegalStateException("No writable calendar account was found on this device.")
 
             val resolver = context.contentResolver
-            val prefix = "koakademy://schedule/$termKey/"
+            val schedulePrefix = "koakademy://schedule/$termKey/"
+            val deadlinePrefix = "koakademy://deadline/$termKey/"
             val existingByUri = linkedMapOf<String, Pair<Long, Long>>()
             resolver.query(
                 CalendarContract.Events.CONTENT_URI,
@@ -459,8 +488,8 @@ private class AndroidPlatformActions(
                     CalendarContract.Events.CALENDAR_ID,
                     CalendarContract.Events.CUSTOM_APP_URI,
                 ),
-                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
-                arrayOf(context.packageName, "$prefix%"),
+                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND (${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? OR ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?) AND ${CalendarContract.Events.DELETED} = 0",
+                arrayOf(context.packageName, "$schedulePrefix%", "$deadlinePrefix%"),
                 null,
             )?.use { cursor ->
                 val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
@@ -487,7 +516,7 @@ private class AndroidPlatformActions(
 
             series.forEach { item ->
                 val firstDay = item.days.firstOrNull() ?: return@forEach
-                val customUri = "$prefix${item.seriesKey}"
+                val customUri = "$schedulePrefix${item.seriesKey}"
                 seenUris += customUri
                 val dtStartMillis = computeSeriesFirstStartMillis(
                     firstDay = firstDay,
@@ -538,7 +567,56 @@ private class AndroidPlatformActions(
                 }
             }
 
-            // Delete stale KoAkademy events for this semester (e.g. dropped or moved classes)
+            deadlines.forEach { dl ->
+                val dueMillis = parseDeadlineDueMillis(dl.dueAtIso) ?: return@forEach
+                val customUri = "$deadlinePrefix${dl.eventKey}"
+                seenUris += customUri
+                val startMillis = dueMillis - 30 * 60_000L
+                val description = buildString {
+                    append("${dl.postTypeLabel} due for ${dl.courseCode}")
+                    dl.totalPoints?.let { append(" · $it pts") }
+                    if (dl.description.isNotBlank()) {
+                        append("\n").append(dl.description)
+                    }
+                    append("\nSynced by KoAkademy")
+                }
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.CALENDAR_ID, target.id)
+                    put(CalendarContract.Events.TITLE, "[${dl.courseCode}] ${dl.title}")
+                    putNull(CalendarContract.Events.EVENT_LOCATION)
+                    put(CalendarContract.Events.DESCRIPTION, description)
+                    put(CalendarContract.Events.DTSTART, startMillis)
+                    put(CalendarContract.Events.DTEND, dueMillis)
+                    putNull(CalendarContract.Events.DURATION)
+                    putNull(CalendarContract.Events.RRULE)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
+                    put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE)
+                    put(CalendarContract.Events.HAS_ALARM, if (reminderMinutes > 0) 1 else 0)
+                    put(CalendarContract.Events.CUSTOM_APP_PACKAGE, context.packageName)
+                    put(CalendarContract.Events.CUSTOM_APP_URI, customUri)
+                }
+
+                val existing = existingByUri[customUri]
+                if (existing != null && existing.second == target.id) {
+                    val eventUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existing.first)
+                    resolver.update(eventUri, values, null, null)
+                    replaceEventReminder(existing.first, reminderMinutes)
+                    updated++
+                } else {
+                    if (existing != null) {
+                        val oldUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existing.first)
+                        resolver.delete(oldUri, null, null)
+                    }
+                    val createdUri = resolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                    val newId = createdUri?.let { ContentUris.parseId(it) } ?: -1L
+                    if (newId > 0L) {
+                        replaceEventReminder(newId, reminderMinutes)
+                        inserted++
+                    }
+                }
+            }
+
+            // Delete stale KoAkademy events for this semester (e.g. dropped classes or completed deadlines)
             existingByUri.forEach { (uri, pair) ->
                 if (uri !in seenUris) {
                     val staleUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, pair.first)
@@ -564,11 +642,12 @@ private class AndroidPlatformActions(
             return@withContext Result.failure(SecurityException("Calendar permission is required to remove synced events."))
         }
         runCatching {
-            val prefix = "koakademy://schedule/$termKey/"
+            val schedulePrefix = "koakademy://schedule/$termKey/"
+            val deadlinePrefix = "koakademy://deadline/$termKey/"
             context.contentResolver.delete(
                 CalendarContract.Events.CONTENT_URI,
-                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?",
-                arrayOf(context.packageName, "$prefix%"),
+                "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND (${CalendarContract.Events.CUSTOM_APP_URI} LIKE ? OR ${CalendarContract.Events.CUSTOM_APP_URI} LIKE ?)",
+                arrayOf(context.packageName, "$schedulePrefix%", "$deadlinePrefix%"),
             )
         }
     }

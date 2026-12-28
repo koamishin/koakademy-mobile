@@ -439,4 +439,33 @@ class SharedUICommonTest {
         )
         assertTrue(lockedByGrade.isEmpty())
     }
+
+    @Test
+    fun scheduleSyncHashTracksDeadlinesOnlyWhenEnabled() {
+        val base = SampleStudentPortal.copy(dueSoon = emptyList())
+        val withDeadline = base.copy(
+            dueSoon = listOf(
+                com.example.myapplication.portal.StudentDueSoonItem(
+                    postId = 901L,
+                    classId = 101L,
+                    subjectCode = "CS 201",
+                    section = "BSCS-2A",
+                    title = "Lab 5: Graph Traversal",
+                    dueAt = "2026-12-30T23:59:00+08:00",
+                    totalPoints = 50,
+                ),
+            ),
+        )
+
+        // Default (schedule-only) hash stays stable across deadline changes
+        assertEquals(
+            computeStudentScheduleSyncHash(base),
+            computeStudentScheduleSyncHash(withDeadline),
+        )
+        // Deadline-inclusive hash changes when dueSoon changes
+        assertTrue(
+            computeStudentScheduleSyncHash(base, includeDeadlines = true) !=
+                computeStudentScheduleSyncHash(withDeadline, includeDeadlines = true),
+        )
+    }
 }
