@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.33] - 2026-12-28
+
+### What's New
+- **passkeys & white-label**: Added full **Mobile Passkey 2FA Challenge**, live signing-key diagnostics, and **White-Label Digital Asset Links** support (`7004867`)
+  - **First-Class Passkey 2FA Challenge**: Wires `POST /api/v1/auth/challenge/passkey/options` and `POST /api/v1/auth/challenge/verify` (`method: "passkey"`) into `TwoFactorChallengeSheet` so accounts with web-registered passkeys verify with biometrics/screen lock instead of falling back to a 6-digit TOTP input
+  - **Actionable Credential Manager Diagnostics & Live Signing Identity**: Classifies Android Credential Manager `DOMException` / AssetLinks / HTTPS errors clearly, replaces hardcoded `"KoAkademy Android"` labels with dynamic `<Device Model> · <Brand Name>`, verifies per-app trust (`android_package` + `android_sha256`), and surfaces 1-tap copyable **Package ID**, **Signing SHA-256**, and **AssetLinks JSON** in **Profile → Security → Passkeys** and **About**
+  - **White-Label `asset_statements` & CI Summaries**: Automatically generates Android `asset_statements` metadata from `brand.lockedServerUrl` in white-label builds and publishes copy-ready Passkeys & App Links SHA-256 tables in GitHub Actions build summaries
+
 ## [v0.5.32] - 2026-12-28
 
 ### What's New
