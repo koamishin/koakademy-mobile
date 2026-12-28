@@ -87,10 +87,10 @@ android {
         brandGoogleServicesFile.copyTo(defaultGoogleServicesFile, overwrite = true)
     }
     val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
-        ?: brandProp("brand.versionCode", "531").toIntOrNull()
-        ?: 531
+        ?: brandProp("brand.versionCode", "532").toIntOrNull()
+        ?: 532
     val brandVersionName = project.findProperty("brandVersionName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        ?: brandProp("brand.versionName", "0.5.31")
+        ?: brandProp("brand.versionName", "0.5.32")
     val derivedHost = brandLockedUrl.takeIf { it.isNotBlank() }?.let { rawUrl ->
         runCatching { URI(rawUrl).host?.takeIf { it.isNotBlank() } }.getOrNull()
     }

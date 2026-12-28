@@ -7,6 +7,16 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.32] - 2026-12-28
+
+### What's New
+- **dynamic-grading & faculty-lms**: Added full **Dynamic School-Scale Grading**, live **Faculty Grade Persistence**, and a native **Faculty Class Workspace** (`f19808e`, `3bb041b`, `eea526f`)
+  - **Policy-Driven Grading Scales**: Replaces hardcoded Philippine `1.00–5.00` chips across Student and Faculty screens with dynamic `0–100%`, `1.00–5.00`, `0.00–4.00` GPA, and symbolic scale support, preserving 3–4 decimal precision and optional-component weight re-normalization
+  - **Live Faculty Grade Sync & Offline Queue**: Wires official term grade entry directly to the KoAkademy server API with offline mutation replay, finalized/registrar-verified lock enforcement, and SHS LIS protection
+  - **Faculty Class Workspace (`FacultyClassWorkspaceScreen`)**: Adds Stream, Classwork & Topics management, Draft/Scheduled/Published post composer, Submission Review (Next/Prev student, Missing tab, Rubric click-to-score, Excuse, Feedback, Class & Private comments), Per-Class Grading Setup (DepEd SHS / College / Custom presets, Raw Points / Percentage / School Scale modes, Transmutation), Classwork Gradebook Matrix, and teacher-reviewed Official Grade Sync Preview
+  - **Student Phase 2 LMS Upgrades**: Organizes classwork into Topic folders, adds Unsubmit / Resubmit attempt history, Class & Private comments, Classwork score breakdown in Grades, global search indexing for classwork, and assignment deadline sync in `ScheduleCalendarSyncSheet`
+- **android**: Added **Android 17 (`ACCESS_LOCAL_NETWORK`)** manifest and runtime permission support (`7411e4e`) so local/LAN campus servers connect reliably without `adb reverse`
+
 ## [v0.5.31] - 2026-12-28
 
 ### What's New
