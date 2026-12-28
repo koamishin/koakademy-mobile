@@ -676,22 +676,24 @@ internal fun buildStudentPortalSnapshotFromLegacy(
             }
 
             KoJson.Obj(
-                mapOf(
-                    "code" to KoJson.Str(code),
-                    "title" to KoJson.Str(title),
-                    "units" to KoJson.Num(units.toString()),
-                    "instructor" to KoJson.Str(instructor),
-                    "sessions" to KoJson.Arr(sessions),
-                    "midterm_rating" to (midterm?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "final_rating" to (finals?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "final_grade" to (finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "attendance_percent" to KoJson.Num("100"),
-                ),
+                buildMap {
+                    if (classId > 0) put("id", KoJson.Num(classId.toString()))
+                    put("code", KoJson.Str(code))
+                    put("title", KoJson.Str(title))
+                    put("units", KoJson.Num(units.toString()))
+                    put("instructor", KoJson.Str(instructor))
+                    put("sessions", KoJson.Arr(sessions))
+                    put("midterm_rating", midterm?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("final_rating", finals?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("final_grade", finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("attendance_percent", KoJson.Num("100"))
+                },
             )
         }
     } else {
         classEnrollments.map { ce ->
             val cls = ce.obj("class")
+            val classId = ce.int("class_id", cls?.int("id", -1) ?: -1)
             val code = cls?.str("subject_code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE"
             val title = cls?.str("subject_title")?.trim()?.ifEmpty { code } ?: code
             val section = cls?.str("section")?.trim().orEmpty()
@@ -704,17 +706,18 @@ internal fun buildStudentPortalSnapshotFromLegacy(
                 ?: ce.str("grade_symbol")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
             KoJson.Obj(
-                mapOf(
-                    "code" to KoJson.Str(code),
-                    "title" to KoJson.Str(title),
-                    "units" to KoJson.Num("3"),
-                    "instructor" to KoJson.Str(instructor),
-                    "sessions" to KoJson.Arr(emptyList()),
-                    "midterm_rating" to (midterm?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "final_rating" to (finals?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "final_grade" to (finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null),
-                    "attendance_percent" to KoJson.Num("100"),
-                ),
+                buildMap {
+                    if (classId > 0) put("id", KoJson.Num(classId.toString()))
+                    put("code", KoJson.Str(code))
+                    put("title", KoJson.Str(title))
+                    put("units", KoJson.Num("3"))
+                    put("instructor", KoJson.Str(instructor))
+                    put("sessions", KoJson.Arr(emptyList()))
+                    put("midterm_rating", midterm?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("final_rating", finals?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("final_grade", finalGrade?.let { KoJson.Str(it) } ?: KoJson.Null)
+                    put("attendance_percent", KoJson.Num("100"))
+                },
             )
         }
     }
@@ -2158,6 +2161,8 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
                     room = s.str("room")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
                 )
             }
+            val courseId = c.str("id")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                ?: c.int("id", -1).takeIf { it > 0 }?.toLong()
             Course(
                 code = c.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE",
                 title = c.str("title")?.trim()?.ifEmpty { "Enrolled Subject" } ?: "Enrolled Subject",
@@ -2169,6 +2174,7 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
                 finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
                 attendancePercent = c.int("attendance_percent", 100),
                 excludedFromGwa = c.bool("excluded_from_gwa", false),
+                id = courseId,
             )
         }
 
