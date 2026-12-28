@@ -7,6 +7,14 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.31] - 2026-12-28
+
+### What's New
+- **student-lms**: Added native **Student Classwork & Assignment Submission** LMS workspace gated by the `lms.classroom` server capability (`b009883`, `99cf3f2`, `2120dd0`)
+  - **Calm 4-Tab Integration**: Preserved the 4-tab student bottom bar (`Home · Schedule · Grades · Finance`), adding **Due soon** and **My classes** cards on enrolled Student Home plus **"Open Classwork"** directly from Schedule's `CourseDetailSheet`
+  - **Student Class Workspace (`StudentClassWorkspaceScreen`)**: Connects to `/api/v1/student/classes/*` (`KoStudentClassworkApi`) with class stream & classwork filters, normalized deadline (`due_at`) and `late_policy` indicators, same-origin Bearer attachment downloads, and `StudentClasswork` domain models
+  - **Assignment Turn-In & Feedback (`AssignmentDetailSheet`)**: Supports text responses and multipart photo/file attachments via `KoMediaBridge`, displays late-submission status, and renders graded points (including ungraded/null `total_points`) alongside instructor feedback
+
 ## [v0.5.30] - 2026-12-07
 
 ### What's New
