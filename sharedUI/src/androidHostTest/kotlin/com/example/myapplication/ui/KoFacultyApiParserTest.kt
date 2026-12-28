@@ -16,6 +16,7 @@ import com.example.myapplication.portal.facultyGradeMutationPayload
 import com.example.myapplication.portal.facultySubmissionGradeMutationPayload
 import com.example.myapplication.portal.parsePendingMutations
 import com.example.myapplication.portal.serializePendingMutations
+import com.example.myapplication.ui.faculty.formatGradeSyncSkipReason
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import kotlin.test.BeforeTest
@@ -562,5 +563,14 @@ class KoFacultyApiParserTest {
             assertEquals(1, controller.pending.size)
             assertEquals(1, controller.pending[0].attempts)
         }
+    }
+
+    @Test
+    fun formatGradeSyncSkipReasonMapsRawApiCodesToReadableLabels() {
+        assertEquals("No scores yet", formatGradeSyncSkipReason("no_classwork_scores"))
+        assertEquals("Up to date", formatGradeSyncSkipReason("unchanged"))
+        assertEquals("Finalized · Locked", formatGradeSyncSkipReason("finalized"))
+        assertEquals("Verified · Locked", formatGradeSyncSkipReason("verified"))
+        assertEquals("Pending review", formatGradeSyncSkipReason("pending_review"))
     }
 }

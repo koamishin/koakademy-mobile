@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,9 +79,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.portal.ClassAttachment
 import com.example.myapplication.portal.ClassComment
@@ -853,12 +858,25 @@ private fun StudentWorkspaceGradesTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClassworkPostCard(
     post: StudentClassPost,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val subtitleAnnotated = remember(post.type, post.gradingCategoryLabel, colors.primary, colors.onSurfaceVariant) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = colors.primary)) {
+                append(post.type.label)
+            }
+            post.gradingCategoryLabel?.takeIf { it.isNotBlank() }?.let { cat ->
+                withStyle(SpanStyle(color = colors.onSurfaceVariant)) {
+                    append(" · $cat")
+                }
+            }
+        }
+    }
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -890,23 +908,12 @@ private fun ClassworkPostCard(
                     },
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = post.type.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary,
-                        )
-                        post.gradingCategoryLabel?.takeIf { it.isNotBlank() }?.let { cat ->
-                            Text(
-                                text = "· $cat",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    Text(
+                        text = subtitleAnnotated,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = post.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -950,12 +957,10 @@ private fun ClassworkPostCard(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (post.dueAt != null || post.dueDate != null) {
                     val dueText = formatClassworkDueLabel(post.dueAt, post.dueDate, post.isOverdue)

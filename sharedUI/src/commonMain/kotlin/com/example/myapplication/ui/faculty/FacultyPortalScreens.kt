@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -125,6 +126,7 @@ import com.example.myapplication.ui.portal.HeroCard
 import com.example.myapplication.ui.portal.HeroTone
 import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.InfoNote
+import com.example.myapplication.ui.portal.LocalPortalRefreshHandler
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.PortalTab
@@ -1491,6 +1493,7 @@ private fun SectionDetailScreen(
         matchesStanding && matchesQuery
     }
     val selectedStudent = section.roster.firstOrNull { it.id == selectedStudentId }
+    val refreshSectionFromServer = LocalPortalRefreshHandler.current
 
     PlatformBackHandler(onBack = onBack)
 
@@ -1516,6 +1519,15 @@ private fun SectionDetailScreen(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (refreshSectionFromServer != null) {
+                IconButton(onClick = refreshSectionFromServer) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Refresh section & grading policy",
+                        tint = colors.primary,
+                    )
+                }
             }
             IconButton(
                 onClick = {

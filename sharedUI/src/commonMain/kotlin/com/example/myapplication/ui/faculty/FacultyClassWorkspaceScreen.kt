@@ -81,9 +81,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.portal.ClassAttachment
 import com.example.myapplication.portal.ClassComment
@@ -306,7 +309,12 @@ fun FacultyClassWorkspaceScreen(
                 trailing = {
                     if (isLive) {
                         IconButton(
-                            onClick = { if (!loading) refreshNonce++ },
+                            onClick = {
+                                if (!loading) {
+                                    refreshNonce++
+                                    onPortalDataChanged()
+                                }
+                            },
                             enabled = !loading,
                         ) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "Refresh class workspace")
@@ -320,7 +328,12 @@ fun FacultyClassWorkspaceScreen(
             isRefreshing = loading,
             state = refreshState,
             indicator = { KoOrbitRefreshIndicator(state = refreshState, isRefreshing = loading) },
-            onRefresh = { if (isLive && !loading) refreshNonce++ },
+            onRefresh = {
+                if (isLive && !loading) {
+                    refreshNonce++
+                    onPortalDataChanged()
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -586,7 +599,10 @@ fun FacultyClassWorkspaceScreen(
                                 FacultyOfficialGradesTab(
                                     section = section,
                                     isLive = isLive,
-                                    onOpenSync = { showSyncSheet = true },
+                                    onOpenSync = {
+                                        if (isLive) onPortalDataChanged()
+                                        showSyncSheet = true
+                                    },
                                     onSubmitFinalGrades = {
                                         if (!isLive) return@FacultyOfficialGradesTab
                                         scope.launch {
@@ -610,7 +626,10 @@ fun FacultyClassWorkspaceScreen(
                                 FacultyClassworkGradebookTab(
                                     section = section,
                                     gradebook = gradebook,
-                                    onOpenSync = { showSyncSheet = true },
+                                    onOpenSync = {
+                                        if (isLive) onPortalDataChanged()
+                                        showSyncSheet = true
+                                    },
                                     onExportCsv = {
                                         val matrix = gradebook ?: return@FacultyClassworkGradebookTab
                                         val csv = buildClassworkGradebookCsv(matrix)
@@ -770,6 +789,7 @@ fun FacultyClassWorkspaceScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FacultyPostCard(
     post: FacultyClassPost,
@@ -779,6 +799,23 @@ private fun FacultyPostCard(
     onOpenComments: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val subtitleAnnotated = remember(post.type, post.gradingCategoryLabel, post.termPeriodKey, colors.primary, colors.onSurfaceVariant) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = colors.primary)) {
+                append(post.type.label)
+            }
+            post.gradingCategoryLabel?.takeIf { it.isNotBlank() }?.let { cat ->
+                withStyle(SpanStyle(color = colors.onSurfaceVariant)) {
+                    append(" · $cat")
+                }
+            }
+            post.termPeriodKey?.takeIf { it.isNotBlank() }?.let { term ->
+                withStyle(SpanStyle(color = colors.onSurfaceVariant)) {
+                    append(" · $term")
+                }
+            }
+        }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -804,18 +841,12 @@ private fun FacultyPostCard(
                     size = 36.dp,
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(text = post.type.label, style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                        post.gradingCategoryLabel?.takeIf { it.isNotBlank() }?.let {
-                            Text(text = "· $it", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        }
-                        post.termPeriodKey?.takeIf { it.isNotBlank() }?.let {
-                            Text(text = "· $it", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        }
-                    }
+                    Text(
+                        text = subtitleAnnotated,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = post.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -843,12 +874,10 @@ private fun FacultyPostCard(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (post.dueAt != null || post.dueDate != null) {
                     StatusPill(
@@ -1097,11 +1126,10 @@ private fun FacultyClassworkGradebookTab(
                         }
 
                         if (row.categoryAverages.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 gradebook.config.categories.forEach { cat ->
                                     val avg = row.categoryAverages[cat.key]
@@ -2731,13 +2759,15 @@ private fun FacultyGradeSyncSheet(
             errorMsg?.let { KoErrorBanner(message = it) }
 
             preview?.let { p ->
-                if (p.isShs || !p.canSync) {
+                if (p.isShs) {
                     InfoNote("Official SHS grades are managed through LIS and cannot be overwritten from classwork sync.")
+                } else if (!p.canSync) {
+                    InfoNote("No unlocked grade changes to sync.")
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile(label = "Will update", value = p.willUpdateCount.toString(), modifier = Modifier.weight(1f))
-                    StatTile(label = "Locked skipped", value = p.skippedLockedCount.toString(), modifier = Modifier.weight(1f))
+                    StatTile(label = "Locked", value = p.skippedLockedCount.toString(), modifier = Modifier.weight(1f))
                     StatTile(label = "Unchanged", value = p.unchangedCount.toString(), modifier = Modifier.weight(1f))
                 }
 
@@ -2757,8 +2787,12 @@ private fun FacultyGradeSyncSheet(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (row.willUpdate) colors.primary else colors.onSurfaceVariant,
                                 )
-                                row.skipReason?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                row.skipReason?.takeIf { it.isNotBlank() }?.let { rawReason ->
+                                    Text(
+                                        text = formatGradeSyncSkipReason(rawReason),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
                                 }
                             }
                             StatusPill(
@@ -2799,4 +2833,12 @@ private fun FacultyGradeSyncSheet(
             }
         }
     }
+}
+
+internal fun formatGradeSyncSkipReason(raw: String): String = when (raw.trim().lowercase()) {
+    "no_classwork_scores" -> "No scores yet"
+    "unchanged" -> "Up to date"
+    "finalized" -> "Finalized · Locked"
+    "verified" -> "Verified · Locked"
+    else -> raw.trim().replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 }
