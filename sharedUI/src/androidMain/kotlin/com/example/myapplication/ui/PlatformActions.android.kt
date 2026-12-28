@@ -75,13 +75,20 @@ import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.CreateCredentialNoCreateOptionException
+import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException
+import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.example.myapplication.auth.classifyPasskeyError
+import com.example.myapplication.auth.formatSha256Fingerprint
 import com.example.myapplication.portal.ClassDay
+import java.security.MessageDigest
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.LauncherIconVariant
 import com.example.myapplication.server.buildNtfyPollUrl
@@ -105,6 +112,56 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val notificationCounter = AtomicInteger(2000)
+
+/** Cached runtime Android package identity & signing certificate fingerprint shared with [KoAuthApi]. */
+internal object AndroidAppIdentity {
+    @Volatile
+    var packageName: String = ""
+        private set
+
+    @Volatile
+    var signingSha256: String = ""
+        private set
+
+    @Volatile
+    var appLabel: String = ""
+        private set
+
+    @Volatile
+    var deviceModel: String = ""
+        private set
+
+    fun initialize(context: Context) {
+        if (packageName.isNotEmpty() && signingSha256.isNotEmpty()) return
+        packageName = context.packageName.orEmpty().trim()
+        signingSha256 = AndroidUpdateInspector.extractInstalledSigningSha256(context)
+        appLabel = runCatching {
+            context.packageManager.getApplicationLabel(context.applicationInfo)?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+        deviceModel = buildReadableDeviceModel()
+    }
+
+    fun resolvedDeviceName(): String {
+        val brand = appLabel.ifBlank { "KoAkademy" }
+        val model = deviceModel.ifBlank { buildReadableDeviceModel() }
+        return if (model.isNotBlank() && !model.equals("Android", ignoreCase = true)) {
+            "$model ($brand)"
+        } else {
+            "$brand Android"
+        }
+    }
+
+    private fun buildReadableDeviceModel(): String {
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        return when {
+            model.isEmpty() -> "Android"
+            manufacturer.isEmpty() -> model
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "${manufacturer.replaceFirstChar { it.uppercase() }} $model"
+        }
+    }
+}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -133,6 +190,10 @@ private class AndroidPlatformActions(
 ) : PlatformActions {
 
     private val activity: Activity? get() = context.findActivity()
+
+    init {
+        AndroidAppIdentity.initialize(context)
+    }
 
     override fun hasLocalNetworkPermission(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
@@ -1408,7 +1469,9 @@ private class AndroidPlatformActions(
 
     override suspend fun getPasskeyAssertion(requestOptionsJson: String): NativeCredentialResult {
         val act = activity ?: return NativeCredentialResult.Failure("No active window available for passkeys.")
-        return runCredentialRequest {
+        val pkg = currentAppPackageName()
+        val sha = currentAppSigningSha256()
+        return try {
             val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestOptionsJson)))
             val credential = CredentialManager.create(act).getCredential(act, request).credential
             if (credential is PublicKeyCredential) {
@@ -1416,11 +1479,48 @@ private class AndroidPlatformActions(
             } else {
                 NativeCredentialResult.Failure("Unexpected credential type returned.")
             }
+        } catch (e: GetCredentialCancellationException) {
+            val msg = e.message.orEmpty()
+            val looksLikeSetupError = msg.contains("28436") ||
+                msg.contains("28444") ||
+                msg.contains("cannot be validated", ignoreCase = true) ||
+                msg.contains("assetlinks", ignoreCase = true)
+            if (looksLikeSetupError) {
+                NativeCredentialResult.Failure(
+                    classifyPasskeyError(rawMessage = msg, isCreate = false, appPackage = pkg, appSha256 = sha),
+                )
+            } else {
+                NativeCredentialResult.Cancelled
+            }
+        } catch (_: NoCredentialException) {
+            NativeCredentialResult.Unavailable(
+                "No saved passkey was found on this device for this campus. Sign in with your password or add a passkey in Profile → Security → Passkeys.",
+            )
+        } catch (e: GetCredentialProviderConfigurationException) {
+            NativeCredentialResult.Unavailable(
+                classifyPasskeyError(rawMessage = e.message ?: "provider unavailable", isCreate = false, appPackage = pkg, appSha256 = sha),
+            )
+        } catch (e: GetPublicKeyCredentialDomException) {
+            NativeCredentialResult.Failure(
+                classifyPasskeyError(
+                    rawMessage = e.message,
+                    domErrorType = e.domError.type,
+                    isCreate = false,
+                    appPackage = pkg,
+                    appSha256 = sha,
+                ),
+            )
+        } catch (e: GetCredentialException) {
+            NativeCredentialResult.Failure(
+                classifyPasskeyError(rawMessage = e.message, isCreate = false, appPackage = pkg, appSha256 = sha),
+            )
         }
     }
 
     override suspend fun createPasskey(creationOptionsJson: String): NativeCredentialResult {
         val act = activity ?: return NativeCredentialResult.Failure("No active window available for passkeys.")
+        val pkg = currentAppPackageName()
+        val sha = currentAppSigningSha256()
         return try {
             val request = CreatePublicKeyCredentialRequest(requestJson = creationOptionsJson)
             val response = CredentialManager.create(act).createCredential(act, request)
@@ -1433,11 +1533,25 @@ private class AndroidPlatformActions(
             NativeCredentialResult.Cancelled
         } catch (_: CreateCredentialNoCreateOptionException) {
             NativeCredentialResult.Unavailable(
-                "No passkey provider is enabled on this device. Enable Google Password Manager or another passkey provider in Android settings.",
+                "No passkey manager is active on this device. Enable Google Password Manager or another passkey provider in Android Settings → Passwords, passkeys & accounts.",
+            )
+        } catch (e: CreateCredentialProviderConfigurationException) {
+            NativeCredentialResult.Unavailable(
+                classifyPasskeyError(rawMessage = e.message ?: "provider unavailable", isCreate = true, appPackage = pkg, appSha256 = sha),
+            )
+        } catch (e: CreatePublicKeyCredentialDomException) {
+            NativeCredentialResult.Failure(
+                classifyPasskeyError(
+                    rawMessage = e.message,
+                    domErrorType = e.domError.type,
+                    isCreate = true,
+                    appPackage = pkg,
+                    appSha256 = sha,
+                ),
             )
         } catch (e: CreateCredentialException) {
             NativeCredentialResult.Failure(
-                e.message?.takeIf { it.isNotBlank() } ?: "Couldn't create passkey on this device.",
+                classifyPasskeyError(rawMessage = e.message, isCreate = true, appPackage = pkg, appSha256 = sha),
             )
         }
     }
@@ -1640,6 +1754,11 @@ private class AndroidPlatformActions(
     }
 
     override fun currentAppPackageName(): String = context.packageName
+
+    override fun currentAppSigningSha256(): String =
+        AndroidAppIdentity.signingSha256.ifBlank { AndroidUpdateInspector.extractInstalledSigningSha256(context) }
+
+    override fun currentDeviceModel(): String = AndroidAppIdentity.deviceModel.ifBlank { "Android" }
 
     override fun inspectDownloadedUpdateApk(path: String): UpdateApkInspection =
         AndroidUpdateInspector.inspectApkFile(context, path)
@@ -2273,6 +2392,17 @@ object AndroidUpdateInspector {
         }
         return signers.map { it.toCharsString() }.filter { it.isNotBlank() }.toSet()
     }
+
+    fun extractInstalledSigningSha256(context: Context): String = runCatching {
+        val info = getInstalledPackageInfo(context, context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: return@runCatching ""
+        val signingInfo = info.signingInfo ?: return@runCatching ""
+        val signer = signingInfo.apkContentsSigners?.firstOrNull()
+            ?: signingInfo.signingCertificateHistory?.firstOrNull()
+            ?: return@runCatching ""
+        val digest = MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
+        formatSha256Fingerprint(digest)
+    }.getOrDefault("")
 
     fun inspectApkFile(context: Context, path: String): UpdateApkInspection {
         val file = File(path)

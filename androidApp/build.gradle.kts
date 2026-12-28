@@ -131,6 +131,12 @@ android {
 
         manifestPlaceholders["brandAppName"] = brandAppName
         manifestPlaceholders["brandAppLinkHost"] = brandAppLinkHost
+        val assetStatementsJson = if (!brandAppLinkHost.endsWith(".invalid")) {
+            "[{\\\"include\\\": \\\"https://$brandAppLinkHost/.well-known/assetlinks.json\\\"}]"
+        } else {
+            "[]"
+        }
+        resValue("string", "asset_statements", assetStatementsJson)
         buildConfigField("String", "BRAND_APP_NAME", quoteJavaString(brandAppName))
         buildConfigField("String", "BRAND_SHORT_CODE", quoteJavaString(brandShortCode))
         buildConfigField("String", "BRAND_LOCKED_SERVER_URL", quoteJavaString(brandLockedUrl))
@@ -178,6 +184,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 }
 

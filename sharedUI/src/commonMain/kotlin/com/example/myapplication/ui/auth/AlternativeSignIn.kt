@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.auth.AuthMethods
 import com.example.myapplication.auth.SocialProvider
+import com.example.myapplication.auth.classifyPasskeyError
 import com.example.myapplication.auth.isValidEmail
 import com.example.myapplication.auth.validateNewPassword
 import com.example.myapplication.server.isSecureOrLocalUrl
@@ -100,6 +103,7 @@ import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.requestEmailSignIn
 import com.example.myapplication.ui.requestPasskeyChallenge
 import com.example.myapplication.ui.requestPasswordReset
+import com.example.myapplication.ui.requestTwoFactorPasskeyOptions
 import com.example.myapplication.ui.sendTwoFactorEmailCode
 import com.example.myapplication.ui.signInWithGoogleIdToken
 import com.example.myapplication.ui.theme.KoMotion
@@ -110,6 +114,7 @@ import com.example.myapplication.ui.theme.pressScale
 import com.example.myapplication.ui.verifyEmailCode
 import com.example.myapplication.ui.verifyPasskeyAssertion
 import com.example.myapplication.ui.verifyTwoFactorChallenge
+import com.example.myapplication.ui.verifyTwoFactorPasskeyChallenge
 import kotlinx.coroutines.launch
 
 private data class AuthPillSpec(
@@ -197,7 +202,20 @@ internal fun AlternativeSignInSection(
 
                         NativeCredentialResult.Cancelled -> Unit
                         is NativeCredentialResult.Unavailable -> onError(assertion.message)
-                        is NativeCredentialResult.Failure -> onError(assertion.message)
+                        is NativeCredentialResult.Failure -> {
+                            val msg = if (methods.passkeyAppVerified == false) {
+                                classifyPasskeyError(
+                                    rawMessage = assertion.message,
+                                    isCreate = false,
+                                    appPackage = platformActions.currentAppPackageName(),
+                                    appSha256 = platformActions.currentAppSigningSha256(),
+                                    appVerified = false,
+                                )
+                            } else {
+                                assertion.message
+                            }
+                            onError(msg)
+                        }
                     }
                 }
             }
@@ -643,7 +661,7 @@ private fun StepProgressPills(totalSteps: Int, currentStep: Int) {
  * Two-Factor Challenge sheet with 6-cell tactile [KoOtpField] (or [KoTextField] for recovery codes),
  * [KoMorphChip] method selectors, and [KoButton]s.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TwoFactorChallengeSheet(
     challenge: KoLoginResult.TwoFactorRequired,
@@ -651,7 +669,9 @@ internal fun TwoFactorChallengeSheet(
     onSuccess: (KoLoginResult.Success) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val platformActions = rememberPlatformActions()
     val scope = rememberCoroutineScope()
 
     val availableMethods = remember(challenge.methods) {
@@ -668,7 +688,67 @@ internal fun TwoFactorChallengeSheet(
     }
     var isError by remember { mutableStateOf(false) }
 
+    fun submitPasskeyChallenge() {
+        if (busy) return
+        busy = true
+        statusMessage = null
+        isError = false
+        scope.launch {
+            when (val optRes = requestTwoFactorPasskeyOptions(serverUrl, challenge.challengeId)) {
+                is KoApiResult.Failure -> {
+                    statusMessage = optRes.message
+                    isError = true
+                }
+
+                is KoApiResult.Success -> {
+                    when (val assertion = platformActions.getPasskeyAssertion(optRes.value.requestOptionsJson)) {
+                        is NativeCredentialResult.Success -> {
+                            when (
+                                val result = verifyTwoFactorPasskeyChallenge(
+                                    serverUrl = serverUrl,
+                                    challengeId = challenge.challengeId,
+                                    credentialJson = assertion.payload,
+                                )
+                            ) {
+                                is KoLoginResult.Success -> {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSuccess(result)
+                                }
+
+                                is KoLoginResult.Failure -> {
+                                    statusMessage = result.message
+                                    isError = true
+                                }
+
+                                is KoLoginResult.TwoFactorRequired -> {
+                                    statusMessage = result.message
+                                    isError = true
+                                }
+                            }
+                        }
+
+                        NativeCredentialResult.Cancelled -> Unit
+                        is NativeCredentialResult.Unavailable -> {
+                            statusMessage = assertion.message
+                            isError = true
+                        }
+
+                        is NativeCredentialResult.Failure -> {
+                            statusMessage = assertion.message
+                            isError = true
+                        }
+                    }
+                }
+            }
+            busy = false
+        }
+    }
+
     fun submitCode(submittedValue: String = code) {
+        if (activeMethod == "passkey") {
+            submitPasskeyChallenge()
+            return
+        }
         val trimmed = submittedValue.trim()
         if (trimmed.isEmpty()) {
             statusMessage = if (activeMethod == "recovery_code") {
@@ -684,9 +764,19 @@ internal fun TwoFactorChallengeSheet(
         statusMessage = null
         scope.launch {
             val result = if (activeMethod == "recovery_code") {
-                verifyTwoFactorChallenge(serverUrl, challenge.challengeId, recoveryCode = trimmed)
+                verifyTwoFactorChallenge(
+                    serverUrl = serverUrl,
+                    challengeId = challenge.challengeId,
+                    recoveryCode = trimmed,
+                    method = "recovery_code",
+                )
             } else {
-                verifyTwoFactorChallenge(serverUrl, challenge.challengeId, code = trimmed)
+                verifyTwoFactorChallenge(
+                    serverUrl = serverUrl,
+                    challengeId = challenge.challengeId,
+                    code = trimmed,
+                    method = activeMethod,
+                )
             }
             busy = false
             when (result) {
@@ -721,35 +811,64 @@ internal fun TwoFactorChallengeSheet(
                 eyebrow = "Two-factor security",
                 title = "Verify it's you",
                 body = when (activeMethod) {
+                    "passkey" -> "Confirm with your fingerprint, face, or saved passkey to finish signing in."
                     "email" -> "Request a 6-digit code to your institutional email, then enter it below."
                     "recovery_code" -> "Enter one of the single-use recovery codes from your account security setup."
                     else -> "Enter the 6-digit code from your authenticator app to finish signing in."
                 },
-                icon = Icons.Outlined.Security,
+                icon = if (activeMethod == "passkey") Icons.Outlined.Fingerprint else Icons.Outlined.Security,
             )
 
             if (availableMethods.size > 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    availableMethods.forEach { method ->
-                        val (label, icon) = when (method) {
-                            "email" -> "Email" to Icons.Outlined.MailOutline
-                            "recovery_code" -> "Recovery" to Icons.Outlined.VpnKey
-                            else -> "Authenticator" to Icons.Outlined.Smartphone
+                if (availableMethods.size <= 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        availableMethods.forEach { method ->
+                            val (label, icon) = when (method) {
+                                "passkey" -> "Passkey" to Icons.Outlined.Fingerprint
+                                "email" -> "Email" to Icons.Outlined.MailOutline
+                                "recovery_code" -> "Recovery" to Icons.Outlined.VpnKey
+                                else -> "Authenticator" to Icons.Outlined.Smartphone
+                            }
+                            KoMorphChip(
+                                label = label,
+                                icon = icon,
+                                selected = activeMethod == method,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    activeMethod = method
+                                    code = ""
+                                    statusMessage = null
+                                },
+                            )
                         }
-                        KoMorphChip(
-                            label = label,
-                            icon = icon,
-                            selected = activeMethod == method,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                activeMethod = method
-                                code = ""
-                                statusMessage = null
-                            },
-                        )
+                    }
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        availableMethods.forEach { method ->
+                            val (label, icon) = when (method) {
+                                "passkey" -> "Passkey" to Icons.Outlined.Fingerprint
+                                "email" -> "Email" to Icons.Outlined.MailOutline
+                                "recovery_code" -> "Recovery" to Icons.Outlined.VpnKey
+                                else -> "Authenticator" to Icons.Outlined.Smartphone
+                            }
+                            KoMorphChip(
+                                label = label,
+                                icon = icon,
+                                selected = activeMethod == method,
+                                onClick = {
+                                    activeMethod = method
+                                    code = ""
+                                    statusMessage = null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -786,45 +905,93 @@ internal fun TwoFactorChallengeSheet(
                 )
             }
 
-            if (activeMethod == "recovery_code") {
-                KoTextField(
-                    value = code,
-                    onValueChange = { code = it; statusMessage = null },
-                    label = "Recovery code",
-                    placeholder = "XXXX-XXXX",
-                    leadingIcon = Icons.Outlined.VpnKey,
-                    isError = isError,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Text,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submitCode() }),
-                )
-            } else {
-                KoOtpField(
-                    value = code,
-                    onValueChange = {
-                        code = it
-                        statusMessage = null
-                        isError = false
-                    },
-                    label = "6-digit verification code",
-                    isError = isError,
-                    enabled = !busy,
-                    onComplete = { completed -> submitCode(completed) },
-                )
+            when (activeMethod) {
+                "passkey" -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = NotchShape,
+                        color = colors.primaryContainer.copy(alpha = 0.55f),
+                        contentColor = colors.onPrimaryContainer,
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.2f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(42.dp),
+                                shape = SquircleShape,
+                                color = colors.primary,
+                                contentColor = colors.onPrimary,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Fingerprint,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Ready for passkey verification",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Works with passkeys synced from the web portal or registered on this device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.82f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "recovery_code" -> {
+                    KoTextField(
+                        value = code,
+                        onValueChange = { code = it; statusMessage = null },
+                        label = "Recovery code",
+                        placeholder = "XXXX-XXXX",
+                        leadingIcon = Icons.Outlined.VpnKey,
+                        isError = isError,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitCode() }),
+                    )
+                }
+
+                else -> {
+                    KoOtpField(
+                        value = code,
+                        onValueChange = {
+                            code = it
+                            statusMessage = null
+                            isError = false
+                        },
+                        label = "6-digit verification code",
+                        isError = isError,
+                        enabled = !busy,
+                        onComplete = { completed -> submitCode(completed) },
+                    )
+                }
             }
 
             ExpressiveStatusBanner(statusMessage, isError)
 
             KoButton(
-                text = "Verify & sign in",
+                text = if (activeMethod == "passkey") "Verify with Passkey" else "Verify & sign in",
                 onClick = { submitCode() },
                 variant = KoButtonVariant.Primary,
                 size = KoButtonSize.Large,
                 loading = busy,
-                loadingText = "Verifying…",
+                loadingText = if (activeMethod == "passkey") "Waiting for passkey…" else "Verifying…",
+                leadingIcon = if (activeMethod == "passkey") Icons.Outlined.Fingerprint else null,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

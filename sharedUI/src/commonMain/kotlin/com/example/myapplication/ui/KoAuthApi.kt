@@ -47,6 +47,8 @@ data class KoMfaStatus(
     val emailAddress: String? = null,
     val passkeysSupported: Boolean = false,
     val passkeysCount: Int = 0,
+    val passkeyAppVerified: Boolean? = null,
+    val passkeyRpId: String? = null,
     val configuredMethodsCount: Int = 0,
 ) {
     val hasAnyMethodConfigured: Boolean
@@ -75,12 +77,26 @@ expect suspend fun fetchAuthMethods(serverUrl: String): AuthMethods?
 /** `POST /api/v1/auth/challenge/email` — emails a 6-digit 2FA verification code (KoAkademy built-in). */
 expect suspend fun sendTwoFactorEmailCode(serverUrl: String, challengeId: String): KoApiResult<String>
 
+/** `POST /api/v1/auth/challenge/passkey/options` — issues user-scoped WebAuthn assertion options for 2FA. */
+expect suspend fun requestTwoFactorPasskeyOptions(
+    serverUrl: String,
+    challengeId: String,
+): KoApiResult<KoPasskeyChallenge>
+
+/** `POST /api/v1/auth/challenge/verify` — verifies a WebAuthn passkey assertion to complete a 2FA challenge. */
+expect suspend fun verifyTwoFactorPasskeyChallenge(
+    serverUrl: String,
+    challengeId: String,
+    credentialJson: String,
+): KoLoginResult
+
 /** `POST /api/v1/auth/challenge/verify` — verifies a TOTP/email code or recovery code (KoAkademy built-in). */
 expect suspend fun verifyTwoFactorChallenge(
     serverUrl: String,
     challengeId: String,
     code: String? = null,
     recoveryCode: String? = null,
+    method: String? = null,
 ): KoLoginResult
 
 /** `POST /api/v1/auth/forgot-password` — emails a reset code/link (KoAkademy built-in). */

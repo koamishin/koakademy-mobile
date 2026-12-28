@@ -373,6 +373,47 @@ jobs:
           for f in upstream-app/androidApp/build/outputs/bundle/playRelease/*.aab; do cp "$f" "dist/${SLUG}-${VER}-play.aab"; done
           ls -la dist
 
+      - name: Publish Passkeys & AssetLinks build summary
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          brand_file = Path(os.environ.get("EFFECTIVE_BRAND_FILE", ""))
+          props = {}
+          if brand_file.is_file():
+              for line in brand_file.read_text(encoding="utf-8").splitlines():
+                  if "=" in line:
+                      k, v = line.split("=", 1)
+                      props[k.strip()] = v.strip()
+
+          pkg = props.get("brand.applicationId", "unknown")
+          app_name = props.get("brand.appName", "White-Label App")
+          server_url = props.get("brand.lockedServerUrl", "")
+          sha256 = os.environ.get("ANDROID_SIGNING_SHA256", "").strip().upper()
+          hex_clean = "".join(ch for ch in sha256 if ch in "0123456789ABCDEF")
+          origin = ""
+          if len(hex_clean) == 64:
+              origin = "android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(hex_clean)).decode("ascii").rstrip("=")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path and sha256:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"\n### Android Passkeys & App Links ({app_name})\n\n")
+                  fh.write("Add these values in **KoAkademy Admin → System Management → API & Integrations → Mobile & Passkeys** (served at `/.well-known/assetlinks.json`):\n\n")
+                  fh.write("| Field | Value |\n|---|---|\n")
+                  fh.write(f"| App Label | `{app_name}` |\n")
+                  fh.write(f"| Package ID | `{pkg}` |\n")
+                  fh.write(f"| Direct APK SHA-256 | `{sha256}` |\n")
+                  if origin:
+                      fh.write(f"| WebAuthn Origin | `{origin}` |\n")
+                  if server_url:
+                      fh.write(f"| AssetLinks URL | `{server_url.rstrip('/')}/.well-known/assetlinks.json` |\n")
+                  fh.write("\n> If distributing via Google Play, also add the **Play App Signing** SHA-256 from Play Console → Setup → App signing.\n")
+          PY
+
       - name: Upload signed Android artifacts
         uses: actions/upload-artifact@v4
         with:

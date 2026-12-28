@@ -198,11 +198,15 @@ internal fun AboutAppSheet(
         }
     }
 
+    val appPackage = remember(platformActions) { platformActions.currentAppPackageName() }
+    val appSigningSha256 = remember(platformActions) { platformActions.currentAppSigningSha256() }
     val serverVersionDisplay = formatServerVersionBadge(serverVersion)
     val copyAllSummary = {
         val report = buildString {
             appendLine("${institution.name} · KoAkademy Mobile")
             appendLine("App version: v$cleanAppVersion")
+            if (appPackage.isNotBlank()) appendLine("Package ID: $appPackage")
+            if (appSigningSha256.isNotBlank()) appendLine("Signing SHA-256: $appSigningSha256")
             appendLine(
                 if (isLiveServer) {
                     "Server version: $serverVersionDisplay (API v$serverApiVersion)"
@@ -215,7 +219,7 @@ internal fun AboutAppSheet(
         }.trim()
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         platformActions.copyToClipboard("KoAkademy About Info", report)
-        copiedFeedback = "Version info copied to clipboard"
+        copiedFeedback = "Version & signing info copied to clipboard"
     }
 
     KoBottomSheet(onDismissRequest = onClose) {
@@ -482,6 +486,73 @@ internal fun AboutAppSheet(
                                 color = colors.tertiary,
                                 trackColor = colors.onTertiaryContainer.copy(alpha = 0.14f),
                             )
+                        }
+                    }
+                }
+            }
+
+            if (appPackage.isNotBlank() || appSigningSha256.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "PASSKEY & APP LINK IDENTITY",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                                color = colors.onSurfaceVariant,
+                            )
+                            if (appPackage.isNotBlank()) {
+                                Text(
+                                    text = appPackage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (appSigningSha256.isNotBlank()) {
+                                Text(
+                                    text = "SHA-256: $appSigningSha256",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (appSigningSha256.isNotBlank()) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    platformActions.copyToClipboard("Signing SHA-256", appSigningSha256)
+                                    copiedFeedback = "Copied signing SHA-256 to clipboard"
+                                },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = colors.surfaceContainerHigh,
+                                    contentColor = colors.onSurface,
+                                ),
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy signing SHA-256",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }

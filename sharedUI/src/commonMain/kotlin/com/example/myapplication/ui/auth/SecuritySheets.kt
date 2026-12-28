@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Logout
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.auth.buildAssetLinksSnippet
 import com.example.myapplication.auth.validateNewPassword
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoDeviceSession
@@ -99,6 +102,9 @@ fun PasskeyManagementSheet(
     serverUrl: String,
     bearerToken: String,
     institutionName: String,
+    passkeysSupported: Boolean = true,
+    passkeyAppVerified: Boolean? = null,
+    passkeyRpId: String? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -106,12 +112,27 @@ fun PasskeyManagementSheet(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
+    val appPackage = remember(platformActions) { platformActions.currentAppPackageName() }
+    val appSha256 = remember(platformActions) { platformActions.currentAppSigningSha256() }
+    val defaultDeviceLabel = remember(platformActions, institutionName) {
+        val model = platformActions.currentDeviceModel().trim()
+        val appTitle = institutionName.trim().ifBlank { "KoAkademy" }
+        if (model.isNotBlank() && !model.equals("Android", ignoreCase = true)) {
+            "$model · $appTitle"
+        } else {
+            "$appTitle Android"
+        }
+    }
+
     var passkeys by remember { mutableStateOf<List<KoPasskeyItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    var deviceLabel by remember { mutableStateOf("KoAkademy Android") }
+    var deviceLabel by remember(defaultDeviceLabel) { mutableStateOf(defaultDeviceLabel) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var showAppDiagnostics by remember(passkeysSupported, passkeyAppVerified) {
+        mutableStateOf(!passkeysSupported || passkeyAppVerified == false)
+    }
     var pendingDelete by remember { mutableStateOf<KoPasskeyItem?>(null) }
     var deletePassword by remember { mutableStateOf("") }
 
@@ -161,7 +182,7 @@ fun PasskeyManagementSheet(
                                     serverUrl = serverUrl,
                                     bearerToken = bearerToken,
                                     challengeId = optRes.value.challengeId,
-                                    name = deviceLabel.ifBlank { "KoAkademy Android" },
+                                    name = deviceLabel.ifBlank { defaultDeviceLabel },
                                     credentialJson = created.payload,
                                 )
                             ) {
@@ -188,6 +209,7 @@ fun PasskeyManagementSheet(
                         is NativeCredentialResult.Failure -> {
                             statusMessage = created.message
                             isError = true
+                            showAppDiagnostics = true
                         }
                     }
                 }
@@ -233,7 +255,7 @@ fun PasskeyManagementSheet(
                         value = deviceLabel,
                         onValueChange = { deviceLabel = it },
                         label = "Passkey label",
-                        placeholder = "KoAkademy Android",
+                        placeholder = defaultDeviceLabel,
                         singleLine = true,
                     )
                     KoButton(
@@ -246,6 +268,114 @@ fun PasskeyManagementSheet(
                         leadingIcon = Icons.Outlined.Add,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+
+            if (appPackage.isNotBlank() || appSha256.isNotBlank()) {
+                val needsSetup = !passkeysSupported || passkeyAppVerified == false
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = if (needsSetup) colors.secondaryContainer.copy(alpha = 0.72f) else colors.surfaceContainerLow,
+                    contentColor = if (needsSetup) colors.onSecondaryContainer else colors.onSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (needsSetup) colors.secondary.copy(alpha = 0.28f) else colors.outlineVariant.copy(alpha = 0.4f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (needsSetup) {
+                                    "Campus app passkey setup needed"
+                                } else {
+                                    "App signing info (for IT & white-label)"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { showAppDiagnostics = !showAppDiagnostics }) {
+                                Text(if (showAppDiagnostics) "Hide" else "Details")
+                            }
+                        }
+
+                        if (showAppDiagnostics) {
+                            Text(
+                                text = if (needsSetup) {
+                                    "Register this app's Package ID and SHA-256 fingerprint under Admin → System Management → API & Integrations → Mobile & Passkeys so Android can verify passkeys over HTTPS."
+                                } else {
+                                    "This app's Android Digital Asset Links identity for ${passkeyRpId ?: serverUrl}."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (appPackage.isNotBlank()) {
+                                Text(
+                                    text = "Package ID: $appPackage",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            if (!passkeyRpId.isNullOrBlank()) {
+                                Text(
+                                    text = "Server RP ID: $passkeyRpId",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            if (appSha256.isNotBlank()) {
+                                Text(
+                                    text = "SHA-256: $appSha256",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (appSha256.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            platformActions.copyToClipboard("Android SHA-256", appSha256)
+                                            statusMessage = "Copied app signing SHA-256 to clipboard."
+                                            isError = false
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Copy SHA-256")
+                                    }
+                                }
+                                if (appPackage.isNotBlank() && appSha256.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            platformActions.copyToClipboard(
+                                                "AssetLinks JSON",
+                                                buildAssetLinksSnippet(appPackage, appSha256),
+                                            )
+                                            statusMessage = "Copied AssetLinks JSON snippet to clipboard."
+                                            isError = false
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("AssetLinks")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

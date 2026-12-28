@@ -25,6 +25,10 @@ data class AuthMethods(
     val magicLink: Boolean = false,
     val emailOtp: Boolean = false,
     val passkeys: Boolean = false,
+    /** Server-verified status of whether THIS installed app's package + SHA-256 is in `assetlinks.json`. */
+    val passkeyAppVerified: Boolean? = null,
+    /** WebAuthn Relying Party ID (domain) advertised by the campus server. */
+    val passkeyRpId: String? = null,
     /** OAuth *web* client id the server uses to validate Google ID tokens. */
     val googleClientId: String? = null,
     /**

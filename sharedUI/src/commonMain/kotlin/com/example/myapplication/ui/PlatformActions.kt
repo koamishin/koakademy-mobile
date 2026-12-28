@@ -440,6 +440,12 @@ interface PlatformActions {
     /** Returns this installed app's Android applicationId (empty on non-Android targets). */
     fun currentAppPackageName(): String = ""
 
+    /** Returns this installed app's uppercase colon-separated SHA-256 signing certificate fingerprint. */
+    fun currentAppSigningSha256(): String = ""
+
+    /** Returns a clean human-readable device model label (e.g. "Google Pixel 9"). */
+    fun currentDeviceModel(): String = "Android"
+
     /** Plays a tactile haptic waveform (eyes-free confirmation for gate scans and approvals). */
     fun performHapticFeedback(pattern: HapticPattern) {}
 

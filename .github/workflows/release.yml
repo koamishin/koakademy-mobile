@@ -111,6 +111,30 @@ jobs:
           done
           ls -la dist
 
+      - name: Publish Passkeys & AssetLinks build summary
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+
+          sha256 = os.environ.get("ANDROID_SIGNING_SHA256", "").strip().upper()
+          hex_clean = "".join(ch for ch in sha256 if ch in "0123456789ABCDEF")
+          origin = ""
+          if len(hex_clean) == 64:
+              origin = "android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(hex_clean)).decode("ascii").rstrip("=")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path and sha256:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n### Android Passkeys & App Links (Official KoAkademy Mobile)\n\n")
+                  fh.write("| Field | Value |\n|---|---|\n")
+                  fh.write("| Package ID | `com.koamishin.koakademy` |\n")
+                  fh.write(f"| Direct APK SHA-256 | `{sha256}` |\n")
+                  if origin:
+                      fh.write(f"| WebAuthn Origin | `{origin}` |\n")
+          PY
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:

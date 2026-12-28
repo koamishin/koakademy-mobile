@@ -1109,6 +1109,9 @@ fun ProfileScreen(
             serverUrl = institution.serverUrl,
             bearerToken = liveToken,
             institutionName = institution.name,
+            passkeysSupported = mfaStatus.passkeysSupported,
+            passkeyAppVerified = mfaStatus.passkeyAppVerified,
+            passkeyRpId = mfaStatus.passkeyRpId,
             onDismiss = {
                 showPasskeySheet = false
                 mfaScope.launch {
@@ -2454,10 +2457,7 @@ private fun SecurityTabContent(
     val colors = MaterialTheme.colorScheme
     val authCap = rememberDeviceAuthCapability(platformActions)
     var lockTestMessage by remember { mutableStateOf<String?>(null) }
-    val showPasskeys = !isLive ||
-        institution.supports(KoCapabilities.AUTH_PASSKEYS) ||
-        mfaStatus.passkeysSupported ||
-        mfaStatus.passkeysCount > 0
+    val showPasskeys = true
 
     // 1. Unified Multi-Factor Authentication Hub (mirrors KoAkademy Web & Filament MFA)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2624,22 +2624,45 @@ private fun SecurityTabContent(
 
                 // Method 3: Passkeys (WebAuthn / Credential Manager)
                 if (showPasskeys) {
+                    val passkeyNeedsServerSetup = isLive &&
+                        (!mfaStatus.passkeysSupported || mfaStatus.passkeyAppVerified == false)
                     ExpressiveActionTile(
                         shape = expressiveSegmentedShape(mfaIdx, mfaRowCount),
                         icon = Icons.Outlined.Key,
-                        iconContainer = if (mfaStatus.passkeysCount > 0) colors.primaryContainer else colors.surfaceContainerHigh,
-                        iconTint = if (mfaStatus.passkeysCount > 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        iconContainer = when {
+                            mfaStatus.passkeysCount > 0 -> colors.primaryContainer
+                            passkeyNeedsServerSetup -> colors.secondaryContainer
+                            else -> colors.surfaceContainerHigh
+                        },
+                        iconTint = when {
+                            mfaStatus.passkeysCount > 0 -> colors.onPrimaryContainer
+                            passkeyNeedsServerSetup -> colors.onSecondaryContainer
+                            else -> colors.onSurfaceVariant
+                        },
                         title = "Passkeys",
-                        subtitle = if (mfaStatus.passkeysCount > 0) {
-                            "${mfaStatus.passkeysCount} saved · works for passwordless sign-in & 2FA"
-                        } else {
-                            "Fingerprint, face, or security key for instant sign-in"
+                        subtitle = when {
+                            passkeyNeedsServerSetup && mfaStatus.passkeysCount > 0 ->
+                                "${mfaStatus.passkeysCount} saved · tap for server app signing setup"
+                            passkeyNeedsServerSetup ->
+                                "Server app setup needed · tap for Package ID & SHA-256"
+                            mfaStatus.passkeysCount > 0 ->
+                                "${mfaStatus.passkeysCount} saved · works for passwordless sign-in & 2FA"
+                            else ->
+                                "Fingerprint, face, or security key for instant sign-in"
                         },
                         onClick = onOpenPasskeys,
                         trailing = {
                             StatusPill(
-                                text = if (mfaStatus.passkeysCount > 0) "${mfaStatus.passkeysCount} saved" else "Set up",
-                                tone = if (mfaStatus.passkeysCount > 0) StatusTone.Success else StatusTone.Primary,
+                                text = when {
+                                    mfaStatus.passkeysCount > 0 -> "${mfaStatus.passkeysCount} saved"
+                                    passkeyNeedsServerSetup -> "Setup"
+                                    else -> "Set up"
+                                },
+                                tone = when {
+                                    passkeyNeedsServerSetup && mfaStatus.passkeysCount == 0 -> StatusTone.Warning
+                                    mfaStatus.passkeysCount > 0 -> StatusTone.Success
+                                    else -> StatusTone.Primary
+                                },
                             )
                         },
                     )

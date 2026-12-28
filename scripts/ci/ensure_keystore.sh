@@ -34,6 +34,7 @@ SHA256="$(keytool -list -v -keystore "$JKS" -storepass "$STORE_PASS" -alias "$AL
   | awk '/SHA256:/ {print $2; exit}' || true)"
 if [ -n "$SHA256" ]; then
   echo "Signing certificate SHA-256: $SHA256"
+  echo "ANDROID_SIGNING_SHA256=$SHA256" >> "$GITHUB_ENV"
 fi
 
 {

@@ -225,6 +225,8 @@ fun LoginScreen(
                 magicLink = fetched.magicLink || advertised.magicLink,
                 emailOtp = fetched.emailOtp || advertised.emailOtp,
                 passkeys = fetched.passkeys || advertised.passkeys,
+                passkeyAppVerified = fetched.passkeyAppVerified,
+                passkeyRpId = fetched.passkeyRpId,
                 googleClientId = fetched.googleClientId,
                 googleNativeEnabled = fetched.googleNativeEnabled,
                 socialProviders = fetched.socialProviders,

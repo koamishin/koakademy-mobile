@@ -4,13 +4,27 @@ import com.example.myapplication.auth.AuthMethods
 import com.example.myapplication.auth.SocialProvider
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val DEVICE_NAME = "KoAkademy Android"
+private const val FALLBACK_DEVICE_NAME = "KoAkademy Android"
+
+private fun resolvedMobileDeviceName(): String =
+    AndroidAppIdentity.resolvedDeviceName().trim().ifEmpty { FALLBACK_DEVICE_NAME }
+
+private fun appendAndroidAppIdentityQuery(path: String): String {
+    val pkg = AndroidAppIdentity.packageName.trim()
+    val sha = AndroidAppIdentity.signingSha256.trim()
+    if (pkg.isEmpty() || sha.isEmpty()) return path
+    val sep = if ('?' in path) '&' else '?'
+    val encPkg = URLEncoder.encode(pkg, "UTF-8")
+    val encSha = URLEncoder.encode(sha, "UTF-8")
+    return "$path${sep}android_package=$encPkg&android_sha256=$encSha"
+}
 
 private val FACULTY_ROLE_NAMES = setOf(
     "professor",
@@ -136,12 +150,8 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
     )
 }
 
-actual suspend fun fetchAuthMethods(serverUrl: String): AuthMethods? = withContext(Dispatchers.IO) {
-    val base = cleanBaseUrl(serverUrl)
-    if (base.isEmpty()) return@withContext null
-    val res = executeApiRequest(endpoint = "$base/api/v1/auth/methods", method = "GET")
-    if (res.code !in 200..299) return@withContext null
-    val root = parseKoJson(res.body) as? KoJson.Obj ?: return@withContext null
+internal fun parseAuthMethods(body: String): AuthMethods? {
+    val root = parseKoJson(body) as? KoJson.Obj ?: return null
     val data = root.obj("data") ?: root
     val social = data.obj("social")
     val google = social?.obj("google")
@@ -156,16 +166,30 @@ actual suspend fun fetchAuthMethods(serverUrl: String): AuthMethods? = withConte
         }
         .orEmpty()
 
-    AuthMethods(
+    val appVerified = (data["passkey_app_verified"] as? KoJson.Bool)?.value
+    val rpId = data.str("passkey_rp_id")?.trim()?.takeIf { it.isNotEmpty() }
+
+    return AuthMethods(
         passwordReset = data.bool("password_reset", true),
         magicLink = data.bool("magic_link", false),
         emailOtp = data.bool("email_otp", false),
         passkeys = data.bool("passkeys", false),
+        passkeyAppVerified = appVerified,
+        passkeyRpId = rpId,
         googleClientId = google?.str("client_id")?.trim()?.takeIf { it.isNotEmpty() }
             ?: social?.str("google_client_id")?.trim()?.takeIf { it.isNotEmpty() },
         googleNativeEnabled = google?.bool("native_enabled", false) ?: false,
         socialProviders = providers,
     )
+}
+
+actual suspend fun fetchAuthMethods(serverUrl: String): AuthMethods? = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext null
+    val endpoint = "$base${appendAndroidAppIdentityQuery("/api/v1/auth/methods")}"
+    val res = executeApiRequest(endpoint = endpoint, method = "GET")
+    if (res.code !in 200..299) return@withContext null
+    parseAuthMethods(res.body)
 }
 
 actual suspend fun sendTwoFactorEmailCode(
@@ -189,17 +213,62 @@ actual suspend fun sendTwoFactorEmailCode(
     }
 }
 
+actual suspend fun requestTwoFactorPasskeyOptions(
+    serverUrl: String,
+    challengeId: String,
+): KoApiResult<KoPasskeyChallenge> = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext noServer()
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/challenge/passkey/options",
+        fields = mapOf("challenge_id" to KoJson.Str(challengeId)),
+    )
+    if (res.code !in 200..299) return@withContext failureFrom(res, base, "Couldn't start passkey verification")
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext KoApiResult.Failure("Unexpected response from $base")
+    val data = root.obj("data") ?: root
+    val resolvedChallengeId = data.str("challenge_id")?.trim()?.ifEmpty { challengeId } ?: challengeId
+    val options = data.obj("options") ?: data.obj("publicKey")
+        ?: return@withContext KoApiResult.Failure("Server returned invalid two-factor passkey options.")
+    KoApiResult.Success(KoPasskeyChallenge(resolvedChallengeId, options.toJsonText()))
+}
+
+actual suspend fun verifyTwoFactorPasskeyChallenge(
+    serverUrl: String,
+    challengeId: String,
+    credentialJson: String,
+): KoLoginResult = withContext(Dispatchers.IO) {
+    val base = cleanBaseUrl(serverUrl)
+    if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
+    val credential = parseKoJson(credentialJson)
+        ?: return@withContext KoLoginResult.Failure("The passkey response was malformed.")
+    val res = requestJson(
+        base = base,
+        path = "/api/v1/auth/challenge/verify",
+        fields = mapOf(
+            "challenge_id" to KoJson.Str(challengeId),
+            "method" to KoJson.Str("passkey"),
+            "credential" to credential,
+            "device_name" to KoJson.Str(resolvedMobileDeviceName()),
+        ),
+    )
+    toLoginResult(res, base, fallbackEmail = "")
+}
+
 actual suspend fun verifyTwoFactorChallenge(
     serverUrl: String,
     challengeId: String,
     code: String?,
     recoveryCode: String?,
+    method: String?,
 ): KoLoginResult = withContext(Dispatchers.IO) {
     val base = cleanBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
     val fields = buildMap<String, KoJson> {
         put("challenge_id", KoJson.Str(challengeId))
-        put("device_name", KoJson.Str(DEVICE_NAME))
+        put("device_name", KoJson.Str(resolvedMobileDeviceName()))
+        method?.trim()?.takeIf { it.isNotEmpty() }?.let { put("method", KoJson.Str(it)) }
         code?.trim()?.takeIf { it.isNotEmpty() }?.let { put("code", KoJson.Str(it)) }
         recoveryCode?.trim()?.takeIf { it.isNotEmpty() }?.let { put("recovery_code", KoJson.Str(it)) }
     }
@@ -288,7 +357,7 @@ actual suspend fun requestEmailSignIn(serverUrl: String, email: String): KoApiRe
             path = "/api/v1/auth/email/request",
             fields = mapOf(
                 "email" to KoJson.Str(email.trim()),
-                "device_name" to KoJson.Str(DEVICE_NAME),
+                "device_name" to KoJson.Str(resolvedMobileDeviceName()),
             ),
         )
         if (res.code in 200..299) {
@@ -307,7 +376,7 @@ actual suspend fun verifyMagicLink(serverUrl: String, token: String): KoLoginRes
         val res = requestJson(
             base = base,
             path = "/api/v1/auth/magic-link/verify",
-            fields = mapOf("token" to KoJson.Str(token), "device_name" to KoJson.Str(DEVICE_NAME)),
+            fields = mapOf("token" to KoJson.Str(token), "device_name" to KoJson.Str(resolvedMobileDeviceName())),
         )
         toLoginResult(res, base, fallbackEmail = "")
     }
@@ -322,7 +391,7 @@ actual suspend fun verifyEmailCode(serverUrl: String, email: String, code: Strin
             fields = mapOf(
                 "email" to KoJson.Str(email.trim()),
                 "code" to KoJson.Str(code.trim()),
-                "device_name" to KoJson.Str(DEVICE_NAME),
+                "device_name" to KoJson.Str(resolvedMobileDeviceName()),
             ),
         )
         toLoginResult(res, base, fallbackEmail = email.trim())
@@ -366,7 +435,7 @@ actual suspend fun verifyPasskeyAssertion(
         fields = mapOf(
             "challenge_id" to KoJson.Str(challengeId),
             "credential" to credential,
-            "device_name" to KoJson.Str(DEVICE_NAME),
+            "device_name" to KoJson.Str(resolvedMobileDeviceName()),
         ),
     )
     toLoginResult(res, base, fallbackEmail = "")
@@ -445,7 +514,7 @@ actual suspend fun registerPasskey(
         bearerToken = bearerToken,
         fields = mapOf(
             "challenge_id" to KoJson.Str(challengeId),
-            "name" to KoJson.Str(name.trim().ifEmpty { DEVICE_NAME }),
+            "name" to KoJson.Str(name.trim().ifEmpty { resolvedMobileDeviceName() }),
             "credential" to credential,
         ),
     )
@@ -505,7 +574,7 @@ actual suspend fun signInWithGoogleIdToken(
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
         val fields = buildMap<String, KoJson> {
             put("id_token", KoJson.Str(idToken))
-            put("device_name", KoJson.Str(DEVICE_NAME))
+            put("device_name", KoJson.Str(resolvedMobileDeviceName()))
             nonce?.trim()?.takeIf { it.isNotEmpty() }?.let { put("nonce", KoJson.Str(it)) }
         }
         val res = requestJson(
@@ -526,7 +595,7 @@ actual suspend fun exchangeSocialAuthCode(
         if (base.isEmpty()) return@withContext KoLoginResult.Failure("No KoAkademy server URL is configured.")
         val fields = buildMap<String, KoJson> {
             put("code", KoJson.Str(code))
-            put("device_name", KoJson.Str(DEVICE_NAME))
+            put("device_name", KoJson.Str(resolvedMobileDeviceName()))
             codeVerifier?.trim()?.takeIf { it.isNotEmpty() }?.let { put("code_verifier", KoJson.Str(it)) }
         }
         val res = requestJson(
@@ -708,6 +777,8 @@ internal fun parseMfaStatusObj(obj: KoJson.Obj): KoMfaStatus {
         emailAddress = emailObj?.str("email")?.trim()?.takeIf { it.isNotEmpty() },
         passkeysSupported = passkeyObj?.bool("supported", false) ?: false,
         passkeysCount = passkeysCount.coerceAtLeast(0),
+        passkeyAppVerified = (passkeyObj?.get("app_verified") as? KoJson.Bool)?.value,
+        passkeyRpId = passkeyObj?.str("rp_id")?.trim()?.takeIf { it.isNotEmpty() },
         configuredMethodsCount = obj.int("configured_methods_count", derivedCount).coerceAtLeast(0),
     )
 }
@@ -755,7 +826,7 @@ actual suspend fun fetchMfaStatus(
     if (base.isEmpty()) return@withContext noServer()
     val res = requestJson(
         base = base,
-        path = "/api/v1/auth/mfa",
+        path = appendAndroidAppIdentityQuery("/api/v1/auth/mfa"),
         method = "GET",
         bearerToken = bearerToken,
     )
