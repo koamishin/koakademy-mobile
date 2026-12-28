@@ -6,7 +6,21 @@ data class RosterStudent(
     val rating: String,
     val attendancePercent: Int,
     val standing: RosterStanding,
-)
+    val enrollmentId: Long? = null,
+    val isFinalized: Boolean = false,
+    val isVerified: Boolean = false,
+    val gradeSymbol: String? = null,
+    val gradeOutcome: String? = null,
+    val gradeQualityPoints: Double? = null,
+    val components: Map<String, Double?> = emptyMap(),
+    val prelimGrade: Double? = null,
+    val midtermGrade: Double? = null,
+    val finalsGrade: Double? = null,
+    val totalAverage: Double? = null,
+    val remarks: String? = null,
+) {
+    val isGradeLocked: Boolean get() = isFinalized || isVerified
+}
 
 enum class RosterStanding(val label: String) {
     Good("On track"),
@@ -27,6 +41,14 @@ data class FacultySection(
     val atRisk: Int,
     val roster: List<RosterStudent>,
     val sessions: List<ClassSession> = emptyList(),
+    val classId: Long? = null,
+    val isShs: Boolean = false,
+    val gradingPolicy: StudentGradingPolicy? = null,
+    val autoAverage: Boolean = true,
+    val gradesFinalizedTotal: Int = 0,
+    val gradesFinalizedCount: Int = 0,
+    val allGradesFinalized: Boolean = false,
+    val anyGradesFinalized: Boolean = false,
 ) {
     val gradedFraction: Float get() = if (enrolled == 0) 0f else graded.toFloat() / enrolled
 }
@@ -45,6 +67,14 @@ data class GradingItem(
     val status: GradingStatus,
     val attachment: String,
     val note: String,
+    val classId: Long? = null,
+    val postId: Long? = null,
+    val submissionId: Long? = null,
+    val studentDbId: Long? = null,
+    val totalPoints: Double? = null,
+    val points: Double? = null,
+    val isExcused: Boolean = false,
+    val isLate: Boolean = false,
 )
 
 data class FacultyMessage(

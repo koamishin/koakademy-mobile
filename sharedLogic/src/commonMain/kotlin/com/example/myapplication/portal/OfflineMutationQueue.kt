@@ -8,6 +8,50 @@ enum class OfflineMutationKind(val label: String) {
     TuitionApprove("Tuition Approve"),
     TuitionReject("Tuition Return"),
     FacultyAttendance("Attendance"),
+    FacultyGrade("Faculty Grade"),
+    FacultySubmissionGrade("Submission Grade"),
+}
+
+/**
+ * Builds the canonical payload for [OfflineMutationKind.FacultyGrade].
+ */
+fun facultyGradeMutationPayload(
+    classId: Long,
+    enrollmentId: Long,
+    componentsJson: String? = null,
+    average: Double? = null,
+    gradeSymbol: String? = null,
+    remarks: String? = null,
+): Map<String, String> = buildMap {
+    put("class_id", classId.toString())
+    put("enrollment_id", enrollmentId.toString())
+    componentsJson?.takeIf { it.isNotBlank() }?.let { put("components_json", it) }
+    average?.let { put("average", it.toString()) }
+    gradeSymbol?.takeIf { it.isNotBlank() }?.let { put("grade_symbol", it) }
+    remarks?.takeIf { it.isNotBlank() }?.let { put("remarks", it) }
+}
+
+/**
+ * Builds the canonical payload for [OfflineMutationKind.FacultySubmissionGrade].
+ */
+fun facultySubmissionGradeMutationPayload(
+    classId: Long,
+    postId: Long,
+    submissionId: Long? = null,
+    studentId: Long? = null,
+    points: Double? = null,
+    feedback: String? = null,
+    isExcused: Boolean = false,
+    rubricScoresJson: String? = null,
+): Map<String, String> = buildMap {
+    put("class_id", classId.toString())
+    put("post_id", postId.toString())
+    submissionId?.let { put("submission_id", it.toString()) }
+    studentId?.let { put("student_id", it.toString()) }
+    points?.let { put("points", it.toString()) }
+    feedback?.takeIf { it.isNotBlank() }?.let { put("feedback", it) }
+    put("is_excused", if (isExcused) "true" else "false")
+    rubricScoresJson?.takeIf { it.isNotBlank() }?.let { put("rubric_scores_json", it) }
 }
 
 /**

@@ -172,9 +172,9 @@ class KoAkademyApiParserTest {
         assertEquals("December", parsed.monthLabel)
         assertEquals("1", parsed.dayDates[ClassDay.Mon])
         assertEquals("Library Hold: Return overdue book", parsed.holdNote)
-        assertEquals("1.75", parsed.courses.first().midtermRating)
-        assertEquals("1.25", parsed.courses.first().finalRating)
-        assertEquals("1.50", parsed.courses.first().finalGrade)
+        assertEquals("88.00", parsed.courses.first().midtermRating)
+        assertEquals("94.00", parsed.courses.first().finalRating)
+        assertEquals("91.50", parsed.courses.first().finalGrade)
 
         val prefs = InMemoryAppPreferences()
         assertFalse(prefs.offlineOnlyMode)

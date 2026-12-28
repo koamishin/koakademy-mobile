@@ -13,7 +13,10 @@ import com.example.myapplication.portal.AdminStudentHoldBadge
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
+import com.example.myapplication.portal.GradingPolicyBand
+import com.example.myapplication.portal.GradingPolicyComponent
 import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.portal.StudentGradingPolicy
 import com.example.myapplication.portal.StudentPortalData
 
 sealed interface KoLoginResult {
@@ -341,3 +344,40 @@ expect fun parseCachedStudentPortal(json: String?): StudentPortalData?
 expect fun parseCachedFacultyPortal(json: String?): FacultyPortalData?
 
 expect fun parseCachedAdminPortal(json: String?): AdminPortalData?
+
+internal fun parseGradingPolicyFromObj(obj: KoJson.Obj?): StudentGradingPolicy? {
+    if (obj == null) return null
+    val bands = obj.arr("bands").filterIsInstance<KoJson.Obj>().mapIndexed { idx, b ->
+        GradingPolicyBand(
+            symbol = b.koCleanStr("symbol").orEmpty(),
+            label = b.koCleanStr("label"),
+            min = b.koDouble("min"),
+            max = b.koDouble("max"),
+            outcome = b.koCleanStr("outcome") ?: "pass",
+            qualityPoints = b.koDouble("quality_points"),
+            sortOrder = b.int("sort_order", idx),
+        )
+    }
+    val components = obj.arr("components").filterIsInstance<KoJson.Obj>().mapIndexedNotNull { idx, c ->
+        val key = c.koCleanStr("key") ?: return@mapIndexedNotNull null
+        GradingPolicyComponent(
+            key = key,
+            label = c.koCleanStr("label") ?: key.replaceFirstChar { it.uppercaseChar() },
+            weight = c.koDouble("weight") ?: 0.0,
+            required = c.bool("required", true),
+            sortOrder = c.int("sort_order", idx),
+        )
+    }
+    return StudentGradingPolicy(
+        name = obj.koCleanStr("name") ?: "Grading Policy",
+        inputType = obj.koCleanStr("input_type") ?: "numeric",
+        numericMin = obj.koDouble("numeric_min") ?: 1.0,
+        numericMax = obj.koDouble("numeric_max") ?: 5.0,
+        direction = obj.koCleanStr("direction") ?: "lower_is_better",
+        decimalPlaces = obj.int("decimal_places", 2).coerceIn(0, 4),
+        passingThreshold = obj.koDouble("passing_threshold"),
+        scaleLabel = obj.koCleanStr("scale_label").orEmpty(),
+        bands = bands,
+        components = components,
+    )
+}

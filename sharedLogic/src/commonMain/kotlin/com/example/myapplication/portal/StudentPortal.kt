@@ -44,6 +44,199 @@ fun parseClockMinutes(value: String): Int {
 fun sessionDurationMinutes(start: String, end: String): Int =
     (parseClockMinutes(end) - parseClockMinutes(start)).coerceAtLeast(30)
 
+fun formatDecimalPlaces(value: Double, decimalPlaces: Int): String {
+    if (value.isNaN() || value.isInfinite()) return "0"
+    val places = decimalPlaces.coerceIn(0, 4)
+    val factor = when (places) {
+        0 -> 1.0
+        1 -> 10.0
+        2 -> 100.0
+        3 -> 1000.0
+        else -> 10000.0
+    }
+    val roundedLong = round(value * factor).toLong()
+    val sign = if (roundedLong < 0L) "-" else ""
+    val absVal = kotlin.math.abs(roundedLong)
+    if (places == 0) return "$sign$absVal"
+    val divisor = factor.toLong()
+    val whole = absVal / divisor
+    val frac = (absVal % divisor).toString().padStart(places, '0')
+    return "$sign$whole.$frac"
+}
+
+data class GradingPolicyBand(
+    val symbol: String = "",
+    val label: String? = null,
+    val min: Double? = null,
+    val max: Double? = null,
+    val outcome: String = "pass",
+    val qualityPoints: Double? = null,
+    val sortOrder: Int = 0,
+)
+
+data class GradingPolicyComponent(
+    val key: String,
+    val label: String,
+    val weight: Double = 0.0,
+    val required: Boolean = true,
+    val sortOrder: Int = 0,
+)
+
+data class StudentGradingPolicy(
+    val name: String = "Default Grading Policy",
+    val inputType: String = "numeric",
+    val numericMin: Double = 1.0,
+    val numericMax: Double = 5.0,
+    val direction: String = "lower_is_better",
+    val decimalPlaces: Int = 2,
+    val passingThreshold: Double? = null,
+    val scaleLabel: String = "",
+    val bands: List<GradingPolicyBand> = emptyList(),
+    val components: List<GradingPolicyComponent> = emptyList(),
+) {
+    val isSymbolScale: Boolean
+        get() = inputType.equals("symbol", ignoreCase = true)
+
+    val isHigherBetter: Boolean
+        get() = direction.equals("higher_is_better", ignoreCase = true)
+
+    fun formatNumber(value: Double): String = formatDecimalPlaces(value, decimalPlaces)
+
+    fun formatDisplayScale(): String {
+        if (scaleLabel.isNotBlank()) return scaleLabel
+        if (isSymbolScale) {
+            val symbols = bands.sortedBy { it.sortOrder }.mapNotNull { it.symbol.takeIf(String::isNotBlank) }
+            return if (symbols.isNotEmpty()) symbols.joinToString(" · ") else "Letter / Symbol"
+        }
+        return "${formatNumber(numericMin)}–${formatNumber(numericMax)}"
+    }
+
+    fun normalizedProgress(rawGrade: String?): Float? {
+        val trimmed = rawGrade?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "—"
+        } ?: return null
+
+        if (isSymbolScale) {
+            val band = bands.firstOrNull { it.symbol.equals(trimmed, ignoreCase = true) }
+                ?: return null
+            val qps = bands.mapNotNull { it.qualityPoints }
+            val qp = band.qualityPoints
+            if (qp != null && qps.isNotEmpty()) {
+                val minQp = qps.minOrNull() ?: 0.0
+                val maxQp = qps.maxOrNull() ?: qp
+                val span = maxQp - minQp
+                return if (span > 0.0001) {
+                    ((qp - minQp) / span).toFloat().coerceIn(0.05f, 1.0f)
+                } else if (maxQp > 0.0) {
+                    (qp / maxQp).toFloat().coerceIn(0.05f, 1.0f)
+                } else if (band.outcome.equals("pass", ignoreCase = true)) {
+                    0.8f
+                } else {
+                    0.2f
+                }
+            }
+            return when {
+                band.outcome.equals("fail", ignoreCase = true) -> 0.2f
+                band.outcome.equals("pass", ignoreCase = true) -> {
+                    val passBands = bands.filter { it.outcome.equals("pass", ignoreCase = true) }
+                        .sortedBy { it.sortOrder }
+                    val idx = passBands.indexOfFirst { it.symbol.equals(band.symbol, ignoreCase = true) }
+                        .coerceAtLeast(0)
+                    val n = passBands.size.coerceAtLeast(1)
+                    (1.0f - (idx * (0.5f / n))).coerceIn(0.5f, 1.0f)
+                }
+                else -> 0.5f
+            }
+        }
+
+        val num = trimmed.toDoubleOrNull() ?: return null
+        val span = numericMax - numericMin
+        if (span <= 0.0001) return 0.5f
+        val frac = if (isHigherBetter) {
+            (num - numericMin) / span
+        } else {
+            (numericMax - num) / span
+        }
+        return frac.toFloat().coerceIn(0f, 1f)
+    }
+
+    fun evaluateStanding(rawGrade: String?): String {
+        val trimmed = rawGrade?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "—"
+        } ?: return "In progress"
+
+        if (isSymbolScale) {
+            val band = bands.firstOrNull { it.symbol.equals(trimmed, ignoreCase = true) }
+                ?: return "In progress"
+            return when (band.outcome.lowercase()) {
+                "fail" -> "Academic watch"
+                "incomplete" -> "In progress"
+                "pass" -> {
+                    val passBands = bands.filter { it.outcome.equals("pass", ignoreCase = true) }
+                    val qp = band.qualityPoints
+                    val passQps = passBands.mapNotNull { it.qualityPoints }
+                    if (qp != null && passQps.size >= 2) {
+                        val minQp = passQps.minOrNull() ?: qp
+                        val maxQp = passQps.maxOrNull() ?: qp
+                        val deansCutoff = maxQp - 0.40 * (maxQp - minQp)
+                        if (qp >= deansCutoff - 0.0001) "Dean's list" else "Good standing"
+                    } else {
+                        val ordered = passBands.sortedBy { it.sortOrder }
+                        val idx = ordered.indexOfFirst { it.symbol.equals(band.symbol, ignoreCase = true) }
+                        if (idx == 0) "Dean's list" else "Good standing"
+                    }
+                }
+                else -> "Good standing"
+            }
+        }
+
+        val num = trimmed.toDoubleOrNull() ?: return "In progress"
+        val span = (numericMax - numericMin).coerceAtLeast(0.0001)
+        val passBands = bands.filter { it.outcome.equals("pass", ignoreCase = true) }
+        val passingBound = if (isHigherBetter) {
+            passBands.mapNotNull { it.min }.minOrNull() ?: passingThreshold ?: (numericMin + 0.75 * span)
+        } else {
+            passBands.mapNotNull { it.max }.maxOrNull() ?: passingThreshold ?: (numericMax - 0.50 * span)
+        }
+
+        val bandEpsilon = 1e-6
+        val matchedBand = bands.firstOrNull { band ->
+            val minOk = band.min == null || num >= band.min - bandEpsilon
+            val maxOk = band.max == null || num <= band.max + bandEpsilon
+            minOk && maxOk
+        }
+
+        if (matchedBand != null) {
+            when (matchedBand.outcome.lowercase()) {
+                "fail" -> return "Academic watch"
+                "incomplete" -> return "In progress"
+            }
+        }
+
+        val isPassing = if (matchedBand != null) {
+            true
+        } else if (isHigherBetter) {
+            num >= passingBound - bandEpsilon
+        } else {
+            num <= passingBound + bandEpsilon
+        }
+
+        if (!isPassing) return "Academic watch"
+
+        val deansThreshold = if (isHigherBetter) {
+            numericMax - 0.40 * (numericMax - passingBound).coerceAtLeast(0.0)
+        } else {
+            numericMin + 0.40 * (passingBound - numericMin).coerceAtLeast(0.0)
+        }
+
+        return if (isHigherBetter) {
+            if (num >= deansThreshold - bandEpsilon) "Dean's list" else "Good standing"
+        } else {
+            if (num <= deansThreshold + bandEpsilon) "Dean's list" else "Good standing"
+        }
+    }
+}
+
 data class Course(
     val code: String,
     val title: String,
@@ -56,6 +249,11 @@ data class Course(
     val attendancePercent: Int,
     val excludedFromGwa: Boolean = false,
     val id: Long? = null,
+    val gradeSymbol: String? = null,
+    val gradeOutcome: String? = null,
+    val gradeQualityPoints: Double? = null,
+    val components: Map<String, String?> = emptyMap(),
+    val remarks: String? = null,
 )
 
 data class Announcement(
@@ -523,6 +721,8 @@ data class StudentPortalData(
     val previousTermCourses: List<Course> = emptyList(),
     val termGwaIsHistorical: Boolean = false,
     val avatarUrl: String? = null,
+    val gradingPolicy: StudentGradingPolicy? = null,
+    val dueSoon: List<StudentDueSoonItem> = emptyList(),
 ) {
     val units: Int get() = courses.sumOf { it.units }
     val isGraduated: Boolean get() = enrollmentStatus.state == StudentEnrollmentState.Graduated
@@ -573,12 +773,13 @@ data class StudentPortalData(
             (tuitionPaid / tuitionTotal).toFloat().coerceIn(0f, 1f)
         }
 
-    /** True when the institution's grading policy uses higher-is-better numeric scores (e.g. 0–100%). */
+    /** True when the institution's grading policy uses higher-is-better numeric scores (e.g. 0–100% or 0.00–4.00 GPA). */
     val isHigherBetterGrading: Boolean
         get() {
+            gradingPolicy?.let { return it.isHigherBetter }
             val meta = checklist.grading
             if (meta.direction.equals("higher_is_better", ignoreCase = true) &&
-                (!checklist.isEmpty || meta.numericMax > 5.0)
+                (!checklist.isEmpty || meta.numericMax > 5.0 || meta.numericMin == 0.0)
             ) {
                 return true
             }
@@ -592,10 +793,14 @@ data class StudentPortalData(
 
     val gradingScaleLabel: String
         get() = when {
+            gradingPolicy != null -> gradingPolicy.formatDisplayScale()
             !checklist.isEmpty && checklist.grading.scaleLabel.isNotBlank() -> checklist.grading.scaleLabel
             isHigherBetterGrading -> "0–100"
             else -> "1.00–5.00"
         }
+
+    val activeDecimalPlaces: Int
+        get() = (gradingPolicy?.decimalPlaces ?: checklist.grading.decimalPlaces).coerceIn(0, 4)
 
     val termGradedUnits: Int
         get() = serverTermGradedUnits ?: courses.sumOf { course ->
@@ -623,7 +828,15 @@ data class StudentPortalData(
                 weighted += course.units * grade
             }
             if (gradedUnits == 0) return null
-            return round(weighted / gradedUnits * 100) / 100
+            val places = activeDecimalPlaces
+            val factor = when (places) {
+                0 -> 1.0
+                1 -> 10.0
+                2 -> 100.0
+                3 -> 1000.0
+                else -> 10000.0
+            }
+            return round((weighted / gradedUnits) * factor) / factor
         }
 
     val gpa: Double get() = gpaOrNull ?: 0.0
@@ -633,10 +846,7 @@ data class StudentPortalData(
             val fromServer = serverTermGwa?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
             if (fromServer != null) return fromServer
             val avg = gpaOrNull ?: return null
-            val rounded = round(avg * 100.0).toLong()
-            val whole = rounded / 100L
-            val cents = (kotlin.math.abs(rounded) % 100L).toString().padStart(2, '0')
-            return "$whole.$cents"
+            return formatDecimalPlaces(avg, activeDecimalPlaces)
         }
 
     val overallGwaOrNull: Double?
@@ -657,44 +867,41 @@ data class StudentPortalData(
             null
         }
 
+    private fun evaluateFallbackStanding(avg: Double): String {
+        val meta = checklist.grading
+        val min = if (!checklist.isEmpty || meta.numericMin != 1.0 || meta.numericMax != 5.0) meta.numericMin else if (isHigherBetterGrading) 0.0 else 1.0
+        val max = if (!checklist.isEmpty || meta.numericMin != 1.0 || meta.numericMax != 5.0) meta.numericMax else if (isHigherBetterGrading) 100.0 else 5.0
+        return StudentGradingPolicy(
+            inputType = "numeric",
+            numericMin = min,
+            numericMax = max,
+            direction = if (isHigherBetterGrading) "higher_is_better" else "lower_is_better",
+            decimalPlaces = activeDecimalPlaces,
+        ).evaluateStanding(avg.toString())
+    }
+
     val displayAcademicStanding: String
-        get() = when (val avg = displayGwaOrNull) {
-            null -> when {
-                isGraduated -> "Graduated"
-                !isEnrolledCurrentTerm -> "Archive"
-                else -> "In progress"
-            }
-            else -> if (isHigherBetterGrading) {
-                when {
-                    avg >= 90.0 -> "Dean's list"
-                    avg >= 75.0 -> "Good standing"
-                    else -> "Academic watch"
-                }
-            } else {
-                when {
-                    avg <= 1.75 -> "Dean's list"
-                    avg <= 3.00 -> "Good standing"
-                    else -> "Academic watch"
+        get() {
+            val displayRaw = formattedDisplayGwa
+            val avg = displayGwaOrNull
+            if (displayRaw == null && avg == null) {
+                return when {
+                    isGraduated -> "Graduated"
+                    !isEnrolledCurrentTerm -> "Archive"
+                    else -> "In progress"
                 }
             }
+            gradingPolicy?.let { return it.evaluateStanding(displayRaw) }
+            return if (avg != null) evaluateFallbackStanding(avg) else "In progress"
         }
 
     val academicStanding: String
-        get() = when (val avg = gpaOrNull) {
-            null -> "In progress"
-            else -> if (isHigherBetterGrading) {
-                when {
-                    avg >= 90.0 -> "Dean's list"
-                    avg >= 75.0 -> "Good standing"
-                    else -> "Academic watch"
-                }
-            } else {
-                when {
-                    avg <= 1.75 -> "Dean's list"
-                    avg <= 3.00 -> "Good standing"
-                    else -> "Academic watch"
-                }
-            }
+        get() {
+            val termRaw = formattedTermGwa
+            val avg = gpaOrNull
+            if (termRaw == null && avg == null) return "In progress"
+            gradingPolicy?.let { return it.evaluateStanding(termRaw) }
+            return if (avg != null) evaluateFallbackStanding(avg) else "In progress"
         }
 
     fun sessionsFor(day: ClassDay): List<Pair<Course, ClassSession>> =

@@ -76,15 +76,18 @@ import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.StudentChecklistData
 import com.example.myapplication.portal.CampusEventItem
 import com.example.myapplication.portal.StudentAlumniProfile
+import com.example.myapplication.portal.StudentDueSoonItem
 import com.example.myapplication.portal.StudentEnrollmentBlocker
 import com.example.myapplication.portal.StudentEnrollmentJourney
 import com.example.myapplication.portal.StudentEnrollmentPeriod
 import com.example.myapplication.portal.StudentEnrollmentState
 import com.example.myapplication.portal.StudentEnrollmentStatus
 import com.example.myapplication.portal.StudentEnrollmentStep
+import com.example.myapplication.portal.StudentGradingPolicy
 import com.example.myapplication.portal.StudentHoldItem
 import com.example.myapplication.portal.StudentLastTermSummary
 import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.portal.formatDecimalPlaces
 import com.example.myapplication.server.CURRENT_MOBILE_VERSION
 import com.example.myapplication.server.isSecureOrLocalUrl
 import android.util.Log
@@ -667,11 +670,11 @@ internal fun buildStudentPortalSnapshotFromLegacy(
                 }
             }
 
-            val midterm = gradeRow?.let { optNumericString(it, "midterm_grade") }
-            val finals = gradeRow?.let { optNumericString(it, "finals_grade") }
+            val midterm = gradeRow?.let { optRawGradeString(it, "midterm_grade") }
+            val finals = gradeRow?.let { optRawGradeString(it, "finals_grade") }
             val finalGrade = gradeRow?.let {
-                optNumericString(it, "grade_point")
-                    ?: optNumericString(it, "total_average")
+                optRawGradeString(it, "grade_point")
+                    ?: optRawGradeString(it, "total_average")
                     ?: it.str("grade_symbol")?.trim()?.takeIf { sym -> sym.isNotEmpty() && !sym.equals("null", ignoreCase = true) }
             }
 
@@ -699,10 +702,10 @@ internal fun buildStudentPortalSnapshotFromLegacy(
             val section = cls?.str("section")?.trim().orEmpty()
             if (firstSection.isEmpty() && section.isNotEmpty()) firstSection = section
             val instructor = cls?.str("faculty")?.trim()?.ifEmpty { "TBA" } ?: "TBA"
-            val midterm = optNumericString(ce, "midterm_grade")
-            val finals = optNumericString(ce, "finals_grade")
-            val finalGrade = optNumericString(ce, "grade_point")
-                ?: optNumericString(ce, "total_average")
+            val midterm = optRawGradeString(ce, "midterm_grade")
+            val finals = optRawGradeString(ce, "finals_grade")
+            val finalGrade = optRawGradeString(ce, "grade_point")
+                ?: optRawGradeString(ce, "total_average")
                 ?: ce.str("grade_symbol")?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
             KoJson.Obj(
@@ -911,9 +914,11 @@ actual suspend fun fetchFacultyPortalFromServer(
 
     val rawClasses = classesRoot.arr("data").filterIsInstance<KoJson.Obj>()
     val meta = classesRoot.obj("meta")
-    val enrichedClasses = rawClasses.take(10).map { classObj ->
+    val enrichedClasses = rawClasses.map { classObj ->
         val classId = classObj.int("id", -1)
-        val detailStudents = if (classId > 0) {
+        val extraFields = linkedMapOf<String, KoJson>()
+        var detailStudents: KoJson = KoJson.Arr(emptyList())
+        if (classId > 0) {
             val detailRes = executeApiRequest(
                 endpoint = "$cleanBase/api/faculty/classes/$classId",
                 method = "GET",
@@ -921,17 +926,18 @@ actual suspend fun fetchFacultyPortalFromServer(
             )
             if (detailRes.code in 200..299 && detailRes.body.isNotBlank()) {
                 val detailData = (parseKoJson(detailRes.body) as? KoJson.Obj)?.obj("data")
-                KoJson.Arr(detailData?.arr("students").orEmpty())
+                detailStudents = KoJson.Arr(detailData?.arr("students").orEmpty())
+                detailData?.get("grading_policy")?.let { extraFields["grading_policy"] = it }
+                detailData?.get("is_shs")?.let { extraFields["is_shs"] = it }
+                detailData?.get("auto_average")?.let { extraFields["auto_average"] = it }
+                detailData?.get("grades_finalized")?.let { extraFields["grades_finalized"] = it }
             } else {
                 if (detailRes.code >= 500 || detailRes.code <= 0) {
                     detailRes.toKoApiError("Failed to load class #$classId roster")
                 }
-                KoJson.Arr(emptyList())
             }
-        } else {
-            KoJson.Arr(emptyList())
         }
-        KoJson.Obj(classObj.fields + ("students" to detailStudents))
+        KoJson.Obj(classObj.fields + extraFields + ("students" to detailStudents))
     }
 
     val firstClass = enrichedClasses.firstOrNull()
@@ -2163,18 +2169,31 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
             }
             val courseId = c.str("id")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
                 ?: c.int("id", -1).takeIf { it > 0 }?.toLong()
+            val componentsMap = linkedMapOf<String, String?>()
+            c.obj("components")?.fields?.forEach { (k, v) ->
+                componentsMap[k] = when (v) {
+                    is KoJson.Str -> v.value.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                    is KoJson.Num -> v.raw
+                    else -> null
+                }
+            }
             Course(
                 code = c.str("code")?.trim()?.ifEmpty { "COURSE" } ?: "COURSE",
                 title = c.str("title")?.trim()?.ifEmpty { "Enrolled Subject" } ?: "Enrolled Subject",
                 units = c.int("units", 0).coerceAtLeast(0),
                 instructor = c.str("instructor")?.trim()?.ifEmpty { "TBA" } ?: "TBA",
                 sessions = sessions,
-                midtermRating = normalizeCollegeGradeLabel(c.str("midterm_rating")) ?: "—",
-                finalRating = normalizeCollegeGradeLabel(c.str("final_rating")) ?: "—",
-                finalGrade = normalizeCollegeGradeLabel(c.str("final_grade")) ?: "—",
+                midtermRating = optRawGradeString(c, "midterm_rating") ?: "—",
+                finalRating = optRawGradeString(c, "final_rating") ?: "—",
+                finalGrade = optRawGradeString(c, "final_grade") ?: "—",
                 attendancePercent = c.int("attendance_percent", 100),
                 excludedFromGwa = c.bool("excluded_from_gwa", false),
                 id = courseId,
+                gradeSymbol = c.koCleanStr("grade_symbol") ?: c.koCleanStr("symbol"),
+                gradeOutcome = c.koCleanStr("grade_outcome") ?: c.koCleanStr("outcome"),
+                gradeQualityPoints = c.koDouble("grade_quality_points") ?: c.koDouble("quality_points"),
+                components = componentsMap,
+                remarks = c.koCleanStr("remarks"),
             )
         }
 
@@ -2368,6 +2387,8 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
     val alumniProfile = parseStudentAlumniProfile(data.obj("alumni"))
         ?: enrollmentStatus.alumniProfile
     val campusEvents = parseCampusEventsList(data.arr("events"))
+    val gradingPolicy = parseGradingPolicyFromObj(data.obj("grading_policy"))
+    val dueSoon = data.arr("due_soon").filterIsInstance<KoJson.Obj>().mapNotNull(::parseStudentDueSoonItem)
 
     val todayFromDevice = when (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)) {
         java.util.Calendar.MONDAY -> ClassDay.Mon
@@ -2438,6 +2459,8 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         previousTermCourses = previousTermCourses,
         termGwaIsHistorical = termGwaIsHistorical,
         avatarUrl = student?.optCleanStr("avatar_url"),
+        gradingPolicy = gradingPolicy,
+        dueSoon = dueSoon,
     )
 }
 
@@ -2749,6 +2772,13 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
     val rawClasses = root.arr("classes").filterIsInstance<KoJson.Obj>()
 
     val sections = rawClasses.map { c ->
+        val classId = c.koLong("id")
+        val isShs = c.bool("is_shs", false) ||
+            c.koCleanStr("classification").equals("shs", ignoreCase = true)
+        val gradingPolicy = parseGradingPolicyFromObj(c.obj("grading_policy"))
+        val autoAverage = c.bool("auto_average", true)
+        val gradesFinObj = c.obj("grades_finalized")
+
         val classRoomName = c.obj("room")?.str("name")?.trim().orEmpty()
         val sessions = c.arr("schedules").filterIsInstance<KoJson.Obj>().map { s ->
             val roomName = s.obj("room")?.str("name")?.trim().orEmpty()
@@ -2777,36 +2807,98 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         var atRiskCount = 0
         val roster = c.arr("students").filterIsInstance<KoJson.Obj>().mapIndexed { idx, st ->
             val gradesObj = st.obj("grades")
-            val avgStr = gradesObj?.let { optNumericString(it, "total_average") }
-                ?: gradesObj?.let { optNumericString(it, "midterm") }
-                ?: gradesObj?.let { optNumericString(it, "prelim") }
-            val avgDouble = avgStr?.toDoubleOrNull()
+            val enrollmentId = st.koLong("enrollment_id") ?: gradesObj?.koLong("enrollment_id")
+            val isFinalized = gradesObj?.bool("is_finalized", false) == true
+            val isVerified = gradesObj?.bool("is_verified", false) == true
+            val gradeSymbol = gradesObj?.koCleanStr("symbol") ?: gradesObj?.koCleanStr("grade_symbol")
+            val gradeOutcome = gradesObj?.koCleanStr("outcome") ?: gradesObj?.koCleanStr("grade_outcome")
+            val gradeQualityPoints = gradesObj?.koDouble("quality_points") ?: gradesObj?.koDouble("grade_quality_points")
+            val remarks = gradesObj?.koCleanStr("remarks")
+
+            val prelimGrade = gradesObj?.koDouble("prelim") ?: gradesObj?.koDouble("prelim_grade")
+            val midtermGrade = gradesObj?.koDouble("midterm") ?: gradesObj?.koDouble("midterm_grade")
+            val finalsGrade = gradesObj?.koDouble("finals")
+                ?: gradesObj?.koDouble("final")
+                ?: gradesObj?.koDouble("finals_grade")
+            val totalAverage = gradesObj?.koDouble("total_average") ?: gradesObj?.koDouble("average")
+
+            val components = linkedMapOf<String, Double?>()
+            gradesObj?.obj("components")?.fields?.forEach { (k, v) ->
+                components[k] = when (v) {
+                    is KoJson.Num -> v.toDoubleOrNull()
+                    is KoJson.Str -> v.value.trim().toDoubleOrNull()
+                    else -> null
+                }
+            }
+            if (components.isEmpty()) {
+                prelimGrade?.let { components["prelim"] = it }
+                midtermGrade?.let { components["midterm"] = it }
+                finalsGrade?.let { components["final"] = it }
+            }
+
+            val rawAvgStr = gradesObj?.let { optRawGradeString(it, "total_average") }
+                ?: gradesObj?.let { optRawGradeString(it, "finals") }
+                ?: gradesObj?.let { optRawGradeString(it, "final") }
+                ?: gradesObj?.let { optRawGradeString(it, "midterm") }
+                ?: gradesObj?.let { optRawGradeString(it, "prelim") }
+            val displayRating = if (gradingPolicy?.isSymbolScale == true) {
+                gradeSymbol ?: rawAvgStr ?: "—"
+            } else {
+                rawAvgStr ?: gradeSymbol ?: "—"
+            }
+
+            val avgDouble = totalAverage ?: rawAvgStr?.toDoubleOrNull()
             if (avgDouble != null) {
                 gradeSum += avgDouble
                 numericCount++
             }
-            val finalized = gradesObj?.bool("is_finalized", false) == true || avgStr != null
-            if (finalized) gradedCount++
+            if (isFinalized || rawAvgStr != null || gradeSymbol != null) {
+                gradedCount++
+            }
 
-            val standing = when {
-                avgDouble != null && avgDouble > 3.0 -> RosterStanding.AtRisk
-                avgDouble != null && avgDouble > 2.25 -> RosterStanding.Watch
-                else -> RosterStanding.Good
+            val standing = if (gradingPolicy != null) {
+                val policyStanding = gradingPolicy.evaluateStanding(displayRating)
+                val progress = gradingPolicy.normalizedProgress(displayRating)
+                when {
+                    gradeOutcome.equals("fail", ignoreCase = true) ||
+                        policyStanding == "Academic watch" -> RosterStanding.AtRisk
+                    policyStanding == "In progress" -> RosterStanding.Good
+                    progress != null && progress < 0.55f -> RosterStanding.Watch
+                    else -> RosterStanding.Good
+                }
+            } else {
+                when {
+                    avgDouble != null && avgDouble > 3.0 -> RosterStanding.AtRisk
+                    avgDouble != null && avgDouble > 2.25 -> RosterStanding.Watch
+                    else -> RosterStanding.Good
+                }
             }
             if (standing == RosterStanding.AtRisk) atRiskCount++
 
             RosterStudent(
                 name = st.str("full_name")?.trim()?.ifEmpty { "Enrolled Student" } ?: "Enrolled Student",
                 id = st.str("student_id")?.trim()?.ifEmpty { "STU-${idx + 1}" } ?: "STU-${idx + 1}",
-                rating = avgStr ?: "—",
+                rating = displayRating,
                 attendancePercent = 100,
                 standing = standing,
+                enrollmentId = enrollmentId,
+                isFinalized = isFinalized,
+                isVerified = isVerified,
+                gradeSymbol = gradeSymbol,
+                gradeOutcome = gradeOutcome,
+                gradeQualityPoints = gradeQualityPoints,
+                components = components,
+                prelimGrade = prelimGrade,
+                midtermGrade = midtermGrade,
+                finalsGrade = finalsGrade,
+                totalAverage = totalAverage,
+                remarks = remarks,
             )
         }
 
         val enrolled = maxOf(c.int("enrolled_count", roster.size), roster.size)
         val averageStr = if (numericCount > 0) {
-            String.format(Locale.US, "%.2f", gradeSum / numericCount)
+            formatDecimalPlaces(gradeSum / numericCount, gradingPolicy?.decimalPlaces ?: 2)
         } else {
             "—"
         }
@@ -2836,6 +2928,14 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
             atRisk = atRiskCount,
             roster = roster,
             sessions = sessions,
+            classId = classId,
+            isShs = isShs,
+            gradingPolicy = gradingPolicy,
+            autoAverage = autoAverage,
+            gradesFinalizedTotal = gradesFinObj?.int("total", enrolled) ?: enrolled,
+            gradesFinalizedCount = gradesFinObj?.int("finalized", roster.count { it.isFinalized }) ?: roster.count { it.isFinalized },
+            allGradesFinalized = gradesFinObj?.bool("all_finalized", false) ?: (roster.isNotEmpty() && roster.all { it.isFinalized }),
+            anyGradesFinalized = gradesFinObj?.bool("any_finalized", false) ?: roster.any { it.isFinalized },
         )
     }
 
@@ -2877,28 +2977,8 @@ private fun formatClockLabel(raw: String): String {
     return String.format(Locale.US, "%d:%02d %s", h12, min, suffix)
 }
 
-private fun normalizeCollegeGradeLabel(raw: String?): String? {
-    val text = raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-        ?: return null
-    val numeric = text.toDoubleOrNull() ?: return text
-    if (numeric <= 0.0) return null
-    if (numeric <= 5.0) return String.format(Locale.US, "%.2f", numeric)
-    return when {
-        numeric >= 97.0 -> "1.00"
-        numeric >= 94.0 -> "1.25"
-        numeric >= 91.0 -> "1.50"
-        numeric >= 88.0 -> "1.75"
-        numeric >= 85.0 -> "2.00"
-        numeric >= 82.0 -> "2.25"
-        numeric >= 79.0 -> "2.50"
-        numeric >= 76.0 -> "2.75"
-        numeric >= 75.0 -> "3.00"
-        else -> "5.00"
-    }
-}
-
-private fun optNumericString(obj: KoJson.Obj, key: String): String? =
-    normalizeCollegeGradeLabel(obj.str(key))
+private fun optRawGradeString(obj: KoJson.Obj, key: String): String? =
+    obj.str(key)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
 internal fun extractApiErrorMessage(body: String): String? {
     if (body.isBlank()) return null
@@ -3128,7 +3208,16 @@ internal fun executeApiRequest(
             for (hop in 0..3) {
                 conn?.disconnect()
                 val activeConn = (currentUrl.openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
+                    try {
+                        requestMethod = method
+                    } catch (e: java.net.ProtocolException) {
+                        if (method.equals("PATCH", ignoreCase = true)) {
+                            requestMethod = "POST"
+                            setRequestProperty("X-HTTP-Method-Override", "PATCH")
+                        } else {
+                            throw e
+                        }
+                    }
                     instanceFollowRedirects = false
                     connectTimeout = connectTimeoutMs
                     readTimeout = readTimeoutMs

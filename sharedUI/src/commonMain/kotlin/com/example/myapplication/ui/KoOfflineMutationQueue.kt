@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.example.myapplication.auth.AppPreferences
 import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.OfflinePendingMutation
+import com.example.myapplication.portal.SubmissionRubricScore
 import com.example.myapplication.portal.parsePendingMutations
 import com.example.myapplication.portal.serializePendingMutations
 
@@ -29,6 +30,9 @@ class OfflineMutationQueueController(
         private set
 
     var lastFlushSummary by mutableStateOf<String?>(null)
+        private set
+
+    var lastPermanentError by mutableStateOf<String?>(null)
         private set
 
     private var seq = 1
@@ -72,10 +76,15 @@ class OfflineMutationQueueController(
     fun clearAll() {
         persist(emptyList())
         lastFlushSummary = null
+        lastPermanentError = null
     }
 
     fun dismissSummary() {
         lastFlushSummary = null
+    }
+
+    fun dismissPermanentError() {
+        lastPermanentError = null
     }
 
     /**
@@ -95,6 +104,7 @@ class OfflineMutationQueueController(
 
         isFlushing = true
         var syncedCount = 0
+        val permanentErrors = mutableListOf<String>()
         val remaining = mutableListOf<OfflinePendingMutation>()
         val snapshot = pending
         var stopDueToNetwork = false
@@ -109,21 +119,40 @@ class OfflineMutationQueueController(
                 if (result.isSuccess) {
                     syncedCount++
                 } else {
-                    val errMsg = result.exceptionOrNull()?.message ?: "Sync failed"
-                    val isLikelyOffline = errMsg.contains("connect", ignoreCase = true) ||
-                        errMsg.contains("timeout", ignoreCase = true) ||
-                        errMsg.contains("network", ignoreCase = true) ||
-                        errMsg.contains("host", ignoreCase = true)
-                    remaining += item.copy(
-                        attempts = item.attempts + 1,
-                        lastError = errMsg,
-                    )
-                    if (isLikelyOffline) {
-                        stopDueToNetwork = true
+                    val throwable = result.exceptionOrNull()
+                    val apiError = (throwable as? KoApiException)?.apiError
+                    val errMsg = apiError?.detail?.takeIf { it.isNotBlank() }
+                        ?: throwable?.message
+                        ?: "Sync failed"
+
+                    if (isPermanentMutationError(apiError, errMsg)) {
+                        // Drop non-retryable 403 (GRADES_FINALIZED/VERIFIED/LIS_MANAGED) and 422 errors
+                        // so they do not loop indefinitely, and surface the message to the user.
+                        permanentErrors += "${item.summary}: $errMsg"
+                    } else {
+                        val isLikelyOffline = apiError?.category in setOf(
+                            KoErrorCategory.NoInternet,
+                            KoErrorCategory.Timeout,
+                            KoErrorCategory.ConnectionRefused,
+                            KoErrorCategory.DnsError,
+                        ) || errMsg.contains("connect", ignoreCase = true) ||
+                            errMsg.contains("timeout", ignoreCase = true) ||
+                            errMsg.contains("network", ignoreCase = true) ||
+                            errMsg.contains("host", ignoreCase = true)
+                        remaining += item.copy(
+                            attempts = item.attempts + 1,
+                            lastError = errMsg,
+                        )
+                        if (isLikelyOffline) {
+                            stopDueToNetwork = true
+                        }
                     }
                 }
             }
             persist(remaining)
+            if (permanentErrors.isNotEmpty()) {
+                lastPermanentError = permanentErrors.joinToString("\n")
+            }
             if (syncedCount > 0) {
                 lastFlushSummary = "Synced $syncedCount offline action${if (syncedCount == 1) "" else "s"} to campus server."
                 onAnySynced()
@@ -132,6 +161,25 @@ class OfflineMutationQueueController(
             isFlushing = false
         }
         return syncedCount
+    }
+
+    private fun isPermanentMutationError(apiError: KoApiError?, message: String): Boolean {
+        if (apiError != null) {
+            if (apiError.httpStatus == 403 || apiError.httpStatus == 422) return true
+            if (apiError.category == KoErrorCategory.Forbidden || apiError.category == KoErrorCategory.Validation) {
+                return true
+            }
+            val snippet = apiError.rawSnippet.orEmpty()
+            if (snippet.contains("GRADES_FINALIZED", ignoreCase = true) ||
+                snippet.contains("GRADES_VERIFIED", ignoreCase = true) ||
+                snippet.contains("LIS_MANAGED", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return message.contains("GRADES_FINALIZED", ignoreCase = true) ||
+            message.contains("GRADES_VERIFIED", ignoreCase = true) ||
+            message.contains("LIS_MANAGED", ignoreCase = true)
     }
 
     private suspend fun replaySingle(
@@ -204,6 +252,86 @@ class OfflineMutationQueueController(
                 sendPresenceHeartbeat(serverUrl, token)
             }
         }
+
+        OfflineMutationKind.FacultyGrade -> {
+            val classId = item.payload["class_id"]?.toLongOrNull()
+                ?: return Result.failure(IllegalArgumentException("Missing class ID"))
+            val enrollmentId = item.payload["enrollment_id"]?.toLongOrNull()
+                ?: return Result.failure(IllegalArgumentException("Missing enrollment ID"))
+            val components = parseComponentsPayloadJson(item.payload["components_json"])
+            val average = item.payload["average"]?.toDoubleOrNull()
+            val gradeSymbol = item.payload["grade_symbol"]?.takeIf { it.isNotBlank() }
+            val remarks = item.payload["remarks"]?.takeIf { it.isNotBlank() }
+            when (
+                val res = saveFacultyEnrollmentGrade(
+                    serverUrl = serverUrl,
+                    bearerToken = token,
+                    classId = classId,
+                    enrollmentId = enrollmentId,
+                    components = components,
+                    average = average,
+                    gradeSymbol = gradeSymbol,
+                    remarks = remarks,
+                )
+            ) {
+                is KoApiResult.Success -> Result.success(Unit)
+                is KoApiResult.Failure -> Result.failure(
+                    res.error?.let(::KoApiException) ?: IllegalStateException(res.message),
+                )
+            }
+        }
+
+        OfflineMutationKind.FacultySubmissionGrade -> {
+            val classId = item.payload["class_id"]?.toLongOrNull()
+                ?: return Result.failure(IllegalArgumentException("Missing class ID"))
+            val postId = item.payload["post_id"]?.toLongOrNull()
+                ?: return Result.failure(IllegalArgumentException("Missing post ID"))
+            val submissionId = item.payload["submission_id"]?.toLongOrNull()
+            val studentId = item.payload["student_id"]?.toLongOrNull()
+            val points = item.payload["points"]?.toDoubleOrNull()
+            val feedback = item.payload["feedback"]?.takeIf { it.isNotBlank() }
+            val isExcused = item.payload["is_excused"]?.equals("true", ignoreCase = true) == true
+            val rubricScores = parseRubricScoresPayloadJson(item.payload["rubric_scores_json"])
+            when (
+                val res = gradeFacultySubmission(
+                    serverUrl = serverUrl,
+                    bearerToken = token,
+                    classId = classId,
+                    postId = postId,
+                    submissionId = submissionId,
+                    studentId = studentId,
+                    points = points,
+                    feedback = feedback,
+                    isExcused = isExcused,
+                    rubricScores = rubricScores,
+                )
+            ) {
+                is KoApiResult.Success -> Result.success(Unit)
+                is KoApiResult.Failure -> Result.failure(
+                    res.error?.let(::KoApiException) ?: IllegalStateException(res.message),
+                )
+            }
+        }
+    }
+
+    private fun parseComponentsPayloadJson(raw: String?): Map<String, Double?> {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+        val obj = parseKoJson(clean) as? KoJson.Obj ?: return emptyMap()
+        val out = linkedMapOf<String, Double?>()
+        obj.fields.forEach { (k, v) ->
+            out[k] = when (v) {
+                is KoJson.Num -> v.toDoubleOrNull()
+                is KoJson.Str -> v.value.trim().toDoubleOrNull()
+                else -> null
+            }
+        }
+        return out
+    }
+
+    private fun parseRubricScoresPayloadJson(raw: String?): List<SubmissionRubricScore> {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val arr = parseKoJson(clean) as? KoJson.Arr ?: return emptyList()
+        return arr.items.filterIsInstance<KoJson.Obj>().mapNotNull(::parseRubricScoreObject)
     }
 }
 
