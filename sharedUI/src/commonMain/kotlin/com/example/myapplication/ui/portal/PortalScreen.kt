@@ -137,6 +137,7 @@ import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
 import com.example.myapplication.ui.profile.StudentHelpDeskSheet
 import com.example.myapplication.ui.student.StudentAlumniServicesScreen
+import com.example.myapplication.ui.student.StudentClassWorkspaceScreen
 import com.example.myapplication.ui.student.StudentContinuingEnrollmentSheet
 import com.example.myapplication.ui.student.StudentFinanceScreen
 import com.example.myapplication.ui.student.StudentGlobalSearchSheet
@@ -154,6 +155,9 @@ import com.example.myapplication.ui.theme.SquircleShape
 class PortalSessionState {
     var selectedTabIndex by mutableIntStateOf(0)
     var selectedFacultySectionCode by mutableStateOf<String?>(null)
+    var selectedStudentClassId by mutableStateOf<Long?>(null)
+    var selectedStudentPostId by mutableStateOf<Long?>(null)
+    var studentClassworkRefreshNonce by mutableIntStateOf(0)
     var readMessageSubjects by mutableStateOf<Set<String>>(emptySet())
     var unreadOverrideSubjects by mutableStateOf<Set<String>>(emptySet())
     var gradingOverrides by mutableStateOf<Map<String, Pair<GradingStatus, String?>>>(emptyMap())
@@ -825,10 +829,40 @@ fun PortalScreen(
         return
     }
 
-    PlatformBackHandler(
-        enabled = portalState.selectedTabIndex != 0 && portalState.selectedFacultySectionCode == null,
+    val selectedStudentClassId = portalState.selectedStudentClassId
+    if (account.role == PortalRole.Student &&
+        selectedStudentClassId != null &&
+        institution.supports(KoCapabilities.LMS_CLASSROOM)
     ) {
-        portalState.selectedTabIndex = 0
+        StudentClassWorkspaceScreen(
+            classId = selectedStudentClassId,
+            institution = institution,
+            authToken = authToken,
+            studentData = studentData,
+            initialPostId = portalState.selectedStudentPostId,
+            onConsumeInitialPostId = { portalState.selectedStudentPostId = null },
+            onSubmissionSuccess = {
+                portalState.studentClassworkRefreshNonce++
+                onSilentPortalRefresh()
+            },
+            onBack = {
+                portalState.selectedStudentPostId = null
+                portalState.selectedStudentClassId = null
+            },
+        )
+        return
+    }
+
+    PlatformBackHandler(
+        enabled = portalState.selectedStudentClassId != null ||
+            (portalState.selectedTabIndex != 0 && portalState.selectedFacultySectionCode == null),
+    ) {
+        if (portalState.selectedStudentClassId != null) {
+            portalState.selectedStudentPostId = null
+            portalState.selectedStudentClassId = null
+        } else {
+            portalState.selectedTabIndex = 0
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -1597,6 +1631,12 @@ private fun PortalSection(
                 onStartEnrollment = onStartStudentEnrollment,
                 onOpenFinanceRequests = onOpenStudentFinanceRequests,
                 onOpenCampusId = onOpenCampusId,
+                authToken = authToken,
+                classworkRefreshKey = portalState.studentClassworkRefreshNonce,
+                onOpenClassWorkspace = { classId, postId ->
+                    portalState.selectedStudentClassId = classId
+                    portalState.selectedStudentPostId = postId
+                },
             )
 
             PortalTab.StudentSchedule -> StudentScheduleScreen(
@@ -1606,6 +1646,11 @@ private fun PortalSection(
                 onOpenHelpDesk = onOpenStudentHelpDesk,
                 isLiveSession = isLiveSession,
                 preferences = preferences,
+                institution = institution,
+                onOpenClassWorkspace = { classId, postId ->
+                    portalState.selectedStudentClassId = classId
+                    portalState.selectedStudentPostId = postId
+                },
             )
 
             PortalTab.StudentGrades,

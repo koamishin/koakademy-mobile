@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
@@ -54,6 +57,7 @@ import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.theme.bento
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,14 +84,20 @@ import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
+import com.example.myapplication.portal.SampleStudentClasswork
 import com.example.myapplication.portal.SampleStudentPortal
+import com.example.myapplication.portal.StudentClassSummary
+import com.example.myapplication.portal.StudentClassesOverview
 import com.example.myapplication.portal.StudentPortalData
+import com.example.myapplication.portal.formatClassworkDueLabel
 import com.example.myapplication.portal.greetingName
 import com.example.myapplication.portal.parseClockMinutes
 import com.example.myapplication.portal.sessionDurationMinutes
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
+import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.fetchStudentClassesOverview
 import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.HeroCard
@@ -148,16 +158,51 @@ fun StudentHomeScreen(
     onStartEnrollment: (() -> Unit)? = null,
     onOpenFinanceRequests: () -> Unit = { onOpenTab(PortalTab.StudentFinance) },
     onOpenCampusId: (() -> Unit)? = null,
+    authToken: String? = null,
+    classworkRefreshKey: Int = 0,
+    onOpenClassWorkspace: (Long, Long?) -> Unit = { _, _ -> },
 ) {
     val canViewSchedule = institution.supports(KoCapabilities.STUDENT_SCHEDULE)
     val canViewGrades = institution.supports(KoCapabilities.STUDENT_GRADES)
     val canViewFinance = institution.supports(KoCapabilities.STUDENT_FINANCE)
     val canViewAnnouncements = institution.supports(KoCapabilities.MODULE_ANNOUNCEMENTS)
+    val canViewClassroom = institution.supports(KoCapabilities.LMS_CLASSROOM)
     val colors = MaterialTheme.colorScheme
     val onHero = colors.onHero()
     var openNoticeTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var showAllNotices by rememberSaveable { mutableStateOf(false) }
     var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var classworkOverview by remember(canViewClassroom, institution.isDemo, data) {
+        mutableStateOf<StudentClassesOverview?>(
+            if (canViewClassroom && institution.isDemo) SampleStudentClasswork.sampleOverview(data) else null,
+        )
+    }
+    var classworkAuthRequired by remember(canViewClassroom, institution.isDemo, institution.serverUrl, authToken) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(canViewClassroom, institution.isDemo, institution.serverUrl, authToken, classworkRefreshKey) {
+        if (!canViewClassroom) {
+            classworkOverview = null
+            classworkAuthRequired = false
+            return@LaunchedEffect
+        }
+        if (institution.isDemo) {
+            classworkOverview = SampleStudentClasswork.sampleOverview(data)
+            classworkAuthRequired = false
+            return@LaunchedEffect
+        }
+        val token = authToken?.takeIf { it.isNotBlank() }
+        if (institution.serverUrl.isBlank() || token == null) {
+            classworkOverview = null
+            classworkAuthRequired = true
+            return@LaunchedEffect
+        }
+        classworkAuthRequired = false
+        when (val res = fetchStudentClassesOverview(institution.serverUrl, token)) {
+            is KoApiResult.Success -> classworkOverview = res.value
+            is KoApiResult.Failure -> Unit
+        }
+    }
     val todaySessions = data.sessionsFor(data.today)
     val todayMinutes = todaySessions.sumOf { (_, session) ->
         sessionDurationMinutes(session.start, session.end)
@@ -547,8 +592,148 @@ fun StudentHomeScreen(
             }
         }
 
-        // 4. Remaining Classes Today (enrolled) or Minimalist Records & Services (unenrolled)
+        // 4. LMS Classwork & Remaining Classes Today (enrolled) or Minimalist Records & Services (unenrolled / alumni)
         if (isEnrolled) {
+            if (canViewClassroom) {
+                if (classworkAuthRequired) {
+                    SectionTitle(text = "Classwork")
+                    InfoNote(text = "Sign in to your campus account to view classwork and upcoming assignments.")
+                } else {
+                    val dueSoonItems = classworkOverview?.dueSoon.orEmpty()
+                    if (dueSoonItems.isNotEmpty()) {
+                        SectionTitle(text = "Due soon")
+                        GroupedCard {
+                            dueSoonItems.take(5).forEachIndexed { index, item ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenClassWorkspace(item.classId, item.postId) }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconBadge(
+                                        icon = Icons.AutoMirrored.Outlined.Assignment,
+                                        size = 38.dp,
+                                        containerColor = if (item.isOverdue) colors.errorContainer else colors.primaryContainer,
+                                        contentColor = if (item.isOverdue) colors.onErrorContainer else colors.onPrimaryContainer,
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${item.subjectCode}${if (item.section.isNotBlank()) " · ${item.section}" else ""}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (item.isOverdue) colors.error else colors.primary,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = buildString {
+                                                append(formatClassworkDueLabel(item.dueAt, item.dueDate, item.isOverdue))
+                                                item.totalPoints?.let { append(" · $it pts") }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (item.isOverdue) colors.error else colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.outline,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val classCards: List<StudentClassSummary> = remember(classworkOverview, data.courses, data.section) {
+                        val liveClasses = classworkOverview?.classes.orEmpty()
+                        if (liveClasses.isNotEmpty()) {
+                            liveClasses
+                        } else {
+                            data.courses.mapNotNull { course ->
+                                val cid = course.id ?: return@mapNotNull null
+                                StudentClassSummary(
+                                    id = cid,
+                                    subjectCode = course.code,
+                                    subjectTitle = course.title,
+                                    section = data.section,
+                                    instructor = course.instructor,
+                                    room = course.sessions.firstOrNull()?.room ?: "TBA",
+                                )
+                            }
+                        }
+                    }
+                    if (classCards.isNotEmpty()) {
+                        SectionTitle(text = "My classes")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            classCards.forEach { cls ->
+                                Surface(
+                                    onClick = { onOpenClassWorkspace(cls.id, null) },
+                                    modifier = Modifier.width(206.dp),
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = colors.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            StatusPill(
+                                                text = cls.subjectCode,
+                                                tone = StatusTone.Primary,
+                                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                            )
+                                            if (cls.pendingAssignmentsCount > 0) {
+                                                StatusPill(
+                                                    text = "${cls.pendingAssignmentsCount} due",
+                                                    tone = StatusTone.Warning,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = cls.subjectTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = cls.instructor,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (laterSessions.isNotEmpty()) {
                 SectionTitle(
                     text = "Later today",
@@ -701,6 +886,13 @@ fun StudentHomeScreen(
             isArchived = !isEnrolled,
             archiveTermLabel = data.previousTermLabel,
             onDismiss = { selectedCourseCode = null },
+            canOpenClasswork = canViewClassroom && course.id != null,
+            onOpenClasswork = course.id?.let { cid ->
+                {
+                    selectedCourseCode = null
+                    onOpenClassWorkspace(cid, null)
+                }
+            },
         )
     }
 }
@@ -846,6 +1038,8 @@ internal fun CourseDetailSheet(
     isLiveSession: Boolean = false,
     isArchived: Boolean = false,
     archiveTermLabel: String? = null,
+    canOpenClasswork: Boolean = false,
+    onOpenClasswork: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
@@ -984,6 +1178,17 @@ internal fun CourseDetailSheet(
                 }
             }
 
+            if (canOpenClasswork && onOpenClasswork != null) {
+                KoButton(
+                    text = "Open Classwork",
+                    onClick = onOpenClasswork,
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.AutoMirrored.Outlined.Assignment,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1095,6 +1300,8 @@ fun StudentScheduleScreen(
     onOpenHelpDesk: (() -> Unit)? = null,
     isLiveSession: Boolean = false,
     preferences: AppPreferences = remember { InMemoryAppPreferences() },
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    onOpenClassWorkspace: (Long, Long?) -> Unit = { _, _ -> },
 ) {
     val platformActions = rememberPlatformActions()
     val haptics = LocalHapticFeedback.current
@@ -1450,10 +1657,18 @@ fun StudentScheduleScreen(
     }
 
     selectedCourse?.let { course ->
+        val canOpenClasswork = institution.supports(KoCapabilities.LMS_CLASSROOM) && course.id != null
         CourseDetailSheet(
             course = course,
             onDismiss = { selectedCourseCode = null },
             isLiveSession = isLiveSession,
+            canOpenClasswork = canOpenClasswork,
+            onOpenClasswork = course.id?.let { cid ->
+                {
+                    selectedCourseCode = null
+                    onOpenClassWorkspace(cid, null)
+                }
+            },
         )
     }
 }
