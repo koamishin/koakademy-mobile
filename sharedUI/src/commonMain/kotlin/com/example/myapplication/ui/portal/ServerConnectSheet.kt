@@ -65,6 +65,7 @@ import com.example.myapplication.server.parseHexColorToHsl
 import com.example.myapplication.ui.InstitutionLogoBadge
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.ServerProbeResult
+import com.example.myapplication.ui.ensureLocalNetworkAccess
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
 import kotlinx.coroutines.launch
@@ -119,6 +120,11 @@ fun ServerConnectSheet(
         probeApiError = null
         statusMessage = null
         scope.launch {
+            if (!platformActions.ensureLocalNetworkAccess(targetUrl)) {
+                probing = false
+                errorMessage = "Local network access is required to connect to $targetUrl. Allow Nearby devices permission in Android Settings and try again."
+                return@launch
+            }
             when (val result = probeKoAkademyServer(targetUrl, fallbackBrand)) {
                 is ServerProbeResult.Success -> {
                     val prepared = onPrepareInstitution(result.config)

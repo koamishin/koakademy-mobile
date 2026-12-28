@@ -24,6 +24,15 @@ class InstitutionConfigTest {
         assertNull(normalizeServerUrl(""))
         assertNull(normalizeServerUrl("ftp://invalid.example.com"))
         assertNull(normalizeServerUrl("bad host with spaces"))
+
+        assertTrue(isLocalNetworkUrl("http://10.0.2.2:8000"))
+        assertTrue(isLocalNetworkUrl("10.0.2.2:8000"))
+        assertTrue(isLocalNetworkUrl("koakademy://connect?server=http://10.0.2.2:8000"))
+        assertTrue(isLocalNetworkUrl("https://192.168.1.50:8443"))
+        assertTrue(isLocalNetworkUrl("https://172.16.4.20"))
+        assertTrue(isLocalNetworkUrl("https://campus.local"))
+        assertFalse(isLocalNetworkUrl("https://portal.stjude.edu.ph"))
+        assertFalse(isLocalNetworkUrl("https://172.32.0.1"))
     }
 
     @Test

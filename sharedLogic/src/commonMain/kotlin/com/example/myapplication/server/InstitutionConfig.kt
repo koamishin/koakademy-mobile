@@ -223,6 +223,46 @@ fun isLocalDevHost(hostPort: String): Boolean {
     return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host == "::1"
 }
 
+/**
+ * True when [rawUrl] targets an emulator host (`10.0.2.2`), loopback, RFC1918 LAN IP, link-local,
+ * or `.local` mDNS host that requires Android 17+ `ACCESS_LOCAL_NETWORK` permission.
+ */
+fun isLocalNetworkUrl(rawUrl: String): Boolean {
+    val candidate = normalizeServerUrl(rawUrl) ?: rawUrl.trim()
+    if (candidate.isBlank()) return false
+    val withoutScheme = candidate.substringAfter("://", candidate)
+    val hostPort = withoutScheme.substringBefore('/')
+    val host = if (hostPort.startsWith("[")) {
+        hostPort.substringAfter('[').substringBefore(']').lowercase()
+    } else {
+        hostPort.substringBefore(':').lowercase()
+    }
+    if (host.isBlank()) return false
+    if (host == "localhost" || host == "::1" || host == "10.0.2.2" || host.endsWith(".local")) {
+        return true
+    }
+    if (host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
+        return true
+    }
+    val octets = host.split('.')
+    if (octets.size == 4) {
+        val a = octets[0].toIntOrNull()
+        val b = octets[1].toIntOrNull()
+        val c = octets[2].toIntOrNull()
+        val d = octets[3].toIntOrNull()
+        if (a != null && b != null && c != null && d != null &&
+            a in 0..255 && b in 0..255 && c in 0..255 && d in 0..255
+        ) {
+            return a == 10 ||
+                a == 127 ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 169 && b == 254)
+        }
+    }
+    return false
+}
+
 /** True when [url] uses HTTPS, or HTTP exclusively to a local loopback/emulator development host. */
 fun isSecureOrLocalUrl(url: String): Boolean {
     val trimmed = url.trim()

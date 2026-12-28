@@ -4,7 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.server.InstitutionBrandConfig
+import com.example.myapplication.server.isLocalNetworkUrl
 import com.example.myapplication.ui.portal.RecurringClassSeries
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class CalendarEventSpec(
     val title: String,
@@ -248,6 +251,14 @@ sealed interface UpdateApkInspection {
 interface PlatformActions {
     fun isNetworkAvailable(): Boolean = true
 
+    /** True when local network access (Android 17+ `ACCESS_LOCAL_NETWORK`) is permitted. */
+    fun hasLocalNetworkPermission(): Boolean = true
+
+    /** Requests Android 17+ `ACCESS_LOCAL_NETWORK` permission when needed. */
+    fun requestLocalNetworkPermission(onResult: (Boolean) -> Unit) {
+        onResult(true)
+    }
+
     fun shareText(title: String, body: String)
     fun copyToClipboard(label: String, text: String)
     fun openEmail(email: String, subject: String = "", body: String = "")
@@ -476,3 +487,17 @@ interface PlatformActions {
 
 @Composable
 expect fun rememberPlatformActions(): PlatformActions
+
+/**
+ * Ensures local network access permission (Android 17+ `ACCESS_LOCAL_NETWORK`) is granted when
+ * [rawUrl] targets `10.0.2.2`, a private LAN IP, or `.local` host. Public internet hosts return
+ * `true` immediately without prompting.
+ */
+suspend fun PlatformActions.ensureLocalNetworkAccess(rawUrl: String): Boolean {
+    if (!isLocalNetworkUrl(rawUrl) || hasLocalNetworkPermission()) return true
+    return suspendCancellableCoroutine { cont ->
+        requestLocalNetworkPermission { granted ->
+            if (cont.isActive) cont.resume(granted)
+        }
+    }
+}

@@ -74,6 +74,7 @@ import com.example.myapplication.ui.components.KoButton
 import com.example.myapplication.ui.components.KoButtonSize
 import com.example.myapplication.ui.components.KoButtonVariant
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.ensureLocalNetworkAccess
 import com.example.myapplication.ui.probeKoAkademyServer
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.theme.pressScale
@@ -403,6 +404,12 @@ fun FindSchoolScreen(
         feedback = null
         isError = false
         scope.launch {
+            if (!platformActions.ensureLocalNetworkAccess(clean)) {
+                probing = false
+                feedback = "Local network access is required to connect to $clean. Allow Nearby devices permission in Android Settings and try again."
+                isError = true
+                return@launch
+            }
             when (val result = probeKoAkademyServer(clean, fallbackBrand)) {
                 is ServerProbeResult.Success -> {
                     val prepared = onPrepareInstitution(result.config)

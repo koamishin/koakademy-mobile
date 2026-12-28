@@ -125,6 +125,7 @@ private class AndroidPlatformActions(
     private val context: Context,
     private val onRequestNotificationPermission: ((Boolean) -> Unit) -> Unit,
     private val onRequestCalendarPermission: ((Boolean) -> Unit) -> Unit,
+    private val onRequestLocalNetworkPermission: ((Boolean) -> Unit) -> Unit,
     private val onRequestDeviceCredentialConfirm: (Intent, () -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchVoiceInput: (Intent, (String) -> Unit, (String) -> Unit) -> Unit,
     private val onLaunchPhotoCapture: (Uri, String, (String) -> Unit, (String) -> Unit) -> Unit,
@@ -132,6 +133,21 @@ private class AndroidPlatformActions(
 ) : PlatformActions {
 
     private val activity: Activity? get() = context.findActivity()
+
+    override fun hasLocalNetworkPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    override fun requestLocalNetworkPermission(onResult: (Boolean) -> Unit) {
+        if (hasLocalNetworkPermission()) {
+            onResult(true)
+        } else {
+            onRequestLocalNetworkPermission(onResult)
+        }
+    }
 
     override fun isNetworkAvailable(): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -2080,6 +2096,7 @@ actual fun rememberPlatformActions(): PlatformActions {
     val context = LocalContext.current
     var pendingPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingCalendarPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var pendingLocalNetworkPermissionCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingCredentialCallbacks by remember { mutableStateOf<Pair<() -> Unit, (String) -> Unit>?>(null) }
     var pendingVoiceCallbacks by remember { mutableStateOf<Pair<(String) -> Unit, (String) -> Unit>?>(null) }
     var pendingPhotoCallbacks by remember { mutableStateOf<Triple<String, (String) -> Unit, (String) -> Unit>?>(null) }
@@ -2090,6 +2107,13 @@ actual fun rememberPlatformActions(): PlatformActions {
     ) { granted ->
         pendingPermissionCallback?.invoke(granted)
         pendingPermissionCallback = null
+    }
+
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        pendingLocalNetworkPermissionCallback?.invoke(granted)
+        pendingLocalNetworkPermissionCallback = null
     }
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
@@ -2151,7 +2175,7 @@ actual fun rememberPlatformActions(): PlatformActions {
         )
     }
 
-    return remember(context, permissionLauncher, calendarPermissionLauncher, credentialLauncher, voiceLauncher, photoLauncher) {
+    return remember(context, permissionLauncher, localNetworkPermissionLauncher, calendarPermissionLauncher, credentialLauncher, voiceLauncher, photoLauncher) {
         AndroidPlatformActions(
             context = context,
             onRequestNotificationPermission = { callback ->
@@ -2170,6 +2194,14 @@ actual fun rememberPlatformActions(): PlatformActions {
                         Manifest.permission.WRITE_CALENDAR,
                     ),
                 )
+            },
+            onRequestLocalNetworkPermission = { callback ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                    pendingLocalNetworkPermissionCallback = callback
+                    localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                } else {
+                    callback(true)
+                }
             },
             onRequestDeviceCredentialConfirm = { intent, onSuccess, onError ->
                 pendingCredentialCallbacks = onSuccess to onError

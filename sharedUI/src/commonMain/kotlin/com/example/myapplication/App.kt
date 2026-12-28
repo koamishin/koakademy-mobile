@@ -33,6 +33,7 @@ import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.WhiteLabelBrand
+import com.example.myapplication.server.isLocalNetworkUrl
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.server.saveInstitutionConfig
 import com.example.myapplication.ui.KoApiResult
@@ -41,6 +42,7 @@ import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.PlatformBackgroundRelockEffect
 import com.example.myapplication.ui.PortalSyncState
+import com.example.myapplication.ui.ensureLocalNetworkAccess
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
 import com.example.myapplication.ui.configureKoClientIdentity
@@ -227,6 +229,11 @@ fun App(
 
     LaunchedEffect(institution) {
         platformActions.applyInstitutionAppIdentity(institution, updateLauncherIcon = false)
+        if (!institution.isDemo && isLocalNetworkUrl(institution.serverUrl) && !platformActions.hasLocalNetworkPermission()) {
+            if (platformActions.ensureLocalNetworkAccess(institution.serverUrl)) {
+                manualSyncNonce++
+            }
+        }
     }
 
     LaunchedEffect(pendingConnectUrl) {
