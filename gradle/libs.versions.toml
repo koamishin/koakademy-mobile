@@ -20,10 +20,12 @@ androidx-credentials = "1.5.0"
 googleid = "1.1.1"
 androidx-camera = "1.4.2"
 mlkit-barcode-scanning = "17.3.0"
+zxing = "3.5.3"
 firebase-messaging = "24.1.1"
 google-services = "4.4.2"
 
 [libraries]
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "androidx-camera" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidx-camera" }

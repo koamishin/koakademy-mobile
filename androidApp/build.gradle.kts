@@ -3,10 +3,19 @@ import java.net.URI
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+buildscript {
+    if (!providers.gradleProperty("fdroid").map(String::toBooleanStrict).orElse(false).get()) {
+        repositories { google(); mavenCentral() }
+        dependencies { classpath("com.google.gms:google-services:4.4.2") }
+    }
+}
+
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
 }
+
+val fdroidBuild = providers.gradleProperty("fdroid").map(String::toBooleanStrict).orElse(false).get()
 
 val brandProps = Properties().apply {
     val customPath = project.findProperty("brandFile")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
@@ -54,7 +63,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
-    implementation(libs.firebase.messaging)
+    if (!fdroidBuild) implementation(libs.firebase.messaging)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -83,7 +92,7 @@ android {
     val brandGoogleServicesFile = brandPathProp("brand.googleServicesJson", "brandGoogleServicesJson")
         ?.takeIf { it.exists() }
     val defaultGoogleServicesFile = file("google-services.json")
-    if (brandGoogleServicesFile != null && brandGoogleServicesFile.canonicalPath != defaultGoogleServicesFile.canonicalPath) {
+    if (!fdroidBuild && brandGoogleServicesFile != null && brandGoogleServicesFile.canonicalPath != defaultGoogleServicesFile.canonicalPath) {
         brandGoogleServicesFile.copyTo(defaultGoogleServicesFile, overwrite = true)
     }
     val brandVersionCode = (project.findProperty("brandVersionCode")?.toString()?.trim()?.toIntOrNull())
@@ -144,20 +153,32 @@ android {
         buildConfigField("String", "BRAND_SUPPORT_EMAIL", quoteJavaString(brandSupportEmail))
         buildConfigField("String", "BRAND_SUPPORT_PHONE", quoteJavaString(brandSupportPhone))
         buildConfigField("String", "BRAND_UPDATE_REPO", quoteJavaString(brandUpdateRepo))
-        buildConfigField("String", "BRAND_FIREBASE_APP_ID", quoteJavaString(brandFirebaseAppId))
-        buildConfigField("String", "BRAND_FIREBASE_API_KEY", quoteJavaString(brandFirebaseApiKey))
-        buildConfigField("String", "BRAND_FIREBASE_PROJECT_ID", quoteJavaString(brandFirebaseProjectId))
-        buildConfigField("String", "BRAND_FIREBASE_SENDER_ID", quoteJavaString(brandFirebaseSenderId))
+        buildConfigField("String", "BRAND_FIREBASE_APP_ID", quoteJavaString(if (fdroidBuild) "" else brandFirebaseAppId))
+        buildConfigField("String", "BRAND_FIREBASE_API_KEY", quoteJavaString(if (fdroidBuild) "" else brandFirebaseApiKey))
+        buildConfigField("String", "BRAND_FIREBASE_PROJECT_ID", quoteJavaString(if (fdroidBuild) "" else brandFirebaseProjectId))
+        buildConfigField("String", "BRAND_FIREBASE_SENDER_ID", quoteJavaString(if (fdroidBuild) "" else brandFirebaseSenderId))
     }
     flavorDimensions += "distribution"
     productFlavors {
-        create("direct") {
-            dimension = "distribution"
-            buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "true")
+        if (fdroidBuild) {
+            create("fdroid") {
+                dimension = "distribution"
+                buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "false")
+            }
+        } else {
+            create("direct") {
+                dimension = "distribution"
+                buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "true")
+            }
+            create("play") {
+                dimension = "distribution"
+                buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "false")
+            }
         }
-        create("play") {
-            dimension = "distribution"
-            buildConfigField("boolean", "ENABLE_IN_APP_SELF_UPDATE", "false")
+    }
+    if (!fdroidBuild) {
+        listOf("direct", "play").forEach { flavor ->
+            sourceSets.getByName(flavor).kotlin.directories.add("src/google/kotlin")
         }
     }
     packaging {
@@ -188,6 +209,6 @@ android {
     }
 }
 
-if (file("google-services.json").exists()) {
+if (!fdroidBuild && file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }

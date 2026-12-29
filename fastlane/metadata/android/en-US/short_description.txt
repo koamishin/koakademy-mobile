@@ -1,0 +1,1 @@
+Self-hosted academic portal for students, faculty and school staff.

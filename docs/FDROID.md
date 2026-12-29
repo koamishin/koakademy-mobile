@@ -1,0 +1,80 @@
+# F-Droid distribution
+
+KoAkademy Mobile can connect to a compatible, self-hosted institution without a central account or Google Play Services. The F-Droid variant is a packaging target; inclusion in the main F-Droid repository has not yet been approved.
+
+## Build from source
+
+Use the committed Gradle wrapper, an OpenJDK 17 (or compatible) toolchain, and the Android SDK version pinned in `gradle/libs.versions.toml`. Install the SDK/platform and its build tools. No Android keystore, Firebase project, API key or brand secrets are required for the unsigned build:
+
+```sh
+./gradlew -Pfdroid=true :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleFdroidRelease
+```
+
+The unsigned APK is in `androidApp/build/outputs/apk/fdroid/release/`.
+Use `assembleFdroidDebug` for local device testing. The `fdroid` property selects the free-software Android sources in both the app and KMP library; it makes only the `fdroid` distribution available in that invocation, preventing accidentally building a Play/direct variant against the wrong library. Without it the existing `direct` and `play` variants work as before.
+
+## What's different
+
+| Capability | F-Droid |
+|---|---|
+| Student and faculty portals, manual server selection, school branding, preview campus | Same shared code |
+| QR and campus ID barcode scanning | CameraX + free-software ZXing decoder; offline |
+| Reminders and notifications | Local reminders; optional self-hosted polling/ntfy; no FCM service or registration token |
+| Native passkeys | Android 14+ with a compatible installed credential provider and correct server package/signing-certificate association |
+| Sign-in | Password and any server-configured alternate methods; existing external browser OAuth flow where enabled; no native Google ID token SDK. Do not weaken server MFA. |
+| Updates | F-Droid handles app updates; no in-app APK installation permission or direct updater |
+
+Native passkey-only accounts need a compatible provider; do not infer that a password fallback can bypass a required second factor. If the device or institution does not support the native ceremony, use the web portal or another institution-approved authentication method. Test authentication and scanning on a real device without GMS before proposing inclusion.
+
+## Verify the candidate
+
+CI builds both standard variants and an unsigned F-Droid release, runs FOSS-specific barcode tests and checks the resolved Android runtime dependencies and resulting APK/manifest. A source-level dependency list alone is not enough: use the official F-Droid scanner and build process on the exact release tag.
+
+```sh
+./gradlew -Pfdroid=true :androidApp:dependencies --configuration fdroidReleaseRuntimeClasspath
+fdroid lint com.koamishin.koakademy
+fdroid scanner com.koamishin.koakademy
+fdroid build --test --force com.koamishin.koakademy
+```
+
+Run the last three commands in a checkout of fdroiddata containing the candidate metadata, not this app checkout. F-Droid's environment must support the pinned SDK/Gradle/Kotlin versions. A CI success is not an F-Droid acceptance or proof of reproducibility.
+
+## Signing and publication
+
+Prefer a reproducible developer-signed release. The package is `com.koamishin.koakademy`; the developer signing key must be the **generic KoAkademy** release key, not any school's white-label key. Never export a private key into fdroiddata. F-Droid can verify reproducible upstream APKs and apply their existing signature; otherwise F-Droid signs with its own key. A different signing certificate requires a fresh install or a separate app ID and updated server Digital Asset Links; it cannot transparently update an existing APK signed by a different key.
+
+Do not publish a F-Droid APK alongside GitHub direct APKs under an ambiguous name: the direct updater must never select the F-Droid artifact. Establish reproducibility and a precise download URL/name first.
+
+## Metadata handoff
+
+The Fastlane English listing in `fastlane/metadata/android/en-US` describes the generic app. After a new tag containing this variant is published, prepare a merge request to [fdroiddata](https://gitlab.com/fdroid/fdroiddata) using the template below. Substitute the **new** release version/tag and version code, verify `Repo` and any source assets, and determine scanner/build requirements in F-Droid's actual toolchain. The current v0.5.33 tag predates this flavor; it must not be submitted as if it contains these changes.
+
+```yaml
+Categories:
+  - Science & Education
+License: AGPL-3.0-or-later
+SourceCode: https://github.com/koamishin/koakademy-mobile
+IssueTracker: https://github.com/koamishin/koakademy-mobile/issues
+
+RepoType: git
+Repo: https://github.com/koamishin/koakademy-mobile.git
+
+Builds:
+  - versionName: <next-tag-without-v>
+    versionCode: <next-version-code>
+    commit: <exact-tag-or-commit>
+    subdir: androidApp
+    gradle:
+      - fdroid
+    gradleprops:
+      - fdroid=true
+
+AutoUpdateMode: None
+UpdateCheckMode: Tags
+CurrentVersion: <next-version-name>
+CurrentVersionCode: <next-version-code>
+```
+
+This is a starting recipe, not submission-ready verified metadata. Confirm the F-Droid build server can resolve only permitted dependencies; do not skip or suppress scanner findings to make a build pass. If signed reproducible APKs are used, add the verified `Binaries` URL pattern and `AllowedAPKSigningKeys` per the F-Droid documentation before enabling updates. Verify that public-development/real-user eligibility is met and document distribution differences honestly.
+
+References: [Inclusion Policy](https://f-droid.org/docs/Inclusion_Policy/), [Submitting Quick Start](https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/), [Reproducible Builds](https://f-droid.org/docs/Reproducible_Builds/).

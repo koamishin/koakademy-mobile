@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+val fdroidBuild = providers.gradleProperty("fdroid").map(String::toBooleanStrict).orElse(false).get()
+
 kotlin {
     android {
        namespace = "com.example.myapplication.sharedUI"
@@ -28,21 +30,30 @@ kotlin {
        }
     }
     sourceSets {
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-            implementation(libs.androidx.activity.compose)
-            implementation(libs.androidx.core.ktx)
-            // Native Credential Manager: passkeys + Sign in with Google.
-            implementation(libs.androidx.credentials)
-            implementation(libs.androidx.credentials.playServicesAuth)
-            implementation(libs.googleid)
-            // Native in-app CameraX + bundled ML Kit QR & 1D/2D barcode scanning.
-            implementation(libs.androidx.camera.core)
-            implementation(libs.androidx.camera.camera2)
-            implementation(libs.androidx.camera.lifecycle)
-            implementation(libs.androidx.camera.view)
-            implementation(libs.mlkit.barcode.scanning)
+        androidMain {
+            kotlin.srcDir(if (fdroidBuild) "src/androidFoss/kotlin" else "src/androidGoogle/kotlin")
+            dependencies {
+                implementation(libs.compose.uiToolingPreview)
+                implementation(libs.compose.uiTooling)
+                implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.core.ktx)
+                // Native Credential Manager: passkeys + Sign in with Google.
+                implementation(libs.androidx.credentials)
+                if (!fdroidBuild) {
+                    implementation(libs.androidx.credentials.playServicesAuth)
+                    implementation(libs.googleid)
+                }
+                // CameraX with distribution-specific offline QR/1D/2D decoder.
+                implementation(libs.androidx.camera.core)
+                implementation(libs.androidx.camera.camera2)
+                implementation(libs.androidx.camera.lifecycle)
+                implementation(libs.androidx.camera.view)
+                if (fdroidBuild) implementation(libs.zxing.core)
+                else implementation(libs.mlkit.barcode.scanning)
+            }
+        }
+        if (fdroidBuild) {
+            getByName("androidHostTest").kotlin.srcDir("src/androidFossHostTest/kotlin")
         }
         commonMain.dependencies {
             api(project(":sharedLogic"))
