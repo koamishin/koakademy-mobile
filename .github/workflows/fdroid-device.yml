@@ -30,8 +30,13 @@ jobs:
           set -euo pipefail
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager --install "emulator" "platform-tools" "system-images;android-35;default;x86_64"
-          echo no | avdmanager create avd --force --name koakademy-fdroid --package "system-images;android-35;default;x86_64" --device pixel_6
+          mkdir -p fdroid-device-evidence
+          SDK_BIN="$ANDROID_HOME/cmdline-tools/latest/bin"
+          test -x "$SDK_BIN/sdkmanager"
+          test -x "$SDK_BIN/avdmanager"
+          "$SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --install "emulator" "platform-tools" "system-images;android-35;default;x86_64" 2>&1 | tee fdroid-device-evidence/sdk-install.log
+          "$SDK_BIN/avdmanager" create avd --force --name koakademy-fdroid --package "system-images;android-35;default;x86_64" --device pixel_6 <<< no
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Boot, sign with disposable test key and exercise UI
         shell: bash
         run: |
