@@ -7,6 +7,18 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.34] - 2026-12-30
+
+### What's New
+- **expressive-widgets**: Added **Material 3 Expressive Role-Exclusive Android Home Screen Widgets** (`ce3512b`)
+  - **Dynamic Role-Scoped Widget Picker**: Automatically enables only the widgets matching the signed-in account's role (Student, Faculty, or Admin) alongside the universal role-adaptive Today widget, with interactive per-instance style selection via `WidgetStyleConfigActivity`
+  - **Student Tuition (3 Expressive Styles) & Weekly Schedule**: Introduces **Minimalism**, **Detailed**, and **Visualizing** tuition layouts plus a weather-style **Weekly Schedule** widget showing weekdays and today's classes with direct deep-linking to each class workspace or the Schedule tab
+  - **Faculty & Admin Productivity Widgets**: Adds Faculty Desk, Schedule & Queue, and Quick Dock widgets plus Admin Campus Summary, Operations, and Quick Dock widgets with midnight rollover updates, cold-start process initialization (`KoAkademyApplication`), and full Biometric Privacy Lock masking
+- **productivity-platform**: Added **Tier 0–2 Student, Faculty, and Admin Productivity Workflows** and **Material 3 Expressive Visual Polish** (`4d34463`)
+  - **Faculty & Student Workflows**: Wires live Faculty Attendance roll-call (6-digit QR check-in codes and excuse attachment viewer), Student/Faculty **AI Copilot**, Student self-service **Add/Drop Load Changes & Waitlists**, **Guardian Companion** share links, Android Share-Target (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`) direct assignment submission, and receipt metadata parsing
+  - **Admin Operations**: Adds Role Desks, Enrollment Pipeline, Waitlists, Load Changes, Export Jobs, Duplicate Student Merge, Batch Approvals, and Global Search integrations
+  - **Realtime, Hardening & Expressive Polish**: Adds notification shade `RemoteInput` public/private replies, per-category push preferences & quiet-hours gating, offline mutation queue concurrency & email-change reauth hardening, Summer Term & Sunday schedule fixes, and Material 3 Expressive sheet upgrades (`KoBentoTile`, organic `MaterialShapes` medallions, `LinearWavyProgressIndicator`) while maintaining full F-Droid FOSS flavor compatibility
+
 ## [v0.5.33] - 2026-12-28
 
 ### What's New
