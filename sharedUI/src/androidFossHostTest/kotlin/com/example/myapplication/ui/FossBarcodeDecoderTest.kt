@@ -1,12 +1,9 @@
 package com.example.myapplication.ui
 
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.MultiFormatWriter
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -37,14 +34,12 @@ class FossBarcodeDecoderTest {
             }
             for (rotation in listOf(0, 90, 180, 270)) {
                 val frame = rotateLuminance(pixels, matrix.width, matrix.height, rotation)
-                val source = PlanarYUVLuminanceSource(
-                    frame.bytes, frame.width, frame.height, 0, 0, frame.width, frame.height, false,
-                )
-                val result = MultiFormatReader().decode(
-                    BinaryBitmap(HybridBinarizer(source)), mapOf(DecodeHintType.TRY_HARDER to true),
-                )
-                assertEquals(payload, result.text)
-                assertEquals(format, result.barcodeFormat)
+                val reader = MultiFormatReader().apply {
+                    setHints(mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.ALSO_INVERTED to true))
+                }
+                val result = decodeLuminance(reader, frame)
+                assertEquals(payload, result?.rawValue)
+                assertEquals(if (format == BarcodeFormat.QR_CODE) "QR Code" else "Code 128", result?.formatLabel)
             }
         }
     }
