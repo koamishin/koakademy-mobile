@@ -28,7 +28,6 @@ import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.PortalRole
 import com.example.myapplication.portal.PushDeepLinkTarget
-import com.example.myapplication.portal.SampleAdminPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentPortalData
 import com.example.myapplication.server.InstitutionBrandConfig
@@ -39,6 +38,7 @@ import com.example.myapplication.server.saveInstitutionConfig
 import com.example.myapplication.ui.KoApiResult
 import com.example.myapplication.ui.KoLoginResult
 import com.example.myapplication.ui.KoPortalSyncResult
+import com.example.myapplication.ui.KoWidgetBridge
 import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.PlatformBackgroundRelockEffect
 import com.example.myapplication.ui.PortalSyncState
@@ -275,6 +275,8 @@ fun App(
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
             preferences.cachedAdminPortalJson = null
+            preferences.cachedStudentDueSoonJson = null
+            preferences.cachedNotificationSummaryJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
             preferences.calendarSyncedTermKey = null
@@ -316,6 +318,7 @@ fun App(
             )
             onStatus("Previewing \"${selected.name}\" for this session")
         }
+        KoWidgetBridge.refreshAll()
     }
 
     SideEffect {
@@ -341,6 +344,19 @@ fun App(
             is Destination.Home -> d.account
             is Destination.Profile -> d.account
             else -> null
+        }
+        val activeResolvedRole: PortalRole? = remember(activeAccountId, liveAccount, institution.isDemo, authToken) {
+            val signedIn = activeAccountId ?: return@remember null
+            val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+            if (isLive) {
+                (liveAccount ?: PortalDirectory.resolve(signedIn)).role
+            } else {
+                PortalDirectory.resolve(signedIn).role
+            }
+        }
+        LaunchedEffect(activeResolvedRole) {
+            KoWidgetBridge.syncRole(activeResolvedRole)
+            KoWidgetBridge.refreshAll()
         }
         val portalState = remember(activeAccountId) { PortalSessionState() }
 
@@ -443,6 +459,8 @@ fun App(
                             preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.syncRole(res.account.role)
+                            KoWidgetBridge.refreshAll()
                             syncState = if (offlineOnlyMode) {
                                 PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
                             } else {
@@ -476,6 +494,8 @@ fun App(
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.syncRole(res.account.role)
+                            KoWidgetBridge.refreshAll()
                             syncState = if (offlineOnlyMode) {
                                 PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
                             } else {
@@ -506,6 +526,8 @@ fun App(
                             preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.syncRole(res.account.role)
+                            KoWidgetBridge.refreshAll()
                             syncState = if (offlineOnlyMode) {
                                 PortalSyncState.OfflineCached(res.syncedAt, "Updated · Offline mode active")
                             } else {
@@ -555,6 +577,7 @@ fun App(
                             preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.refreshAll()
                             syncState = PortalSyncState.Synced(res.syncedAt)
                         }
                         else -> Unit
@@ -571,6 +594,7 @@ fun App(
                             preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.refreshAll()
                             syncState = PortalSyncState.Synced(res.syncedAt)
                         }
                         else -> Unit
@@ -585,6 +609,7 @@ fun App(
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
+                            KoWidgetBridge.refreshAll()
                             syncState = PortalSyncState.Synced(res.syncedAt)
                         }
                         else -> Unit
@@ -649,6 +674,8 @@ fun App(
             preferences.cachedStudentPortalJson = null
             preferences.cachedFacultyPortalJson = null
             preferences.cachedAdminPortalJson = null
+            preferences.cachedStudentDueSoonJson = null
+            preferences.cachedNotificationSummaryJson = null
             preferences.cachedPortalEtag = null
             preferences.lastSyncedAt = null
             preferences.calendarSyncedTermKey = null
@@ -669,6 +696,8 @@ fun App(
             manualSyncNonce = 0
             syncState = PortalSyncState.Demo
             session.signOut()
+            KoWidgetBridge.syncRole(null)
+            KoWidgetBridge.refreshAll()
         }
 
         // A magic link or social callback opened while already signed in is stale; drop it.
@@ -728,12 +757,18 @@ fun App(
                         preferences.cachedAccountJson = null
                         preferences.cachedStudentPortalJson = null
                         preferences.cachedFacultyPortalJson = null
+                        preferences.cachedAdminPortalJson = null
+                        preferences.cachedStudentDueSoonJson = null
+                        preferences.cachedNotificationSummaryJson = null
                         authToken = null
                         liveAccount = null
                         liveStudentData = null
                         liveFacultyData = null
+                        liveAdminData = null
                         syncState = PortalSyncState.Demo
                         session.signIn(accountId)
+                        KoWidgetBridge.syncRole(PortalDirectory.resolve(accountId).role)
+                        KoWidgetBridge.refreshAll()
                     },
                     onLiveSignIn = { result ->
                         val previousAccount = preferences.signedInAccount
@@ -746,6 +781,8 @@ fun App(
                             preferences.cachedStudentPortalJson = null
                             preferences.cachedFacultyPortalJson = null
                             preferences.cachedAdminPortalJson = null
+                            preferences.cachedStudentDueSoonJson = null
+                            preferences.cachedNotificationSummaryJson = null
                             preferences.cachedPortalEtag = null
                             preferences.lastSyncedAt = null
                             platformActions.clearSensitiveFileCaches()
@@ -759,6 +796,8 @@ fun App(
                         syncState = PortalSyncState.Syncing
                         manualSyncNonce++
                         session.signIn(result.account.id)
+                        KoWidgetBridge.syncRole(result.account.role)
+                        KoWidgetBridge.refreshAll()
                     },
                 )
 
@@ -783,11 +822,7 @@ fun App(
                     }
                     val activeAdminOverride: AdminPortalData? = when {
                         liveAdminData != null -> liveAdminData
-                        isLiveSession -> SampleAdminPortal.copy(
-                            office = institution.name,
-                            serverHealthLabel = "Syncing campus data…",
-                            approvals = emptyList(),
-                        )
+                        isLiveSession -> emptyLoadingAdminPortal(institution.name)
                         else -> null
                     }
                     PortalScreen(
@@ -801,6 +836,7 @@ fun App(
                             preferences.biometricLockEnabled = enabled
                             biometricLockEnabled = enabled
                             if (!enabled) portalState.sensitiveAreaUnlocked = false
+                            KoWidgetBridge.refreshAll()
                         },
                         studentData = activeStudentData,
                         facultyDataOverride = activeFacultyOverride,
@@ -841,6 +877,11 @@ fun App(
                 }
 
                 is Destination.Profile -> {
+                    LaunchedEffect(pendingPushTarget) {
+                        if (pendingPushTarget != null) {
+                            session.closeProfile(destination.account)
+                        }
+                    }
                     val isLiveSession = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
                     val resolvedAccount = remember(destination.account, liveAccount, isLiveSession) {
                         if (isLiveSession) {
@@ -859,11 +900,13 @@ fun App(
                         onThemePreferenceChange = { chosen ->
                             preferences.themePreference = chosen
                             themePreference = chosen
+                            KoWidgetBridge.refreshAll()
                         },
                         appTheme = appTheme,
                         onAppThemeChange = { chosen ->
                             preferences.appTheme = chosen
                             appTheme = chosen
+                            KoWidgetBridge.refreshAll()
                         },
                         biometricLockEnabled = biometricLockEnabled,
                         sensitiveAreaUnlocked = portalState.sensitiveAreaUnlocked,
@@ -872,6 +915,7 @@ fun App(
                             preferences.biometricLockEnabled = enabled
                             biometricLockEnabled = enabled
                             if (!enabled) portalState.sensitiveAreaUnlocked = false
+                            KoWidgetBridge.refreshAll()
                         },
                         offlineOnlyMode = offlineOnlyMode,
                         onOfflineModeChange = { enabled ->
@@ -880,6 +924,7 @@ fun App(
                             if (enabled) {
                                 manualSyncNonce = 0
                             }
+                            KoWidgetBridge.refreshAll()
                         },
                         lastSyncedAt = lastSyncedAt,
                         onSyncNow = { manualSyncNonce++ },
@@ -957,6 +1002,22 @@ private fun emptyLoadingFacultyPortal(institutionName: String): FacultyPortalDat
     gradingQueue = emptyList(),
     messages = emptyList(),
     deadlines = emptyList(),
+)
+
+private fun emptyLoadingAdminPortal(institutionName: String): AdminPortalData = AdminPortalData(
+    term = "Syncing campus term…",
+    office = institutionName,
+    activeStudents = 0,
+    activeFaculty = 0,
+    activeClasses = 0,
+    gateCheckInsToday = 0,
+    collectionRatePercent = 0,
+    serverHealthLabel = "Syncing campus data…",
+    approvals = emptyList(),
+    recentBroadcasts = emptyList(),
+    keyContacts = emptyList(),
+    staffRole = "staff",
+    permissions = emptySet(),
 )
 
 @Preview(name = "First start")

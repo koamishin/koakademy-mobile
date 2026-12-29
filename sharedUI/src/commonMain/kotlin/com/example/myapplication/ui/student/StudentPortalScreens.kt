@@ -1313,6 +1313,9 @@ fun StudentScheduleScreen(
     isLiveSession: Boolean = false,
     preferences: AppPreferences = remember { InMemoryAppPreferences() },
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    selectedScheduleDayOverride: ClassDay? = null,
+    selectedScheduleCourseCode: String? = null,
+    onConsumeScheduleOverride: () -> Unit = {},
     onOpenClassWorkspace: (Long, Long?) -> Unit = { _, _ -> },
 ) {
     val platformActions = rememberPlatformActions()
@@ -1323,6 +1326,19 @@ fun StudentScheduleScreen(
     var selectedCourseCode by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalendarSyncSheet by remember { mutableStateOf(false) }
     var syncStatusVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(selectedScheduleDayOverride, selectedScheduleCourseCode) {
+        if (selectedScheduleDayOverride != null || !selectedScheduleCourseCode.isNullOrBlank()) {
+            selectedScheduleDayOverride?.let { day ->
+                mode = StudentScheduleMode.Day
+                selectedDayName = day.name
+            }
+            selectedScheduleCourseCode?.takeIf { it.isNotBlank() }?.let { code ->
+                selectedCourseCode = code
+            }
+            onConsumeScheduleOverride()
+        }
+    }
 
     val selectedDay = ClassDay.entries.firstOrNull { it.name == selectedDayName } ?: data.today
     val sessions = data.sessionsFor(selectedDay)

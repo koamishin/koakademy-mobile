@@ -1,24 +1,32 @@
 package com.example.myapplication.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
-import androidx.glance.action.actionStartActivity
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -27,62 +35,86 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import com.example.myapplication.MainActivity
-import com.example.myapplication.SharedPreferencesAppPreferences
-import com.example.myapplication.buildConfigWhiteLabelBrand
-import com.example.myapplication.portal.AdminPortalData
-import com.example.myapplication.portal.FacultyPortalData
-import com.example.myapplication.portal.PortalDirectory
-import com.example.myapplication.portal.PortalRole
-import com.example.myapplication.portal.SampleAdminPortal
-import com.example.myapplication.portal.SampleFacultyPortal
-import com.example.myapplication.portal.SampleStudentPortal
-import com.example.myapplication.portal.StudentPortalData
-import com.example.myapplication.server.loadInstitutionConfig
-import com.example.myapplication.ui.InstitutionIconStore
-import com.example.myapplication.ui.parseCachedAccount
-import com.example.myapplication.ui.parseCachedAdminPortal
-import com.example.myapplication.ui.parseCachedFacultyPortal
-import com.example.myapplication.ui.parseCachedStudentPortal
-import kotlin.math.roundToInt
+import com.example.myapplication.ui.theme.KoWidgetPalette
 
 /**
- * Android Home Screen Widget displaying the active role's next class, room, and key metric
- * (GWA & Tuition Balance for Students; Pending Grading & Unread Inbox for Faculty) alongside
- * the connected default institution's name.
+ * Universal role-adaptive `${brandAppName} · Today` widget crafted in Material 3 Expressive style:
+ * - `2×2` Compact: Iconic Pixel-style Scalloped Cookie Badge / Circular Gauge + next class
+ * - `4×2` Wide: Asymmetric Bento hero card + live circular ring or scallop badge + 3 elevated KPI tiles
+ * - `4×3` Tall: Adds crisp elevated preview cards (deadlines / ungraded sections / approvals)
  */
 class KoAkademyWidget : GlanceAppWidget() {
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val prefs = SharedPreferencesAppPreferences(context)
-        val accountId = prefs.signedInAccount
-        val account = if (accountId != null) {
-            parseCachedAccount(prefs.cachedAccountJson) ?: PortalDirectory.resolve(accountId)
-        } else {
-            null
-        }
-        val studentData = parseCachedStudentPortal(prefs.cachedStudentPortalJson) ?: SampleStudentPortal
-        val facultyData = parseCachedFacultyPortal(prefs.cachedFacultyPortalJson) ?: SampleFacultyPortal
-        val adminData = parseCachedAdminPortal(prefs.cachedAdminPortalJson) ?: SampleAdminPortal
-        val biometricLocked = prefs.biometricLockEnabled
-        val institution = prefs.loadInstitutionConfig(buildConfigWhiteLabelBrand())
-        val logoBitmap = InstitutionIconStore.loadCachedBitmap(context, institution.iconUrl)
+    companion object {
+        private val SIZE_COMPACT = DpSize(120.dp, 110.dp)
+        private val SIZE_WIDE = DpSize(250.dp, 110.dp)
+        private val SIZE_TALL = DpSize(250.dp, 190.dp)
+    }
 
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(SIZE_COMPACT, SIZE_WIDE, SIZE_TALL),
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
-            GlanceTheme {
-                WidgetCard(
-                    institutionName = institution.name,
-                    logoBitmap = logoBitmap,
-                    accountRole = account?.role,
-                    accountName = account?.name,
-                    studentData = studentData,
-                    facultyData = facultyData,
-                    adminData = adminData,
-                    biometricLocked = biometricLocked,
+            val prefs = currentState<Preferences>()
+            val refreshRev = prefs[KEY_WIDGET_REFRESH_REV] ?: 0L
+            val uiNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val bundle = remember(refreshRev, uiNight) {
+                KoWidgetManager.loadWidgetContextSnapshot(context)
+            }
+            val model = remember(bundle) {
+                WidgetSnapshotProjector.projectToday(bundle.snapshot)
+            }
+            val palette = remember(bundle, uiNight) {
+                WidgetVisuals.resolveEffectiveWidgetPalette(context, bundle)
+            }
+            val heroBadgeBitmap: Bitmap? = remember(model, palette) {
+                val heroProgress = model.progressFraction
+                if (!model.isSignedOut && !model.isSyncPending && model.heroStatValue.isNotBlank()) {
+                    if (heroProgress != null) {
+                        WidgetVisuals.renderCircularGaugeBitmap(
+                            fraction = heroProgress,
+                            centerValue = model.heroStatValue,
+                            centerUnit = model.heroStatUnit,
+                            activeColor = palette.primary,
+                            trackColor = palette.surface,
+                            textColor = palette.onPrimaryContainer,
+                            subTextColor = palette.primary,
+                            sizePx = 128,
+                        )
+                    } else {
+                        WidgetVisuals.renderExpressiveScallopBadge(
+                            value = model.heroStatValue,
+                            unit = model.heroStatUnit,
+                            fillColor = palette.primary,
+                            accentColor = palette.tertiary,
+                            textColor = palette.onPrimary,
+                            sizePx = 128,
+                        )
+                    }
+                } else {
+                    null
+                }
+            }
+
+            KoGlanceTheme(
+                appTheme = bundle.appTheme,
+                themePreference = bundle.themePreference,
+                schoolBrandHex = bundle.institution.primaryColorHex,
+            ) {
+                TodayWidgetContent(
+                    model = model,
+                    bundle = bundle,
+                    palette = palette,
+                    heroBadgeBitmap = heroBadgeBitmap,
+                    context = context,
                 )
             }
         }
@@ -90,245 +122,211 @@ class KoAkademyWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun WidgetCard(
-    institutionName: String,
-    logoBitmap: Bitmap?,
-    accountRole: PortalRole?,
-    accountName: String?,
-    studentData: StudentPortalData = SampleStudentPortal,
-    facultyData: FacultyPortalData = SampleFacultyPortal,
-    adminData: AdminPortalData = SampleAdminPortal,
-    biometricLocked: Boolean = false,
+private fun TodayWidgetContent(
+    model: TodayWidgetModel,
+    bundle: WidgetContextBundle,
+    palette: KoWidgetPalette,
+    heroBadgeBitmap: Bitmap?,
+    context: Context,
 ) {
+    val size = LocalSize.current
+    val isCompact = size.width < 200.dp
+    val isTall = size.height >= 175.dp
     val colors = GlanceTheme.colors
-    val headerPrefix = institutionName.ifBlank { "KoAkademy" }.uppercase()
+    val rootClick = model.primaryActionTarget?.let { widgetDeepLinkAction(context, it) }
+        ?: openAppAction(context)
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(22.dp)
-            .background(colors.surface)
-            .clickable(actionStartActivity<MainActivity>())
-            .padding(14.dp),
-        verticalAlignment = Alignment.Vertical.CenterVertically,
+            .appWidgetBackground()
+            .cornerRadius(28.dp)
+            .background(colors.widgetBackground)
+            .clickable(rootClick)
+            .padding(if (isCompact) 12.dp else 14.dp),
     ) {
-        when (accountRole) {
-            PortalRole.Student -> {
-                val next = studentData.sessionsFor(studentData.today).firstOrNull()
-                val gpa = studentData.formattedTermGwa ?: studentData.gpaOrNull?.let { g ->
-                    val scaled = (g * 100.0).roundToInt()
-                    "${scaled / 100}.${(scaled % 100).toString().padStart(2, '0')}"
-                } ?: "—"
-
-                WidgetHeaderRow(
-                    title = "$headerPrefix · UP NEXT (${studentData.today.short.uppercase()})",
-                    logoBitmap = logoBitmap,
-                    institutionName = institutionName,
-                    primaryColor = colors.primary,
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = if (next != null) {
-                        "${next.first.code} · ${next.first.title}"
-                    } else {
-                        "No classes today"
-                    },
-                    style = TextStyle(
-                        color = colors.onSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-                if (next != null) {
+        if (isCompact) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                if (heroBadgeBitmap != null) {
+                    Image(
+                        provider = ImageProvider(heroBadgeBitmap),
+                        contentDescription = model.heroStatValue,
+                        modifier = GlanceModifier.size(48.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                }
+                Column(modifier = GlanceModifier.defaultWeight()) {
                     Text(
-                        text = "${next.second.start} – ${next.second.end} · ${next.second.room}",
+                        text = model.headerTitle,
+                        style = TextStyle(
+                            color = colors.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = model.badgeLabel,
                         style = TextStyle(
                             color = colors.onSurfaceVariant,
-                            fontSize = 12.sp,
+                            fontSize = 10.sp,
                         ),
                         maxLines = 1,
                     )
                 }
-                Spacer(GlanceModifier.height(10.dp))
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    Text(
-                        text = if (biometricLocked) "GWA •••" else "GWA $gpa",
-                        style = TextStyle(
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
-                    Text(
-                        text = if (biometricLocked) "Bal Locked" else "Bal ${studentData.tuitionBalance}",
-                        style = TextStyle(
-                            color = colors.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                }
             }
-
-            PortalRole.Faculty -> {
-                val next = facultyData.sessionsFor(facultyData.today).firstOrNull()
-                WidgetHeaderRow(
-                    title = "$headerPrefix · TEACHING (${facultyData.today.short.uppercase()})",
-                    logoBitmap = logoBitmap,
-                    institutionName = institutionName,
-                    primaryColor = colors.primary,
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = if (next != null) {
-                        "${next.first.code} · ${next.first.title}"
-                    } else {
-                        "No sessions scheduled"
-                    },
-                    style = TextStyle(
-                        color = colors.onSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-                if (next != null) {
-                    Text(
-                        text = "${next.second.start} · ${next.second.room} · ${next.first.enrolled} students",
-                        style = TextStyle(
-                            color = colors.onSurfaceVariant,
-                            fontSize = 12.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(GlanceModifier.height(10.dp))
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    Text(
-                        text = "${facultyData.pendingGrading} to grade",
-                        style = TextStyle(
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
-                    Text(
-                        text = "${facultyData.unreadMessages} unread",
-                        style = TextStyle(
-                            color = colors.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                }
-            }
-
-            PortalRole.Admin -> {
-                WidgetHeaderRow(
-                    title = "$headerPrefix · ADMIN COMMAND",
-                    logoBitmap = logoBitmap,
-                    institutionName = institutionName,
-                    primaryColor = colors.primary,
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = "${adminData.pendingApprovalsCount + adminData.openTicketsCount} inbox items pending",
-                    style = TextStyle(
-                        color = colors.onSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-                Text(
-                    text = "${adminData.activeStudents} students · ${adminData.serverMetrics.onlineTotal} online now",
-                    style = TextStyle(
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(GlanceModifier.height(10.dp))
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    Text(
-                        text = "${adminData.urgentApprovalsCount + adminData.urgentTicketsCount} urgent",
-                        style = TextStyle(
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
-                    Text(
-                        text = "Tap to open Pulse",
-                        style = TextStyle(
-                            color = colors.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                }
-            }
-
-            null -> {
-                WidgetHeaderRow(
-                    title = headerPrefix,
-                    logoBitmap = logoBitmap,
-                    institutionName = institutionName,
-                    primaryColor = colors.primary,
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = accountName ?: "Open app to sign in",
-                    style = TextStyle(
-                        color = colors.onSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Text(
-                    text = "View today's schedule, grades, and tuition status.",
-                    style = TextStyle(
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    ),
-                    maxLines = 2,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WidgetHeaderRow(
-    title: String,
-    logoBitmap: Bitmap?,
-    institutionName: String,
-    primaryColor: ColorProvider,
-) {
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Vertical.CenterVertically,
-    ) {
-        if (logoBitmap != null) {
-            Image(
-                provider = ImageProvider(logoBitmap),
-                contentDescription = institutionName,
-                modifier = GlanceModifier.size(18.dp).cornerRadius(5.dp),
+            Spacer(GlanceModifier.height(6.dp))
+            Text(
+                text = model.heroTitle,
+                style = TextStyle(
+                    color = colors.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 2,
             )
-            Spacer(GlanceModifier.width(6.dp))
+            Spacer(GlanceModifier.height(2.dp))
+            Text(
+                text = model.heroSubtitle,
+                style = TextStyle(
+                    color = colors.onSurfaceVariant,
+                    fontSize = 10.sp,
+                ),
+                maxLines = 1,
+            )
+            return@Column
         }
-        Text(
-            text = title,
-            style = TextStyle(
-                color = primaryColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
+
+        WidgetHeaderBar(
+            title = model.headerTitle,
+            subtitle = model.headerSubtitle,
+            logoBitmap = bundle.logoBitmap,
+            shortCode = bundle.institution.shortCode,
+            badgeLabel = model.badgeLabel,
+            badgeTone = model.badgeTone,
+            showRefresh = !model.isSignedOut,
         )
+
+        Spacer(GlanceModifier.height(10.dp))
+
+        // Asymmetric Material 3 Expressive Bento Hero Card
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(22.dp)
+                .background(colors.primaryContainer)
+                .clickable(rootClick)
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.Vertical.CenterVertically,
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = model.heroEyebrow,
+                    style = TextStyle(
+                        color = colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.height(2.dp))
+                Text(
+                    text = model.heroTitle,
+                    style = TextStyle(
+                        color = colors.onPrimaryContainer,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.height(2.dp))
+                Text(
+                    text = model.heroSubtitle,
+                    style = TextStyle(
+                        color = colors.onPrimaryContainer,
+                        fontSize = 11.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            if (heroBadgeBitmap != null) {
+                Spacer(GlanceModifier.width(10.dp))
+                Image(
+                    provider = ImageProvider(heroBadgeBitmap),
+                    contentDescription = "${model.heroStatValue} ${model.heroStatUnit}",
+                    modifier = GlanceModifier.size(56.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+
+        if (model.metrics.isNotEmpty()) {
+            Spacer(GlanceModifier.height(9.dp))
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                model.metrics.take(3).forEachIndexed { idx, metric ->
+                    if (idx > 0) Spacer(GlanceModifier.width(7.dp))
+                    WidgetMetricTile(
+                        metric = metric,
+                        context = context,
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                }
+            }
+        }
+
+        if (isTall && model.previewRows.isNotEmpty()) {
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .padding(top = 9.dp),
+            ) {
+                model.previewRows.take(2).forEachIndexed { idx, row ->
+                    if (idx > 0) Spacer(GlanceModifier.height(6.dp))
+                    WidgetListRowCard(
+                        row = row,
+                        context = context,
+                        palette = palette,
+                    )
+                }
+            }
+        }
+
+        Spacer(GlanceModifier.defaultWeight())
+
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Vertical.CenterVertically,
+        ) {
+            Text(
+                text = model.footerLabel,
+                style = TextStyle(
+                    color = colors.onSurfaceVariant,
+                    fontSize = 10.sp,
+                ),
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
+            )
+            if (model.isPrivacyLocked) {
+                WidgetVectorIcon(
+                    iconKey = "lock",
+                    tint = colors.primary,
+                    size = 12.dp,
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(
+                    text = "Privacy lock",
+                    style = TextStyle(
+                        color = colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                )
+            }
+        }
     }
 }
 

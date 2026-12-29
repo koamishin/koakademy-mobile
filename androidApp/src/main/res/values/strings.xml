@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">KoAkademy</string>
+    <string name="widget_today_desc">Role-adaptive next class countdown, deadlines, and daily campus metrics.</string>
+    <string name="widget_student_study_desc">Student Study Planner with live class countdown, LMS deadlines, and timetable.</string>
+    <string name="widget_student_dock_desc">One-tap Student quick study dock and scannable Digital Campus ID pass.</string>
+    <string name="widget_faculty_desk_desc">Faculty Desk with teaching countdown, ungraded workload queue, and daily schedule.</string>
+    <string name="widget_faculty_dock_desc">One-tap Faculty teaching dock, grading progress bar, and Faculty ID pass.</string>
+    <string name="widget_admin_ops_desc">Permission-scoped Staff Operations widget with approval queues and campus pulse.</string>
+    <string name="widget_admin_dock_desc">One-tap Staff quick dock, Staff ID, and instant Campus Gate Scanner launchpad.</string>
+    <string name="widget_student_tuition_desc">Current semester tuition balance, installment milestones, and configurable Minimalism, Detailed, or Visualizing styles.</string>
+    <string name="widget_student_weekly_schedule_desc">Weather-style 7-day class forecast with live current and incoming classes plus direct class and day links.</string>
+    <string name="widget_faculty_schedule_queue_desc">Faculty teaching load strip, live class countdown, and prioritized section grading queue.</string>
+    <string name="widget_admin_campus_summary_desc">Permission-scoped campus enrollment funnel, tuition collection progress, and live campus summary.</string>
 </resources>

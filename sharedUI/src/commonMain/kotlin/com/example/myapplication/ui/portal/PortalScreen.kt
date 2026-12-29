@@ -70,6 +70,7 @@ import com.example.myapplication.portal.AdminPortalData
 import com.example.myapplication.portal.AdminScanTransactionType
 import com.example.myapplication.portal.AdminTicketReply
 import com.example.myapplication.portal.AdminTicketStatus
+import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.FieldIncidentReport
@@ -103,6 +104,12 @@ import com.example.myapplication.ui.KoJson
 import com.example.myapplication.ui.toJsonText
 import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.KoPusherRealtimeConfig
+import com.example.myapplication.ui.KoWidgetBridge
+import com.example.myapplication.ui.incrementLocalGateScanCounter
+import com.example.myapplication.ui.serializeNotificationSummaryCache
+import com.example.myapplication.ui.serializeStudentDueSoonCache
+import com.example.myapplication.widget.WidgetNoticeItem
+import com.example.myapplication.widget.WidgetNoticeSummary
 import com.example.myapplication.ui.LocalOfflineMutationQueue
 import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.NotificationSyncConfig
@@ -203,6 +210,18 @@ class PortalSessionState {
     val notifications = NotificationInboxState()
     var adminFocusedInboxKey by mutableStateOf<String?>(null)
     var studentFinanceOpenRequests by mutableStateOf(false)
+    var selectedScheduleDayOverride by mutableStateOf<ClassDay?>(null)
+    var selectedScheduleCourseCode by mutableStateOf<String?>(null)
+
+    fun applyScheduleDeepLink(day: ClassDay?, courseCode: String?) {
+        selectedScheduleDayOverride = day
+        selectedScheduleCourseCode = courseCode?.takeIf { it.isNotBlank() }
+    }
+
+    fun consumeScheduleDeepLinkOverride() {
+        selectedScheduleDayOverride = null
+        selectedScheduleCourseCode = null
+    }
 
     fun setUserSuspended(userId: String, suspended: Boolean) {
         adminUserSuspensionOverrides = adminUserSuspensionOverrides + (userId to suspended)
@@ -531,10 +550,54 @@ fun PortalScreen(
     }
 
     val effectiveStudentData = remember(studentData, studentClassesOverview) {
-        if (studentData.dueSoon.isEmpty() && !studentClassesOverview?.dueSoon.isNullOrEmpty()) {
+        if (studentClassesOverview != null) {
             studentData.copy(dueSoon = studentClassesOverview!!.dueSoon)
         } else {
             studentData
+        }
+    }
+
+    // Mirror student due-soon LMS items into preferences so home-screen Study Planner widgets stay fresh.
+    // Once studentClassesOverview has loaded, even an empty list is authoritative (clears submitted items).
+    LaunchedEffect(account.role, effectiveStudentData.dueSoon, studentClassesOverview, isLiveSession) {
+        if (account.role != PortalRole.Student) return@LaunchedEffect
+        if (studentClassesOverview != null || effectiveStudentData.dueSoon.isNotEmpty() || !isLiveSession) {
+            preferences.cachedStudentDueSoonJson = serializeStudentDueSoonCache(effectiveStudentData.dueSoon)
+            KoWidgetBridge.refreshAll()
+        }
+    }
+
+    // Mirror Notification Center unread count & top items into preferences for widget alert badges.
+    LaunchedEffect(notifState.unreadCount, notifState.items) {
+        val summary = WidgetNoticeSummary(
+            unreadCount = notifState.unreadCount,
+            items = notifState.items.take(6).map { item ->
+                WidgetNoticeItem(
+                    id = item.id,
+                    title = item.title,
+                    subtitle = item.message.ifBlank { item.createdAt },
+                    badge = if (item.isUnread) "New" else "",
+                    unread = item.isUnread,
+                )
+            },
+        )
+        preferences.cachedNotificationSummaryJson = serializeNotificationSummaryCache(summary)
+        KoWidgetBridge.refreshAll()
+    }
+
+    // Track local per-device daily Gate Scanner check-in count for Admin widgets (server field is 0).
+    var lastRecordedGateScanCount by remember(account.id) { mutableIntStateOf(portalState.adminGateScans.size) }
+    LaunchedEffect(account.role, portalState.adminGateScans.size) {
+        if (account.role != PortalRole.Admin) return@LaunchedEffect
+        val delta = portalState.adminGateScans.size - lastRecordedGateScanCount
+        if (delta > 0) {
+            lastRecordedGateScanCount = portalState.adminGateScans.size
+            preferences.localGateScanCounter = incrementLocalGateScanCounter(
+                current = preferences.localGateScanCounter,
+                todayIsoDate = KoWidgetBridge.todayIsoDate(),
+                delta = delta,
+            )
+            KoWidgetBridge.refreshAll()
         }
     }
 
@@ -804,6 +867,29 @@ fun PortalScreen(
     // Push Notification Deep Linking: route directly to Inbox item, Tuition Queue, Finance, or Notification Center
     LaunchedEffect(pendingPushTarget, account.role, tabs) {
         val target = pendingPushTarget ?: return@LaunchedEffect
+
+        fun dismissOverlays() {
+            showCampusId = false
+            showNotificationsSheet = false
+            showStudentGlobalSearch = false
+            showContinuingEnrollmentSheet = false
+        }
+
+        fun clearWorkspaces() {
+            portalState.selectedStudentClassId = null
+            portalState.selectedStudentPostId = null
+            portalState.selectedFacultyClassId = null
+            portalState.selectedFacultyPostId = null
+        }
+
+        dismissOverlays()
+        if (target !is PushDeepLinkTarget.StudentClasswork) {
+            clearWorkspaces()
+        }
+        if (target !is PushDeepLinkTarget.AdminTool && target !is PushDeepLinkTarget.AdminTuitionQueue) {
+            activeAdminToolPageName = null
+        }
+
         when (target) {
             is PushDeepLinkTarget.NotificationCenter -> {
                 notifState.dismissStatus()
@@ -829,7 +915,20 @@ fun PortalScreen(
             }
             PushDeepLinkTarget.StudentSchedule -> {
                 when (account.role) {
-                    PortalRole.Student -> openTab(PortalTab.StudentSchedule)
+                    PortalRole.Student -> {
+                        portalState.consumeScheduleDeepLinkOverride()
+                        openTab(PortalTab.StudentSchedule)
+                    }
+                    PortalRole.Faculty -> openTab(PortalTab.FacultyClasses)
+                    PortalRole.Admin -> openTab(PortalTab.AdminSchedules)
+                }
+            }
+            is PushDeepLinkTarget.StudentScheduleDay -> {
+                when (account.role) {
+                    PortalRole.Student -> {
+                        portalState.applyScheduleDeepLink(target.day, target.courseCode)
+                        openTab(PortalTab.StudentSchedule)
+                    }
                     PortalRole.Faculty -> openTab(PortalTab.FacultyClasses)
                     PortalRole.Admin -> openTab(PortalTab.AdminSchedules)
                 }
@@ -848,10 +947,138 @@ fun PortalScreen(
                 if (account.role == PortalRole.Admin && adminData.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)) {
                     openAdminTuitionQueue(target.requestId)
                 } else if (account.role == PortalRole.Student) {
+                    activeAdminToolPageName = null
                     portalState.studentFinanceOpenRequests = true
                     openTab(PortalTab.StudentFinance)
                 } else {
+                    activeAdminToolPageName = null
                     showNotificationsSheet = true
+                }
+            }
+            PushDeepLinkTarget.OpenCampusId -> {
+                showCampusId = true
+            }
+            is PushDeepLinkTarget.StudentClasswork -> {
+                if (account.role == PortalRole.Student) {
+                    if (target.classId != null && institution.supports(KoCapabilities.LMS_CLASSROOM)) {
+                        portalState.selectedFacultyClassId = null
+                        portalState.selectedFacultyPostId = null
+                        portalState.selectedStudentClassId = target.classId
+                        portalState.selectedStudentPostId = target.postId
+                    } else {
+                        clearWorkspaces()
+                        openTab(PortalTab.StudentHome)
+                    }
+                } else if (account.role == PortalRole.Faculty) {
+                    clearWorkspaces()
+                    openTab(PortalTab.FacultyClasses)
+                } else {
+                    clearWorkspaces()
+                    openTab(PortalTab.AdminOverview)
+                }
+            }
+            PushDeepLinkTarget.StudentEnrollment -> {
+                if (account.role == PortalRole.Student) {
+                    openTab(PortalTab.StudentHome)
+                    if (!studentData.isEnrolledCurrentTerm && !studentData.isGraduated) {
+                        showContinuingEnrollmentSheet = true
+                    }
+                } else {
+                    openTab(tabs.first())
+                }
+            }
+            PushDeepLinkTarget.StudentDocuments -> {
+                if (account.role == PortalRole.Student && onOpenDocuments != null) {
+                    onOpenDocuments()
+                } else {
+                    openTab(tabs.first())
+                }
+            }
+            is PushDeepLinkTarget.FacultyClasses -> {
+                if (account.role == PortalRole.Faculty) {
+                    val sectionCode = target.sectionCode
+                    if (!sectionCode.isNullOrBlank()) {
+                        openFacultySection(sectionCode)
+                    } else {
+                        openTab(PortalTab.FacultyClasses)
+                    }
+                } else if (account.role == PortalRole.Student) {
+                    openTab(PortalTab.StudentSchedule)
+                } else {
+                    openTab(PortalTab.AdminSchedules)
+                }
+            }
+            PushDeepLinkTarget.FacultyGrading -> {
+                if (account.role == PortalRole.Faculty) {
+                    openTab(PortalTab.FacultyGrading)
+                } else if (account.role == PortalRole.Student) {
+                    openTab(PortalTab.StudentGrades)
+                } else {
+                    openTab(PortalTab.AdminOverview)
+                }
+            }
+            PushDeepLinkTarget.FacultyToday -> {
+                if (account.role == PortalRole.Faculty) {
+                    openTab(PortalTab.FacultyHome)
+                } else {
+                    openTab(tabs.first())
+                }
+            }
+            is PushDeepLinkTarget.AdminTool -> {
+                if (account.role == PortalRole.Admin) {
+                    when (target.pageId.lowercase()) {
+                        "gate_scanner" -> if (adminData.hasPermission(AdminPermission.GATE_VERIFICATION)) {
+                            openAdminToolPage(AdminToolRouteRequest(AdminToolPageId.GateScanner))
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "tuition_requests" -> if (adminData.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)) {
+                            openAdminTuitionQueue(target.requestId)
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "transactions" -> if (adminData.hasAnyPermission(AdminPermission.VIEW_FINANCE, AdminPermission.RECORD_PAYMENTS)) {
+                            openAdminToolPage(AdminToolRouteRequest(AdminToolPageId.Transactions))
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "system_operations" -> if (adminData.hasPermission(AdminPermission.MANAGE_SYSTEM_OPERATIONS)) {
+                            openAdminToolPage(AdminToolRouteRequest(AdminToolPageId.SystemOperations))
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "push_studio" -> if (adminData.hasPermission(AdminPermission.SEND_PUSH_NOTIFICATIONS)) {
+                            openAdminPushStudio()
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "grade_releases" -> if (adminData.hasPermission(AdminPermission.PUBLISH_GRADE_RELEASES)) {
+                            openAdminToolPage(AdminToolRouteRequest(AdminToolPageId.GradeReleases))
+                        } else {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                        "events" -> {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminRecords)
+                        }
+                        "rooms" -> {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminRecords)
+                        }
+                        else -> {
+                            activeAdminToolPageName = null
+                            openTab(PortalTab.AdminOverview)
+                        }
+                    }
+                } else {
+                    activeAdminToolPageName = null
+                    openTab(tabs.first())
                 }
             }
         }
@@ -862,6 +1089,53 @@ fun PortalScreen(
         AdminToolPageId.entries.firstOrNull { it.name == name }
     }
     if (activeAdminToolPage != null && account.role == PortalRole.Admin) {
+        val sensitiveAdminTool = activeAdminToolPage == AdminToolPageId.TuitionQueue ||
+            activeAdminToolPage == AdminToolPageId.Transactions ||
+            activeAdminToolPage == AdminToolPageId.SystemOperations
+        if (sensitiveAdminTool && privacyLocked) {
+            val authCapability = rememberDeviceAuthCapability(platformActions)
+            val exitGatedAdminTool = {
+                activeAdminToolPageName = null
+                adminToolInitialCategory = null
+                adminToolInitialQuery = ""
+                adminToolInitialRequestId = null
+            }
+            PlatformBackHandler(enabled = true) { exitGatedAdminTool() }
+            Scaffold(containerColor = colors.background) { pad ->
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(pad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PrivacyGateView(
+                        sectionName = when (activeAdminToolPage) {
+                            AdminToolPageId.TuitionQueue -> "Tuition Queue"
+                            AdminToolPageId.Transactions -> "Finance & Transactions"
+                            AdminToolPageId.SystemOperations -> "System Operations"
+                            else -> "Admin Tool"
+                        },
+                        capability = authCapability,
+                        statusMessage = biometricStatus,
+                        onUnlock = {
+                            biometricStatus = null
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = "Unlock Admin Tool",
+                                subtitle = "Confirm with biometrics or device screen lock",
+                                onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                                onError = { message -> biometricStatus = message },
+                            )
+                        },
+                        onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                        onDisableLock = { onBiometricLockChange(false) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(onClick = exitGatedAdminTool) {
+                        Text("Go back")
+                    }
+                }
+            }
+            return
+        }
         CompositionLocalProvider(
             LocalOfflineMutationQueue provides mutationQueue,
             LocalSilentPortalRefresh provides onSilentPortalRefresh,
@@ -1129,6 +1403,43 @@ fun PortalScreen(
         facultyData.sections.firstOrNull { it.classId == cid }
     }
     if (account.role == PortalRole.Faculty && selectedFacultySection != null) {
+        if (privacyLocked) {
+            val authCapability = rememberDeviceAuthCapability(platformActions)
+            val exitGatedFacultyWorkspace = {
+                portalState.selectedFacultyPostId = null
+                portalState.selectedFacultyClassId = null
+            }
+            PlatformBackHandler(enabled = true) { exitGatedFacultyWorkspace() }
+            Scaffold(containerColor = colors.background) { pad ->
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(pad),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PrivacyGateView(
+                        sectionName = "${selectedFacultySection.code} Class Workspace",
+                        capability = authCapability,
+                        statusMessage = biometricStatus,
+                        onUnlock = {
+                            biometricStatus = null
+                            platformActions.authenticateWithPasskeyOrDeviceLock(
+                                title = "Unlock Class Workspace",
+                                subtitle = "Confirm with biometrics or device screen lock",
+                                onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                                onError = { message -> biometricStatus = message },
+                            )
+                        },
+                        onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                        onDisableLock = { onBiometricLockChange(false) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(onClick = exitGatedFacultyWorkspace) {
+                        Text("Go back")
+                    }
+                }
+            }
+            return
+        }
         CompositionLocalProvider(
             LocalOfflineMutationQueue provides mutationQueue,
             LocalSilentPortalRefresh provides onSilentPortalRefresh,
@@ -1674,15 +1985,42 @@ fun PortalScreen(
     }
 
     if (showCampusId) {
-        DigitalCampusIdSheet(
-            account = account,
-            institutionName = institution.name,
-            institution = institution,
-            avatarUrl = userAvatarUrl,
-            localAvatarBytes = localAvatarBytes,
-            studentData = if (account.role == PortalRole.Student) studentData else null,
-            onDismiss = { showCampusId = false },
-        )
+        if (privacyLocked) {
+            val authCapability = rememberDeviceAuthCapability(platformActions)
+            com.example.myapplication.ui.components.KoBottomSheet(
+                onDismissRequest = { showCampusId = false },
+            ) {
+                PrivacyGateView(
+                    sectionName = "Digital Campus ID",
+                    capability = authCapability,
+                    statusMessage = biometricStatus,
+                    onUnlock = {
+                        biometricStatus = null
+                        platformActions.authenticateWithPasskeyOrDeviceLock(
+                            title = "Unlock Digital Campus ID",
+                            subtitle = "Confirm with biometrics or device screen lock",
+                            onSuccess = { portalState.sensitiveAreaUnlocked = true },
+                            onError = { message -> biometricStatus = message },
+                        )
+                    },
+                    onOpenDeviceSetup = { platformActions.openDeviceLockSetup() },
+                    onDisableLock = null,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+                )
+            }
+        } else {
+            DigitalCampusIdSheet(
+                account = account,
+                institutionName = institution.name,
+                institution = institution,
+                avatarUrl = userAvatarUrl,
+                localAvatarBytes = localAvatarBytes,
+                studentData = if (account.role == PortalRole.Student) studentData else null,
+                facultyData = if (account.role == PortalRole.Faculty) facultyData else null,
+                adminData = if (account.role == PortalRole.Admin) adminData else null,
+                onDismiss = { showCampusId = false },
+            )
+        }
     }
 
     if (showStudentHelpDesk && account.role == PortalRole.Student) {
@@ -1974,6 +2312,9 @@ private fun PortalSection(
                 isLiveSession = isLiveSession,
                 preferences = preferences,
                 institution = institution,
+                selectedScheduleDayOverride = portalState.selectedScheduleDayOverride,
+                selectedScheduleCourseCode = portalState.selectedScheduleCourseCode,
+                onConsumeScheduleOverride = portalState::consumeScheduleDeepLinkOverride,
                 onOpenClassWorkspace = { classId, postId ->
                     portalState.selectedStudentClassId = classId
                     portalState.selectedStudentPostId = postId

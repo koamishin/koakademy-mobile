@@ -99,6 +99,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -912,7 +913,8 @@ actual suspend fun fetchFacultyPortalFromServer(
     }
     val profileData = (parseKoJson(profileRes.body) as? KoJson.Obj)?.obj("data")
 
-    val rawClasses = classesRoot.arr("data").filterIsInstance<KoJson.Obj>()
+    val allRawClasses = classesRoot.arr("data").filterIsInstance<KoJson.Obj>()
+    val rawClasses = filterCurrentTermFacultyClasses(allRawClasses)
     val meta = classesRoot.obj("meta")
     val enrichedClasses = rawClasses.map { classObj ->
         val classId = classObj.int("id", -1)
@@ -2942,12 +2944,45 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
     return FacultyPortalData(
         term = root.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         department = root.str("department")?.trim()?.ifEmpty { "Academic Department" } ?: "Academic Department",
-        today = firstSessionDayOrDefault(sections.flatMap { it.sessions }),
+        today = currentDeviceClassDay(),
         sections = sections,
         gradingQueue = emptyList(),
         messages = emptyList(),
         deadlines = emptyList(),
     )
+}
+
+private fun currentDeviceClassDay(): ClassDay = when (Calendar.getInstance().get(Calendar.DAY_OF_WEEK)) {
+    Calendar.MONDAY -> ClassDay.Mon
+    Calendar.TUESDAY -> ClassDay.Tue
+    Calendar.WEDNESDAY -> ClassDay.Wed
+    Calendar.THURSDAY -> ClassDay.Thu
+    Calendar.FRIDAY -> ClassDay.Fri
+    Calendar.SATURDAY -> ClassDay.Sat
+    else -> ClassDay.Mon
+}
+
+private fun filterCurrentTermFacultyClasses(rawClasses: List<KoJson.Obj>): List<KoJson.Obj> {
+    if (rawClasses.size <= 1) return rawClasses
+    // Prefer explicitly flagged current-term classes if the server provides `is_current_term` / `is_current`.
+    val flagged = rawClasses.filter { it.bool("is_current_term", false) || it.bool("is_current", false) }
+    if (flagged.isNotEmpty()) return flagged
+
+    fun termSortKey(obj: KoJson.Obj): Pair<Int, Int> {
+        val sy = obj.str("school_year")?.trim().orEmpty()
+        val startYear = Regex("(\\d{4})").find(sy)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val sem = obj.int("semester", 0)
+        return startYear to sem
+    }
+
+    val latestKey = rawClasses
+        .map(::termSortKey)
+        .filter { it.first > 0 || it.second > 0 }
+        .maxWithOrNull(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
+        ?: return rawClasses
+
+    val filtered = rawClasses.filter { termSortKey(it) == latestKey }
+    return filtered.ifEmpty { rawClasses }
 }
 
 private fun firstSessionDayOrDefault(sessions: List<ClassSession>): ClassDay =

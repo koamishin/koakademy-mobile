@@ -14,8 +14,6 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
 
     private val storage = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
     private val secureStorage = context.getSharedPreferences(SECURE_FILE_NAME, Context.MODE_PRIVATE)
-    private val memorySecretCache = ConcurrentHashMap<String, String>()
-    private val missingSecretKeys = ConcurrentHashMap.newKeySet<String>()
 
     private fun readProtected(key: String): String? {
         memorySecretCache[key]?.let { return it }
@@ -25,12 +23,11 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         if (current != null) {
             return if (SecureTokenCipher.isEncrypted(current)) {
                 val decrypted = SecureTokenCipher.decrypt(current)
-                if (decrypted == null) {
-                    secureStorage.edit().remove(key).apply()
-                    missingSecretKeys.add(key)
-                } else {
+                if (decrypted != null) {
                     memorySecretCache[key] = decrypted
                 }
+                // Never delete persisted ciphertext on a single transient Keystore failure;
+                // returning null lets the caller retry or re-sync without destroying stored data.
                 decrypted
             } else {
                 // Migrate legacy plaintext value inside secureStorage into Keystore-encrypted ciphertext.
@@ -231,6 +228,24 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             writeProtected(KEY_CACHED_ADMIN_PORTAL_JSON, value)
         }
 
+    override var cachedStudentDueSoonJson: String?
+        get() = readProtected(KEY_CACHED_STUDENT_DUE_SOON_JSON)
+        set(value) {
+            writeProtected(KEY_CACHED_STUDENT_DUE_SOON_JSON, value)
+        }
+
+    override var cachedNotificationSummaryJson: String?
+        get() = readProtected(KEY_CACHED_NOTIFICATION_SUMMARY_JSON)
+        set(value) {
+            writeProtected(KEY_CACHED_NOTIFICATION_SUMMARY_JSON, value)
+        }
+
+    override var localGateScanCounter: String?
+        get() = storage.getString(KEY_LOCAL_GATE_SCAN_COUNTER, null)
+        set(value) {
+            storage.edit().putString(KEY_LOCAL_GATE_SCAN_COUNTER, value).apply()
+        }
+
     override var skippedUpdateVersion: String?
         get() = storage.getString(KEY_SKIPPED_UPDATE_VERSION, null)
         set(value) {
@@ -298,9 +313,16 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         }
 
     private companion object {
+        // Process-wide secret caches shared across MainActivity, Glance widgets, and FCM services.
+        val memorySecretCache = ConcurrentHashMap<String, String>()
+        val missingSecretKeys = ConcurrentHashMap.newKeySet<String>()
+
         const val FILE_NAME = "app_preferences"
         const val SECURE_FILE_NAME = "koakademy_secure_prefs"
         const val KEY_PENDING_MUTATIONS_JSON = "pending_mutations_json"
+        const val KEY_CACHED_STUDENT_DUE_SOON_JSON = "cached_student_due_soon_json"
+        const val KEY_CACHED_NOTIFICATION_SUMMARY_JSON = "cached_notification_summary_json"
+        const val KEY_LOCAL_GATE_SCAN_COUNTER = "local_gate_scan_counter"
         const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         const val KEY_SIGNED_IN_USER = "signed_in_user_email"
         const val KEY_THEME = "theme_preference"

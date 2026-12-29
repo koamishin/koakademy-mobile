@@ -384,6 +384,7 @@ class KoAkademyReminderReceiver : BroadcastReceiver() {
             title = title,
             body = body,
         )
+        KoWidgetBridge.refreshAll()
 
         if (intent.getBooleanExtra(EXTRA_REPEAT_WEEKLY, false)) {
             val calDay = intent.getIntExtra(EXTRA_CALENDAR_DAY, -1)
@@ -413,6 +414,8 @@ class KoAkademyBootReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             runCatching { ClassScheduleReminderScheduler.rescheduleFromDisk(context) }
+            runCatching { KoWidgetBridge.reconcileFromDisk() }
+            runCatching { KoWidgetBridge.refreshAll() }
         }
     }
 }

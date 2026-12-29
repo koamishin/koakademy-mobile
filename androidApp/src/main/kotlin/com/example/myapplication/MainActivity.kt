@@ -15,8 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.glance.appwidget.updateAll
-import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.auth.InMemoryAppPreferences
 import com.example.myapplication.auth.MagicLinkTarget
 import com.example.myapplication.auth.SocialCallbackTarget
@@ -25,12 +23,12 @@ import com.example.myapplication.auth.parseMagicLinkDeepLink
 import com.example.myapplication.auth.parseSocialCallbackDeepLink
 import com.example.myapplication.portal.PushDeepLinkTarget
 import com.example.myapplication.portal.parsePushDeepLink
+import com.example.myapplication.portal.parseWidgetDeepLink
 import com.example.myapplication.server.WhiteLabelBrand
 import com.example.myapplication.server.parseConnectDeepLink
 import com.example.myapplication.ui.configureKoClientIdentity
 import com.example.myapplication.ui.ensureKoNotificationChannels
-import com.example.myapplication.widget.KoAkademyWidget
-import kotlinx.coroutines.launch
+import com.example.myapplication.widget.KoWidgetManager
 
 class MainActivity : ComponentActivity() {
     private var pendingConnectServer by mutableStateOf<String?>(null)
@@ -41,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private fun routeDeepLink(intent: Intent?) {
         val link = intent?.dataString
         if (!link.isNullOrBlank()) {
+            parseWidgetDeepLink(link)?.let { pendingPushTarget = it; return }
             parseMagicLinkDeepLink(link)?.let { pendingMagicLink = it; return }
             parseSocialCallbackDeepLink(link)?.let { pendingSocialCallback = it; return }
             parseConnectDeepLink(link)?.let { pendingConnectServer = it; return }
@@ -66,9 +65,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch {
-            runCatching { KoAkademyWidget().updateAll(applicationContext) }
-        }
+        KoWidgetManager.syncFromPreferences(applicationContext)
+        KoWidgetManager.updateAllActiveWidgetsAsync(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -83,6 +81,8 @@ class MainActivity : ComponentActivity() {
 
         ensureKoNotificationChannels(applicationContext)
         KoFirebaseBootstrap.installPushBridge(applicationContext)
+        KoWidgetManager.installBridge(applicationContext)
+        KoWidgetManager.syncFromPreferences(applicationContext)
         routeDeepLink(intent)
 
         val brand = buildConfigWhiteLabelBrand()
@@ -124,9 +124,8 @@ class MainActivity : ComponentActivity() {
                 onConsumePushTarget = { pendingPushTarget = null },
                 onDarkThemeChange = { currentDark = it },
                 onInstitutionChanged = {
-                    lifecycleScope.launch {
-                        runCatching { KoAkademyWidget().updateAll(applicationContext) }
-                    }
+                    KoWidgetManager.syncFromPreferences(applicationContext)
+                    KoWidgetManager.updateAllActiveWidgetsAsync(applicationContext)
                 },
             )
         }

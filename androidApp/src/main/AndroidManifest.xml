@@ -20,6 +20,7 @@
         android:required="false" />
 
     <application
+        android:name=".KoAkademyApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -45,6 +46,17 @@
                 <data
                     android:scheme="koakademy"
                     android:host="connect" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data
+                    android:scheme="koakademy"
+                    android:host="widget"
+                    android:pathPrefix="/open" />
             </intent-filter>
 
             <intent-filter android:autoVerify="true">
@@ -191,14 +203,188 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
+            android:name="com.example.myapplication.widget.KoWidgetBoundaryReceiver"
+            android:directBootAware="false"
+            android:exported="false" />
+
+        <receiver
+            android:name="com.example.myapplication.widget.KoWidgetBootReceiver"
+            android:directBootAware="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name="com.example.myapplication.widget.WidgetStyleConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="${brandAppName} · Widget Style"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Universal role-adaptive widget (always available, shows sign-in card when signed out) -->
+        <receiver
             android:name="com.example.myapplication.widget.KoAkademyWidgetReceiver"
-            android:exported="true">
+            android:directBootAware="false"
+            android:enabled="true"
+            android:exported="true"
+            android:label="${brandAppName} · Today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/koakademy_widget_info" />
+        </receiver>
+
+        <!-- Student-exclusive productivity widgets (enabled ONLY while signed in as Student) -->
+        <receiver
+            android:name="com.example.myapplication.widget.StudentStudyWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Study Planner">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_student_study_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.StudentQuickDockWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Study Dock &amp; ID">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_student_dock_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.StudentTuitionWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Tuition Fee">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_student_tuition_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.StudentWeeklyScheduleWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Weekly Schedule">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_student_weekly_schedule_info" />
+        </receiver>
+
+        <!-- Faculty-exclusive productivity widgets (enabled ONLY while signed in as Faculty) -->
+        <receiver
+            android:name="com.example.myapplication.widget.FacultyProductivityWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Faculty Desk">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_faculty_desk_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.FacultyQuickDockWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Teaching Dock">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_faculty_dock_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.FacultyScheduleQueueWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Teaching Queue">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_faculty_schedule_queue_info" />
+        </receiver>
+
+        <!-- Admin/Staff-exclusive operations widgets (enabled ONLY while signed in as Staff/Admin) -->
+        <receiver
+            android:name="com.example.myapplication.widget.AdminOperationsWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Staff Ops">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_admin_ops_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.AdminQuickDockWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Staff Dock">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_admin_dock_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.myapplication.widget.AdminCampusSummaryWidgetReceiver"
+            android:directBootAware="false"
+            android:enabled="false"
+            android:exported="true"
+            android:label="${brandAppName} · Campus Summary">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_admin_campus_summary_info" />
         </receiver>
     </application>
 

@@ -64,9 +64,16 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
     if (!fdroidBuild) implementation(libs.firebase.messaging)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.testJunit)
 
     androidTestImplementation(libs.androidx.testRunner)
     androidTestImplementation(libs.androidx.testExt.junit)

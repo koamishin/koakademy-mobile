@@ -51,6 +51,7 @@ class KoAkademySyncJobService : JobService() {
                     checkEndpointReachable("$baseUrl/api/v1/public/mobile-config")
                 }
             }
+            KoWidgetBridge.refreshAll()
             jobFinished(params, false)
         }
         return true

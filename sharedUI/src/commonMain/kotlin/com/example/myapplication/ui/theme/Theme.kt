@@ -17,6 +17,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -346,14 +347,7 @@ val MaterialTheme.bento: BentoStudioPalette
 
 /** Full colour roles of a theme, for the larger palette cards in appearance settings. */
 fun themePalette(theme: AppTheme, schoolBrandHex: String? = null): List<Color> {
-    val useCustomSchoolSeed = theme == AppTheme.KoAkademy &&
-        schoolBrandHex != null &&
-        LegacyDefaultBrandHexes.none { it.equals(schoolBrandHex, ignoreCase = true) }
-    val seed = if (useCustomSchoolSeed) {
-        dynamicSchoolSeed(schoolBrandHex)
-    } else {
-        seedFor(theme)
-    }
+    val seed = resolveKoSeed(theme, schoolBrandHex)
     return listOf(
         TonalFamily(seed.primaryHue, seed.primarySaturation).at(46),
         TonalFamily(seed.secondaryHue, seed.secondarySaturation).at(52),
@@ -361,6 +355,94 @@ fun themePalette(theme: AppTheme, schoolBrandHex: String? = null): List<Color> {
         TonalFamily(42f, 0.84f).at(58),
         TonalFamily(seed.neutralHue, seed.neutralSaturation).at(14),
     )
+}
+
+private fun resolveKoSeed(theme: AppTheme, schoolBrandHex: String?): Seed {
+    val useCustomSchoolSeed = theme == AppTheme.KoAkademy &&
+        schoolBrandHex != null &&
+        LegacyDefaultBrandHexes.none { it.equals(schoolBrandHex, ignoreCase = true) }
+    return if (useCustomSchoolSeed) {
+        dynamicSchoolSeed(schoolBrandHex)
+    } else {
+        seedFor(theme)
+    }
+}
+
+/**
+ * Plain ARGB color bundle exposed to Android Glance widgets so `androidApp` does not require
+ * `compose.material3.ColorScheme` on its compile classpath.
+ */
+data class KoWidgetPalette(
+    val primary: Int,
+    val onPrimary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val secondary: Int,
+    val onSecondary: Int,
+    val secondaryContainer: Int,
+    val onSecondaryContainer: Int,
+    val tertiary: Int,
+    val onTertiary: Int,
+    val tertiaryContainer: Int,
+    val onTertiaryContainer: Int,
+    val error: Int,
+    val errorContainer: Int,
+    val onError: Int,
+    val onErrorContainer: Int,
+    val background: Int,
+    val onBackground: Int,
+    val surface: Int,
+    val onSurface: Int,
+    val surfaceVariant: Int,
+    val onSurfaceVariant: Int,
+    val outline: Int,
+    val inverseOnSurface: Int,
+    val inverseSurface: Int,
+    val inversePrimary: Int,
+    val widgetBackground: Int,
+)
+
+private fun ColorScheme.toKoWidgetPalette(dark: Boolean): KoWidgetPalette = KoWidgetPalette(
+    primary = primary.toArgb(),
+    onPrimary = onPrimary.toArgb(),
+    primaryContainer = primaryContainer.toArgb(),
+    onPrimaryContainer = onPrimaryContainer.toArgb(),
+    secondary = secondary.toArgb(),
+    onSecondary = onSecondary.toArgb(),
+    secondaryContainer = secondaryContainer.toArgb(),
+    onSecondaryContainer = onSecondaryContainer.toArgb(),
+    tertiary = tertiary.toArgb(),
+    onTertiary = onTertiary.toArgb(),
+    tertiaryContainer = tertiaryContainer.toArgb(),
+    onTertiaryContainer = onTertiaryContainer.toArgb(),
+    error = error.toArgb(),
+    errorContainer = errorContainer.toArgb(),
+    onError = onError.toArgb(),
+    onErrorContainer = onErrorContainer.toArgb(),
+    background = background.toArgb(),
+    onBackground = onBackground.toArgb(),
+    // Google Material 3 Expressive layering: elevated crisp cards (`surface`) float over a softly tinted canvas (`widgetBackground`).
+    surface = if (dark) surfaceContainerHigh.toArgb() else surfaceContainerLowest.toArgb(),
+    onSurface = onSurface.toArgb(),
+    surfaceVariant = if (dark) surfaceContainerHighest.toArgb() else surfaceContainerHigh.toArgb(),
+    onSurfaceVariant = onSurfaceVariant.toArgb(),
+    outline = outline.toArgb(),
+    inverseOnSurface = inverseOnSurface.toArgb(),
+    inverseSurface = inverseSurface.toArgb(),
+    inversePrimary = inversePrimary.toArgb(),
+    widgetBackground = if (dark) surfaceContainerLow.toArgb() else surfaceContainer.toArgb(),
+)
+
+/**
+ * Resolves the light and dark [KoWidgetPalette] pair for the selected [AppTheme] and
+ * white-label / institution [schoolBrandHex].
+ */
+fun resolveKoWidgetPalettes(
+    theme: AppTheme = AppTheme.KoAkademy,
+    schoolBrandHex: String? = null,
+): Pair<KoWidgetPalette, KoWidgetPalette> {
+    val seed = resolveKoSeed(theme, schoolBrandHex)
+    return lightScheme(seed).toKoWidgetPalette(dark = false) to darkScheme(seed).toKoWidgetPalette(dark = true)
 }
 
 /** Display face for headlines, figures and titles. */

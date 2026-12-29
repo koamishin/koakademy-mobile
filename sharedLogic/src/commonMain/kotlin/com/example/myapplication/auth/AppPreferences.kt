@@ -107,6 +107,15 @@ interface AppPreferences {
     /** Serialized admin portal JSON snapshot for offline viewing. */
     var cachedAdminPortalJson: String?
 
+    /** Serialized student LMS due-soon JSON snapshot for home-screen productivity widgets. */
+    var cachedStudentDueSoonJson: String?
+
+    /** Serialized unread notification & alert summary JSON snapshot for widgets. */
+    var cachedNotificationSummaryJson: String?
+
+    /** Local per-device daily Gate Scanner check-in counter (`YYYY-MM-DD|count`). */
+    var localGateScanCounter: String?
+
     /** ISO-8601 timestamp or display label of the most recent successful portal sync. */
     var lastSyncedAt: String?
 
@@ -169,6 +178,9 @@ class InMemoryAppPreferences(
     override var cachedStudentPortalJson: String? = null,
     override var cachedFacultyPortalJson: String? = null,
     override var cachedAdminPortalJson: String? = null,
+    override var cachedStudentDueSoonJson: String? = null,
+    override var cachedNotificationSummaryJson: String? = null,
+    override var localGateScanCounter: String? = null,
     override var lastSyncedAt: String? = null,
     override var offlineOnlyMode: Boolean = false,
     override var cachedPortalEtag: String? = null,

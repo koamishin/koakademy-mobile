@@ -6,6 +6,7 @@ internal sealed interface KoJson {
     data class Bool(val value: Boolean) : KoJson
     data class Num(val raw: String) : KoJson {
         fun toIntOrNull(): Int? = raw.toIntOrNull() ?: raw.toDoubleOrNull()?.toInt()
+        fun toLongOrNull(): Long? = raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong()
         fun toDoubleOrNull(): Double? = raw.toDoubleOrNull()
     }
     data class Str(val value: String) : KoJson
@@ -21,6 +22,11 @@ internal sealed interface KoJson {
         fun int(key: String, default: Int = 0): Int = when (val v = fields[key]) {
             is Num -> v.toIntOrNull() ?: default
             is Str -> v.value.trim().toIntOrNull() ?: default
+            else -> default
+        }
+        fun long(key: String, default: Long = 0L): Long = when (val v = fields[key]) {
+            is Num -> v.toLongOrNull() ?: default
+            is Str -> v.value.trim().toLongOrNull() ?: default
             else -> default
         }
         fun double(key: String, default: Double = 0.0): Double = when (val v = fields[key]) {

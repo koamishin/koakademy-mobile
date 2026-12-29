@@ -56,10 +56,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.portal.AdminPortalData
+import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.PortalRole
-import com.example.myapplication.portal.SampleAdminPortal
-import com.example.myapplication.portal.SampleFacultyPortal
 import com.example.myapplication.portal.SampleStudentPortal
 import com.example.myapplication.portal.StudentEnrollmentState
 import com.example.myapplication.portal.StudentPortalData
@@ -93,6 +93,8 @@ fun DigitalCampusIdSheet(
     avatarUrl: String? = null,
     localAvatarBytes: ByteArray? = null,
     studentData: StudentPortalData? = null,
+    facultyData: FacultyPortalData? = null,
+    adminData: AdminPortalData? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -114,8 +116,18 @@ fun DigitalCampusIdSheet(
     val isGraduatedAlumni = account.role == PortalRole.Student && studentEnrollmentState == StudentEnrollmentState.Graduated
     val alumniProfile = studentData?.effectiveAlumniProfile
     val affiliation = when (account.role) {
-        PortalRole.Faculty -> "${account.role.portalName} · ${SampleFacultyPortal.department}"
-        PortalRole.Admin -> "${account.role.portalName} · ${SampleAdminPortal.office}"
+        PortalRole.Faculty -> {
+            val dept = facultyData?.department?.takeIf { it.isNotBlank() }
+                ?: account.affiliation.takeIf { it.isNotBlank() }
+                ?: institutionName
+            "${account.role.portalName} · $dept"
+        }
+        PortalRole.Admin -> {
+            val office = adminData?.office?.takeIf { it.isNotBlank() }
+                ?: account.affiliation.takeIf { it.isNotBlank() }
+                ?: institutionName
+            "${account.role.portalName} · $office"
+        }
         PortalRole.Student -> {
             val program = studentData?.program?.takeIf { it.isNotBlank() } ?: SampleStudentPortal.program
             val section = studentData?.section?.takeIf { it.isNotBlank() }
@@ -127,7 +139,17 @@ fun DigitalCampusIdSheet(
         }
     }
     val passBadgeText = when {
-        account.role != PortalRole.Student || studentData == null -> "Active · A.Y. 2026–2027"
+        account.role == PortalRole.Faculty -> {
+            val suffix = facultyData?.term?.substringAfter("·", "")?.trim()?.takeIf { it.isNotBlank() }
+                ?: facultyData?.term?.takeIf { it.isNotBlank() }
+            if (suffix != null) "Active · $suffix" else "Active Faculty"
+        }
+        account.role == PortalRole.Admin -> {
+            val suffix = adminData?.term?.substringAfter("·", "")?.trim()?.takeIf { it.isNotBlank() }
+                ?: adminData?.termContext?.schoolYear?.takeIf { it.isNotBlank() }?.let { "A.Y. $it" }
+            if (suffix != null) "Active · $suffix" else "Active Staff"
+        }
+        studentData == null -> "Active Pass"
         isStudentPassValid -> {
             val termSuffix = studentData.term.substringAfter("·", "").trim().ifBlank { studentData.termShort }
             "Active · $termSuffix"

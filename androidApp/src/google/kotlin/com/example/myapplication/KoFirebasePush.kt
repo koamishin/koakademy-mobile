@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.KoPushBridge
+import com.example.myapplication.ui.KoWidgetBridge
 import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.ui.postKoLocalNotification
 import com.example.myapplication.ui.registerRawPushDeviceToken
@@ -145,5 +146,6 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
             extras = data + ("channel_id" to channelId),
         )
         KoNotificationEvents.notifyInboxChanged()
+        KoWidgetBridge.refreshAll()
     }
 }
