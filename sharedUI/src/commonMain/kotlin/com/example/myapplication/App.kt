@@ -63,6 +63,7 @@ import com.example.myapplication.auth.SocialCallbackTarget
 import com.example.myapplication.ui.auth.LoginScreen
 import com.example.myapplication.ui.onboarding.FindSchoolScreen
 import com.example.myapplication.ui.onboarding.OnboardingScreen
+import com.example.myapplication.ui.portal.IncomingSharePayload
 import com.example.myapplication.ui.portal.PortalScreen
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.ServerConnectSheet
@@ -147,6 +148,8 @@ fun App(
     onConsumeSocialCallback: () -> Unit = {},
     pendingPushTarget: PushDeepLinkTarget? = null,
     onConsumePushTarget: () -> Unit = {},
+    pendingIncomingShare: IncomingSharePayload? = null,
+    onConsumeIncomingShare: () -> Unit = {},
     onDarkThemeChange: (Boolean) -> Unit = {},
     onInstitutionChanged: (InstitutionBrandConfig) -> Unit = {},
 ) {
@@ -282,6 +285,11 @@ fun App(
             preferences.calendarSyncedTermKey = null
             preferences.calendarSyncedHash = null
             preferences.calendarLastSyncedLabel = null
+            preferences.localGateScanCounter = null
+            preferences.submissionDraftsJson = null
+            preferences.pinnedAttachmentsJson = null
+            preferences.cachedAdminDeltaJson = null
+            preferences.customCommentBankJson = null
             mutationQueue.clearAll()
             platformActions.clearSensitiveFileCaches()
             authToken = null
@@ -486,12 +494,13 @@ fun App(
                     }
                 }
                 PortalRole.Faculty -> {
-                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback)) {
+                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback, ifNoneMatch = etagHeader)) {
                         is KoPortalSyncResult.Success -> {
                             liveFacultyData = res.data
                             liveAccount = res.account
                             preferences.cachedFacultyPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
                             KoWidgetBridge.syncRole(res.account.role)
@@ -505,7 +514,11 @@ fun App(
                         is KoPortalSyncResult.NotModified -> {
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
-                            syncState = PortalSyncState.Synced(res.syncedAt)
+                            syncState = if (offlineOnlyMode) {
+                                PortalSyncState.OfflineCached(res.syncedAt, "Up to date · Offline mode active")
+                            } else {
+                                PortalSyncState.Synced(res.syncedAt)
+                            }
                         }
                         is KoPortalSyncResult.Failure -> {
                             syncState = if (liveFacultyData != null) {
@@ -601,12 +614,13 @@ fun App(
                     }
                 }
                 PortalRole.Faculty -> {
-                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback)) {
+                    when (val res = fetchFacultyPortalFromServer(currentServer, token, fallback, ifNoneMatch = null)) {
                         is KoPortalSyncResult.Success -> {
                             liveFacultyData = res.data
                             liveAccount = res.account
                             preferences.cachedFacultyPortalJson = res.rawJson
                             preferences.cachedAccountJson = serializeAccountCache(res.account)
+                            preferences.cachedPortalEtag = res.etag
                             preferences.lastSyncedAt = res.syncedAt
                             lastSyncedAt = res.syncedAt
                             KoWidgetBridge.refreshAll()
@@ -681,6 +695,11 @@ fun App(
             preferences.calendarSyncedTermKey = null
             preferences.calendarSyncedHash = null
             preferences.calendarLastSyncedLabel = null
+            preferences.localGateScanCounter = null
+            preferences.submissionDraftsJson = null
+            preferences.pinnedAttachmentsJson = null
+            preferences.cachedAdminDeltaJson = null
+            preferences.customCommentBankJson = null
             mutationQueue.clearAll()
             platformActions.clearSensitiveFileCaches()
             platformActions.setSecureWindow(false)
@@ -785,6 +804,15 @@ fun App(
                             preferences.cachedNotificationSummaryJson = null
                             preferences.cachedPortalEtag = null
                             preferences.lastSyncedAt = null
+                            preferences.calendarSyncedTermKey = null
+                            preferences.calendarSyncedHash = null
+                            preferences.calendarLastSyncedLabel = null
+                            preferences.localGateScanCounter = null
+                            preferences.submissionDraftsJson = null
+                            preferences.pinnedAttachmentsJson = null
+                            preferences.cachedAdminDeltaJson = null
+                            preferences.customCommentBankJson = null
+                            mutationQueue.clearAll()
                             platformActions.clearSensitiveFileCaches()
                             liveStudentData = null
                             liveFacultyData = null
@@ -867,6 +895,30 @@ fun App(
                         mutationScope = appScope,
                         userAvatarUrl = liveAvatarUrl,
                         localAvatarBytes = localDemoAvatarBytes,
+                        pendingIncomingShare = pendingIncomingShare,
+                        onConsumeIncomingShare = onConsumeIncomingShare,
+                        onSwitchWorkspaceRole = if (resolvedAccount.canSwitchToFaculty || resolvedAccount.canSwitchToAdmin) {
+                            { targetRole ->
+                                val switched = resolvedAccount.copy(
+                                    role = targetRole,
+                                    canSwitchToFaculty = resolvedAccount.canSwitchToFaculty ||
+                                        resolvedAccount.role == PortalRole.Faculty ||
+                                        targetRole == PortalRole.Faculty,
+                                    canSwitchToAdmin = resolvedAccount.canSwitchToAdmin ||
+                                        resolvedAccount.role == PortalRole.Admin ||
+                                        targetRole == PortalRole.Admin,
+                                )
+                                liveAccount = switched
+                                preferences.cachedAccountJson = serializeAccountCache(switched)
+                                preferences.cachedPortalEtag = null
+                                syncState = PortalSyncState.Syncing
+                                manualSyncNonce++
+                                KoWidgetBridge.syncRole(targetRole)
+                                KoWidgetBridge.refreshAll()
+                            }
+                        } else {
+                            null
+                        },
                         onOpenProfile = { session.openProfile(destination.account) },
                         onOpenDocuments = if (resolvedAccount.role == PortalRole.Student) {
                             { session.openProfile(destination.account, ProfileTab.Documents) }

@@ -16,6 +16,8 @@ data class PortalAccount(
     val name: String?,
     val role: PortalRole,
     val affiliation: String,
+    val canSwitchToFaculty: Boolean = false,
+    val canSwitchToAdmin: Boolean = false,
 )
 
 /**

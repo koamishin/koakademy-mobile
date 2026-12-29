@@ -1,6 +1,8 @@
 package com.example.myapplication.ui
 
+import com.example.myapplication.portal.AdminAiPendingApproval
 import com.example.myapplication.portal.AdminAiReply
+import com.example.myapplication.portal.AdminAiToolCallSummary
 import com.example.myapplication.portal.AdminAppVersionStat
 import com.example.myapplication.portal.AdminApprovalCategory
 import com.example.myapplication.portal.AdminApprovalItem
@@ -60,9 +62,14 @@ import com.example.myapplication.portal.ChecklistYearGroup
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.ClassSession
 import com.example.myapplication.portal.Course
+import com.example.myapplication.portal.FacultyDeadline
+import com.example.myapplication.portal.FacultyMessage
 import com.example.myapplication.portal.FacultyPortalData
 import com.example.myapplication.portal.FacultySection
 import com.example.myapplication.portal.FeeItem
+import com.example.myapplication.portal.GradingItem
+import com.example.myapplication.portal.GradingStatus
+import com.example.myapplication.portal.KoAiAgentOption
 import com.example.myapplication.portal.FieldIncidentReport
 import com.example.myapplication.portal.GateScanStatus
 import com.example.myapplication.portal.InstallmentItem
@@ -866,8 +873,56 @@ actual suspend fun fetchFacultyPortalFromServer(
     serverUrl: String,
     token: String,
     fallbackAccount: PortalAccount,
+    ifNoneMatch: String?,
 ): KoPortalSyncResult<FacultyPortalData> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
+
+    // Prefer single-shot ETag-cached GET /api/v1/faculty/portal (returns real attendance, grading queue, deadlines, messages, at-risk alerts).
+    val unifiedRes = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/faculty/portal",
+        method = "GET",
+        bearerToken = token,
+        ifNoneMatch = ifNoneMatch,
+    )
+    if (unifiedRes.code == 304) {
+        return@withContext KoPortalSyncResult.NotModified(syncedAt = currentTimestampLabel())
+    }
+    if (unifiedRes.code == 401 || unifiedRes.code == 403) {
+        val err = unifiedRes.toKoApiError("Failed to load faculty portal")
+        return@withContext KoPortalSyncResult.Failure(
+            message = err.compactBannerMessage,
+            isUnauthorized = unifiedRes.code == 401,
+            error = err,
+        )
+    }
+    if (unifiedRes.code in 200..299 && unifiedRes.body.isNotBlank()) {
+        val root = parseKoJson(unifiedRes.body) as? KoJson.Obj
+        val dataObj = root?.obj("data") ?: root
+        if (dataObj != null) {
+            val rawSnapshot = dataObj.toJsonText()
+            val parsed = parseCachedFacultyPortal(rawSnapshot)
+            if (parsed != null) {
+                val facultyName = dataObj.str("faculty_name")?.trim().orEmpty()
+                val department = dataObj.str("department")?.trim().orEmpty().ifEmpty { "Academic Faculty" }
+                val facultyIdNumber = dataObj.str("faculty_id_number")?.trim().orEmpty()
+                val updatedAccount = fallbackAccount.copy(
+                    id = facultyIdNumber.ifEmpty { fallbackAccount.id },
+                    name = facultyName.ifEmpty { fallbackAccount.name },
+                    role = PortalRole.Faculty,
+                    affiliation = "Faculty · $department",
+                )
+                return@withContext KoPortalSyncResult.Success(
+                    data = parsed,
+                    account = updatedAccount,
+                    rawJson = rawSnapshot,
+                    syncedAt = currentTimestampLabel(),
+                    etag = unifiedRes.etag,
+                )
+            }
+        }
+    }
+
+    // Backwards-compatible fallback for older servers without /api/v1/faculty/portal
     val classesRes = executeApiRequest(
         endpoint = "$cleanBase/api/faculty/classes",
         method = "GET",
@@ -945,7 +1000,12 @@ actual suspend fun fetchFacultyPortalFromServer(
     val firstClass = enrichedClasses.firstOrNull()
     val semester = firstClass?.int("semester", 1) ?: 1
     val schoolYear = firstClass?.str("school_year")?.trim()?.ifEmpty { "2026-2027" } ?: "2026-2027"
-    val termShort = if (semester == 1) "First Semester" else "Second Semester"
+    val termShort = when (semester) {
+        1 -> "First Semester"
+        2 -> "Second Semester"
+        3 -> "Summer Term"
+        else -> "Semester $semester"
+    }
     val facultyName = profileData?.str("full_name")?.trim().orEmpty()
         .ifEmpty { meta?.str("faculty_name")?.trim().orEmpty() }
     val department = profileData?.str("department")?.trim().orEmpty()
@@ -1063,6 +1123,132 @@ actual suspend fun fetchAdminPortalFromServer(
     )
 }
 
+actual fun generateKoClientUuid(): String = java.util.UUID.randomUUID().toString()
+
+actual fun currentIsoUtcTimestamp(): String {
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+    fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+    return fmt.format(java.util.Date())
+}
+
+actual suspend fun recordGateScanOnServer(
+    serverUrl: String,
+    token: String,
+    studentId: String,
+    email: String,
+    direction: String,
+    gateLabel: String,
+    checkpointType: String,
+    scannedAtIso: String?,
+    clientScanId: String?,
+): StudentVerifyResult? = recordGateScanOnServerResult(
+    serverUrl = serverUrl,
+    token = token,
+    studentId = studentId,
+    email = email,
+    direction = direction,
+    gateLabel = gateLabel,
+    checkpointType = checkpointType,
+    scannedAtIso = scannedAtIso,
+    clientScanId = clientScanId,
+).getOrNull()
+
+actual suspend fun recordGateScanOnServerResult(
+    serverUrl: String,
+    token: String,
+    studentId: String,
+    email: String,
+    direction: String,
+    gateLabel: String,
+    checkpointType: String,
+    scannedAtIso: String?,
+    clientScanId: String?,
+): Result<StudentVerifyResult> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val cleanId = studentId.trim()
+    val cleanEmail = email.trim()
+    if (cleanBase.isEmpty() || token.isBlank()) {
+        return@withContext Result.failure(
+            KoApiException(
+                KoApiError(
+                    category = KoErrorCategory.Unauthorized,
+                    httpStatus = 401,
+                    headline = "Sign in required",
+                    detail = "Missing server URL or session token for gate scan sync.",
+                    suggestion = "Sign in again to sync queued gate scans.",
+                    requiresReauth = true,
+                ),
+            ),
+        )
+    }
+    if (cleanId.isEmpty() && cleanEmail.isEmpty()) {
+        return@withContext Result.failure(
+            KoApiException(
+                KoApiError(
+                    category = KoErrorCategory.Validation,
+                    httpStatus = 422,
+                    headline = "Invalid gate scan",
+                    detail = "Student ID or email is required for campus gate scan.",
+                    suggestion = "Rescan the student's campus ID.",
+                ),
+            ),
+        )
+    }
+
+    val fields = linkedMapOf<String, KoJson>(
+        "direction" to KoJson.Str(direction.lowercase().ifBlank { "entry" }),
+        "gate_label" to KoJson.Str(gateLabel.trim().ifBlank { "Main Gate" }),
+        "checkpoint_type" to KoJson.Str(checkpointType.trim().ifBlank { "gate_entry" }),
+    )
+    if (cleanId.isNotEmpty()) fields["student_id"] = KoJson.Str(cleanId)
+    if (cleanEmail.isNotEmpty()) fields["email"] = KoJson.Str(cleanEmail)
+    scannedAtIso?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["scanned_at"] = KoJson.Str(it) }
+    clientScanId?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["client_scan_id"] = KoJson.Str(it) }
+
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/gate-logs",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        val fallback = verifyStudentOnServer(serverUrl, token, cleanId, cleanEmail)
+        return@withContext if (fallback != null) {
+            Result.success(fallback)
+        } else {
+            apiFailureResult(res, "Failed to verify student on campus server")
+        }
+    }
+
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext apiFailureResult(res, "Failed to record campus gate scan")
+    }
+
+    val root = parseKoJson(res.body) as? KoJson.Obj
+        ?: return@withContext Result.failure(IllegalStateException("Campus server returned an invalid gate scan response."))
+    val data = root.obj("data") ?: root
+    val exists = data.bool("exists", default = data.str("status") != "not_found")
+    val rawStatus = data.str("status")?.trim()?.lowercase().orEmpty()
+    val scanStatus = when {
+        !exists || rawStatus == "not_found" -> GateScanStatus.NotFound
+        rawStatus.contains("hold") || rawStatus.contains("suspend") || rawStatus.contains("drop") -> GateScanStatus.FinancialHold
+        else -> GateScanStatus.Verified
+    }
+    Result.success(
+        StudentVerifyResult(
+            exists = exists,
+            studentId = data.str("student_id")?.trim()?.ifEmpty { cleanId } ?: cleanId,
+            fullName = data.str("full_name")?.trim()?.ifEmpty { if (exists) "Verified Student" else "Unregistered ID" }
+                ?: if (exists) "Verified Student" else "Unregistered ID",
+            email = data.str("email")?.trim().orEmpty(),
+            status = scanStatus,
+            note = data.str("note")?.trim()?.ifEmpty { "Logged at $gateLabel" } ?: "Logged at $gateLabel",
+            syncedToServer = true,
+        ),
+    )
+}
+
 actual suspend fun verifyStudentOnServer(
     serverUrl: String,
     token: String,
@@ -1163,33 +1349,7 @@ internal fun parseAdminPortalFromObj(root: KoJson.Obj): AdminPortalData? {
             statusStr.contains("return") || statusStr.contains("reject") -> AdminApprovalStatus.Returned
             else -> AdminApprovalStatus.Pending
         }
-        val trObj = item.obj("tuition_request")
-        val tuitionRequestMeta = trObj?.let { tr ->
-            val receipts = tr.arr("receipts").filterIsInstance<KoJson.Obj>().mapIndexed { rIdx, r ->
-                AdminTuitionReceiptAttachment(
-                    id = r.str("id")?.toLongOrNull() ?: (rIdx + 1L),
-                    receiptNumber = r.str("receipt_number")?.trim().orEmpty(),
-                    amount = r.str("amount")?.toDoubleOrNull(),
-                    fileName = r.str("file_name")?.trim()?.takeIf { it.isNotEmpty() },
-                    mimeType = r.str("mime_type")?.trim()?.takeIf { it.isNotEmpty() },
-                    imageUrl = r.str("image_url")?.trim()?.takeIf { it.isNotEmpty() },
-                )
-            }
-            AdminTuitionRequestMeta(
-                requestId = tr.str("id")?.toLongOrNull() ?: 0L,
-                concernType = tr.str("concern_type")?.trim()?.ifEmpty { "missing_payment" } ?: "missing_payment",
-                amount = tr.str("amount")?.toDoubleOrNull(),
-                receiptNumber = tr.str("receipt_number")?.trim()?.takeIf { it.isNotEmpty() },
-                schoolYear = tr.str("school_year")?.trim().orEmpty(),
-                semester = tr.int("semester", default = 1),
-                requestStatus = tr.str("request_status")?.trim()?.ifEmpty { "pending" } ?: "pending",
-                reviewerName = tr.str("reviewer_name")?.trim()?.takeIf { it.isNotEmpty() },
-                overallTuition = tr.str("overall_tuition")?.toDoubleOrNull(),
-                paidBefore = tr.str("paid_before")?.toDoubleOrNull(),
-                balanceBefore = tr.str("balance_before")?.toDoubleOrNull(),
-                receipts = receipts,
-            )
-        }
+        val tuitionRequestMeta = parseAdminTuitionRequestMeta(item.obj("tuition_request"))
         AdminApprovalItem(
             id = item.str("id")?.trim()?.ifEmpty { "APR-${idx + 1}" } ?: "APR-${idx + 1}",
             studentName = item.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
@@ -2036,6 +2196,41 @@ actual suspend fun submitAdminIncidentReport(
     )
 }
 
+private fun parseAiReplyFromObj(data: KoJson.Obj?): AdminAiReply {
+    val answer = data?.str("answer")?.trim()?.ifEmpty { "No summary available." } ?: "No summary available."
+    val metrics = data?.arr("metrics")?.filterIsInstance<KoJson.Obj>()?.map { m ->
+        AdminDeskHighlight(m.str("label").orEmpty(), m.str("value").orEmpty())
+    }.orEmpty()
+    val suggestions = data?.arr("suggestions")?.mapNotNull { (it as? KoJson.Str)?.value?.trim() }.orEmpty()
+    val pendingApprovals = data?.arr("pending_approvals")?.filterIsInstance<KoJson.Obj>()?.mapNotNull { a ->
+        val id = a.str("approval_id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val tool = a.str("tool")?.trim().orEmpty()
+        val reason = a.str("reason")?.trim().orEmpty()
+        val argsText = a["arguments"]?.toJsonText()?.take(200).orEmpty()
+        AdminAiPendingApproval(approvalId = id, tool = tool, reason = reason, argumentsSummary = argsText)
+    }.orEmpty()
+    val toolCalls = data?.arr("tool_calls")?.filterIsInstance<KoJson.Obj>()?.mapNotNull { t ->
+        val name = t.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminAiToolCallSummary(
+            id = t.str("id").orEmpty(),
+            name = name,
+            status = t.str("status") ?: "called",
+            successful = t.bool("successful", true),
+        )
+    }.orEmpty()
+    return AdminAiReply(
+        answer = answer,
+        metrics = metrics,
+        suggestions = suggestions,
+        conversationId = data?.str("conversation_id")?.trim()?.takeIf { it.isNotEmpty() },
+        agentKey = data?.str("agent")?.trim()?.takeIf { it.isNotEmpty() },
+        status = data?.str("status")?.trim()?.ifEmpty { "completed" } ?: "completed",
+        mode = data?.str("mode")?.trim()?.ifEmpty { "kpi" } ?: "kpi",
+        pendingApprovals = pendingApprovals,
+        toolCalls = toolCalls,
+    )
+}
+
 actual suspend fun askAdminAssistant(
     serverUrl: String,
     token: String,
@@ -2048,27 +2243,222 @@ actual suspend fun askAdminAssistant(
         method = "POST",
         bearerToken = token,
         jsonBody = body,
-        readTimeoutMs = 35_000,
+        readTimeoutMs = 45_000,
     )
     if (res.code !in 200..299) {
         return@withContext apiFailureResult(res, "Failed to query Campus AI Assistant")
     }
     val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
-    val answer = data?.str("answer")?.trim()?.ifEmpty { "No summary available." } ?: "No summary available."
-    val metrics = data?.arr("metrics")?.filterIsInstance<KoJson.Obj>()?.map { m ->
-        AdminDeskHighlight(m.str("label").orEmpty(), m.str("value").orEmpty())
+    Result.success(parseAiReplyFromObj(data))
+}
+
+actual suspend fun fetchAiCopilotAgents(
+    serverUrl: String,
+    token: String,
+): Result<List<KoAiAgentOption>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/ai/agents",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Failed to load AI copilot agents")
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val agents = data?.arr("agents")?.filterIsInstance<KoJson.Obj>()?.mapNotNull { a ->
+        val key = a.str("key")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        KoAiAgentOption(
+            key = key,
+            label = a.str("label")?.trim()?.ifEmpty { key } ?: key,
+            subtitle = a.str("subtitle")?.trim().orEmpty(),
+            suggestions = a.arr("suggestions").mapNotNull { (it as? KoJson.Str)?.value?.trim() },
+        )
     }.orEmpty()
-    val suggestions = data?.arr("suggestions")?.mapNotNull { (it as? KoJson.Str)?.value?.trim() }.orEmpty()
-    Result.success(AdminAiReply(answer = answer, metrics = metrics, suggestions = suggestions))
+    Result.success(agents)
+}
+
+actual suspend fun sendAiCopilotMessage(
+    serverUrl: String,
+    token: String,
+    agentKey: String?,
+    message: String?,
+    conversationId: String?,
+    decisions: Map<String, String>?,
+): Result<AdminAiReply> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>()
+    agentKey?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["agent"] = KoJson.Str(it) }
+    conversationId?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["conversation_id"] = KoJson.Str(it) }
+    if (!decisions.isNullOrEmpty()) {
+        fields["decisions"] = KoJson.Obj(
+            decisions.mapValues { (_, action) ->
+                KoJson.Obj(mapOf("action" to KoJson.Str(action)))
+            },
+        )
+    } else if (!message.isNullOrBlank()) {
+        fields["message"] = KoJson.Str(message.trim())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/ai/chat",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+        readTimeoutMs = 60_000,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "AI Copilot could not answer")
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    Result.success(parseAiReplyFromObj(data).copy(mode = "agent"))
+}
+
+private fun parseAdminTuitionRequestMeta(trObj: KoJson.Obj?): AdminTuitionRequestMeta? =
+    trObj?.let { tr ->
+        val receipts = tr.arr("receipts").filterIsInstance<KoJson.Obj>().mapIndexed { rIdx, r ->
+            AdminTuitionReceiptAttachment(
+                id = r.str("id")?.toLongOrNull() ?: (rIdx + 1L),
+                receiptNumber = r.str("receipt_number")?.trim().orEmpty(),
+                amount = r.str("amount")?.toDoubleOrNull(),
+                fileName = r.str("file_name")?.trim()?.takeIf { it.isNotEmpty() },
+                mimeType = r.str("mime_type")?.trim()?.takeIf { it.isNotEmpty() },
+                imageUrl = r.str("image_url")?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+        AdminTuitionRequestMeta(
+            requestId = tr.str("id")?.toLongOrNull() ?: 0L,
+            concernType = tr.str("concern_type")?.trim()?.ifEmpty { "missing_payment" } ?: "missing_payment",
+            amount = tr.str("amount")?.toDoubleOrNull(),
+            receiptNumber = tr.str("receipt_number")?.trim()?.takeIf { it.isNotEmpty() },
+            schoolYear = tr.str("school_year")?.trim().orEmpty(),
+            semester = tr.int("semester", default = 1),
+            requestStatus = tr.str("request_status")?.trim()?.ifEmpty { "pending" } ?: "pending",
+            reviewerName = tr.str("reviewer_name")?.trim()?.takeIf { it.isNotEmpty() },
+            overallTuition = tr.str("overall_tuition")?.toDoubleOrNull(),
+            paidBefore = tr.str("paid_before")?.toDoubleOrNull(),
+            balanceBefore = tr.str("balance_before")?.toDoubleOrNull(),
+            receipts = receipts,
+        )
+    }
+
+actual suspend fun fetchAdminApprovalsPage(
+    serverUrl: String,
+    token: String,
+    category: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminApprovalItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/approvals?category=${java.net.URLEncoder.encode(category, "UTF-8")}&page=${page.coerceAtLeast(1)}&per_page=${perPage.coerceIn(10, 100)}",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Failed to load admin approvals")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val items = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapIndexed { idx, a ->
+        val rawCat = a.str("category")?.trim()?.lowercase().orEmpty()
+        val cat = when {
+            rawCat.contains("enroll") -> AdminApprovalCategory.Enrollment
+            rawCat.contains("finance") || rawCat.contains("tuition") -> AdminApprovalCategory.Finance
+            rawCat.contains("doc") -> AdminApprovalCategory.Document
+            else -> AdminApprovalCategory.Clearance
+        }
+        val statusStr = a.str("status")?.trim()?.lowercase().orEmpty()
+        val status = when {
+            statusStr.contains("approv") || statusStr.contains("enrol") -> AdminApprovalStatus.Approved
+            statusStr.contains("return") || statusStr.contains("reject") -> AdminApprovalStatus.Returned
+            else -> AdminApprovalStatus.Pending
+        }
+        AdminApprovalItem(
+            id = a.str("id")?.trim()?.ifEmpty { "APR-${idx + 1}" } ?: "APR-${idx + 1}",
+            studentName = a.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
+            studentId = a.str("student_id")?.trim().orEmpty(),
+            program = a.str("program")?.trim().orEmpty(),
+            category = cat,
+            title = a.str("title")?.trim()?.ifEmpty { "Approval item" } ?: "Approval item",
+            detail = a.str("detail")?.trim().orEmpty(),
+            submittedAt = a.str("submitted_at")?.trim().orEmpty(),
+            urgent = a.bool("urgent", false),
+            status = status,
+            tuitionRequest = parseAdminTuitionRequestMeta(a.obj("tuition_request")),
+        )
+    }.orEmpty()
+    val metaObj = root?.obj("meta")
+    val meta = AdminPageMeta(
+        currentPage = metaObj?.int("current_page", page) ?: page,
+        perPage = metaObj?.int("per_page", perPage) ?: perPage,
+        total = metaObj?.int("total", items.size) ?: items.size,
+        lastPage = metaObj?.int("last_page", 1) ?: 1,
+        hasMore = metaObj?.bool("has_more", false) ?: false,
+    )
+    Result.success(AdminPageResult(items = items, meta = meta))
+}
+
+actual suspend fun batchDecideAdminApprovals(
+    serverUrl: String,
+    token: String,
+    approvalIds: List<String>,
+    decision: String,
+    note: String?,
+): Result<BatchApprovalDecisionResult> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>(
+        "approval_ids" to KoJson.Arr(approvalIds.map { KoJson.Str(it) }),
+        "decision" to KoJson.Str(decision),
+    )
+    note?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["note"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/approvals/batch-decide",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Batch approval failed")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val dataObj = root?.obj("data")
+    val hasStructuredLists = dataObj != null && (dataObj["succeeded"] != null || dataObj["failed"] != null)
+    val succeededIds = if (hasStructuredLists) {
+        dataObj?.arr("succeeded").orEmpty().mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() } }
+    } else {
+        approvalIds
+    }
+    val failedItems = dataObj?.arr("failed").orEmpty().filterIsInstance<KoJson.Obj>().mapNotNull { f ->
+        val id = f.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val errMsg = f.str("message")?.trim()?.ifEmpty { "Decision failed" } ?: "Decision failed"
+        id to errMsg
+    }
+    val msg = root?.str("message") ?: "Processed ${succeededIds.size} approval(s)."
+    Result.success(
+        BatchApprovalDecisionResult(
+            message = msg,
+            succeededIds = succeededIds,
+            failedItems = failedItems,
+        ),
+    )
 }
 
 actual suspend fun fetchAdminGradeReleases(
     serverUrl: String,
     token: String,
-): Result<List<AdminGradeReleaseItem>> = withContext(Dispatchers.IO) {
+): Result<List<AdminGradeReleaseItem>> =
+    fetchAdminGradeReleasesPage(serverUrl, token, query = "", page = 1, perPage = 50).map { it.items }
+
+actual suspend fun fetchAdminGradeReleasesPage(
+    serverUrl: String,
+    token: String,
+    query: String,
+    page: Int,
+    perPage: Int,
+): Result<AdminPageResult<AdminGradeReleaseItem>> = withContext(Dispatchers.IO) {
     val cleanBase = serverUrl.trim().trimEnd('/')
+    val qParam = if (query.isNotBlank()) "&q=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}" else ""
     val res = executeApiRequest(
-        endpoint = "$cleanBase/api/v1/admin/grade-releases",
+        endpoint = "$cleanBase/api/v1/admin/grade-releases?page=${page.coerceAtLeast(1)}&per_page=${perPage.coerceIn(10, 100)}$qParam",
         method = "GET",
         bearerToken = token,
     )
@@ -2089,7 +2479,232 @@ actual suspend fun fetchAdminGradeReleases(
             isPublished = g.bool("is_published", false),
         )
     }.orEmpty()
+    val metaObj = root?.obj("meta")
+    val meta = AdminPageMeta(
+        currentPage = metaObj?.int("current_page", page) ?: page,
+        perPage = metaObj?.int("per_page", perPage) ?: perPage,
+        total = metaObj?.int("total", items.size) ?: items.size,
+        lastPage = metaObj?.int("last_page", 1) ?: 1,
+        hasMore = metaObj?.bool("has_more", false) ?: false,
+    )
+    Result.success(AdminPageResult(items = items, meta = meta))
+}
+
+actual suspend fun searchAdminGlobal(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<GlobalSearchHit>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/search?q=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Global search failed")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val data = root?.obj("data") ?: root
+    val hits = mutableListOf<GlobalSearchHit>()
+    fun collectBucket(bucketKey: String, categoryLabel: String) {
+        val arr = data?.arr(bucketKey)?.takeIf { it.isNotEmpty() } ?: data?.obj("results")?.arr(bucketKey) ?: emptyList()
+        arr.filterIsInstance<KoJson.Obj>().forEachIndexed { idx, row ->
+            val title = row.str("record_title")?.takeIf { it.isNotBlank() }
+                ?: row.str("title")?.takeIf { it.isNotBlank() }
+                ?: row.str("full_name")?.takeIf { it.isNotBlank() }
+                ?: row.str("student_name")?.takeIf { it.isNotBlank() }
+                ?: row.str("name")?.takeIf { it.isNotBlank() }
+                ?: row.str("subject_code")?.takeIf { it.isNotBlank() }
+                ?: row.str("code")?.takeIf { it.isNotBlank() }
+                ?: return@forEachIndexed
+            val subtitle = listOfNotNull(
+                row.str("subtitle")?.takeIf { it.isNotBlank() },
+                row.str("subject_title")?.takeIf { it.isNotBlank() && it != title },
+                row.str("course_code")?.takeIf { it.isNotBlank() },
+                row.str("day_of_week")?.takeIf { it.isNotBlank() },
+                row.str("time_range")?.takeIf { it.isNotBlank() },
+                row.str("email")?.takeIf { it.isNotBlank() },
+                row.str("student_id")?.takeIf { it.isNotBlank() },
+                row.str("section")?.takeIf { it.isNotBlank() },
+                row.str("status")?.takeIf { it.isNotBlank() },
+            ).take(2).joinToString(" · ").ifBlank { categoryLabel }
+            hits += GlobalSearchHit(
+                id = row.str("id") ?: "$bucketKey-$idx",
+                title = title.trim(),
+                subtitle = subtitle.trim(),
+                category = categoryLabel,
+            )
+        }
+    }
+    collectBucket("students", "Student")
+    collectBucket("faculty", "Faculty")
+    collectBucket("classes", "Class")
+    collectBucket("users", "User")
+    collectBucket("courses", "Course")
+    collectBucket("subjects", "Subject")
+    collectBucket("schedule", "Schedule")
+    collectBucket("rooms", "Room")
+    collectBucket("enrollments", "Enrollment")
+    Result.success(hits)
+}
+
+actual suspend fun searchFacultyGlobal(
+    serverUrl: String,
+    token: String,
+    query: String,
+): Result<List<GlobalSearchHit>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/faculty/search?q=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Faculty search failed")
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val hits = mutableListOf<GlobalSearchHit>()
+    data?.arr("classes")?.filterIsInstance<KoJson.Obj>()?.forEach { c ->
+        val cid = c.koLong("id")
+        val title = c.str("record_title")?.takeIf { it.isNotBlank() }
+            ?: c.str("title")?.takeIf { it.isNotBlank() }
+            ?: c.str("label")?.takeIf { it.isNotBlank() }
+            ?: c.str("subject_code")?.takeIf { it.isNotBlank() }
+            ?: return@forEach
+        val subtitle = listOfNotNull(
+            c.str("subtitle")?.takeIf { it.isNotBlank() },
+            c.str("subject_title")?.takeIf { it.isNotBlank() && it != title },
+            c.str("section")?.takeIf { it.isNotBlank() },
+        ).take(2).joinToString(" · ").ifBlank { "Class" }
+        hits += GlobalSearchHit(id = "cls-${cid ?: title}", title = title, subtitle = subtitle, category = "Class", classId = cid)
+    }
+    data?.arr("students")?.filterIsInstance<KoJson.Obj>()?.forEach { s ->
+        val title = s.str("title")?.takeIf { it.isNotBlank() }
+            ?: s.str("label")?.takeIf { it.isNotBlank() }
+            ?: s.str("full_name")?.takeIf { it.isNotBlank() }
+            ?: s.str("name")?.takeIf { it.isNotBlank() }
+            ?: return@forEach
+        val subtitle = listOfNotNull(
+            s.str("subtitle")?.takeIf { it.isNotBlank() },
+            s.str("student_id")?.takeIf { it.isNotBlank() },
+            s.str("course")?.takeIf { it.isNotBlank() },
+            s.str("email")?.takeIf { it.isNotBlank() },
+        ).take(2).joinToString(" · ").ifBlank { "Student" }
+        hits += GlobalSearchHit(id = "stu-${s.str("id") ?: title}", title = title, subtitle = subtitle, category = "Student")
+    }
+    data?.arr("posts")?.filterIsInstance<KoJson.Obj>()?.forEach { p ->
+        val pid = p.koLong("id")
+        val cid = p.koLong("class_id")
+        val title = p.str("title") ?: return@forEach
+        val subtitle = listOfNotNull(p.str("section_code"), p.str("type")?.replaceFirstChar { it.uppercaseChar() }).joinToString(" · ")
+        hits += GlobalSearchHit(id = "post-${pid ?: title}", title = title, subtitle = subtitle, category = "Classwork", classId = cid, postId = pid)
+    }
+    Result.success(hits)
+}
+
+actual suspend fun fetchAdminOrganizations(
+    serverUrl: String,
+    token: String,
+): Result<List<AdminCampusOrganization>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/organizations",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Failed to load campus list")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val dataObj = root?.obj("data")
+    val list = dataObj?.arr("organizations") ?: root?.arr("data") ?: emptyList()
+    val currentId = dataObj?.str("current_school_id") ?: dataObj?.obj("current")?.str("id")
+    val orgs = list.filterIsInstance<KoJson.Obj>().mapNotNull { o ->
+        val id = o.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminCampusOrganization(
+            id = id,
+            name = o.str("name")?.trim()?.ifEmpty { "Campus #$id" } ?: "Campus #$id",
+            code = o.str("code")?.trim().orEmpty(),
+            isCurrent = o.bool("is_current", false) || id == currentId,
+        )
+    }
+    Result.success(orgs)
+}
+
+actual suspend fun switchAdminOrganizationContext(
+    serverUrl: String,
+    token: String,
+    schoolId: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/context",
+        method = "PUT",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(mapOf("school_id" to KoJson.Num(schoolId))).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Could not switch campus context")
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Switched active campus."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminCredentialRequests(
+    serverUrl: String,
+    token: String,
+    status: String,
+): Result<List<AdminCredentialRequestItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val statusQuery = if (status != "all") "?status=${java.net.URLEncoder.encode(status, "UTF-8")}" else ""
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/credential-requests$statusQuery",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Failed to load credential requests")
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val items = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapNotNull { row ->
+        val id = row.koLong("id") ?: return@mapNotNull null
+        val st = row.obj("student")
+        AdminCredentialRequestItem(
+            id = id,
+            referenceNumber = row.str("reference_number")?.trim().orEmpty(),
+            studentName = row.str("student_name") ?: st?.str("full_name") ?: "Student",
+            studentId = row.str("student_number") ?: st?.str("student_id") ?: "",
+            credentialLabel = row.str("credential_label") ?: row.str("credential_type") ?: "Credential",
+            status = row.str("status")?.trim()?.lowercase() ?: "submitted",
+            requestedAt = row.str("created_at")?.take(10).orEmpty(),
+            notes = row.str("registrar_notes") ?: row.str("purpose") ?: "",
+        )
+    }.orEmpty()
     Result.success(items)
+}
+
+actual suspend fun updateAdminCredentialRequestStatus(
+    serverUrl: String,
+    token: String,
+    requestId: Long,
+    status: String,
+    notes: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>("status" to KoJson.Str(status))
+    notes?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["registrar_notes"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/credential-requests/$requestId",
+        method = "PATCH",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext apiFailureResult(res, "Could not update credential request")
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Credential request updated."
+    Result.success(msg)
 }
 
 actual suspend fun publishAdminClassGrades(
@@ -2130,6 +2745,8 @@ actual fun serializeAccountCache(account: PortalAccount): String = KoJson.Obj(
         "name" to (account.name?.let { KoJson.Str(it) } ?: KoJson.Null),
         "role" to KoJson.Str(account.role.name),
         "affiliation" to KoJson.Str(account.affiliation),
+        "can_switch_to_faculty" to KoJson.Bool(account.canSwitchToFaculty),
+        "can_switch_to_admin" to KoJson.Bool(account.canSwitchToAdmin),
     ),
 ).toJsonText()
 
@@ -2145,6 +2762,8 @@ actual fun parseCachedAccount(json: String?): PortalAccount? {
         name = nameValue,
         role = role,
         affiliation = obj.str("affiliation")?.trim()?.ifEmpty { null } ?: role.portalName,
+        canSwitchToFaculty = obj.bool("can_switch_to_faculty", false),
+        canSwitchToAdmin = obj.bool("can_switch_to_admin", false),
     )
 }
 
@@ -2399,6 +3018,7 @@ internal fun parseStudentPortalFromObj(root: KoJson.Obj): StudentPortalData? {
         java.util.Calendar.THURSDAY -> ClassDay.Thu
         java.util.Calendar.FRIDAY -> ClassDay.Fri
         java.util.Calendar.SATURDAY -> ClassDay.Sat
+        java.util.Calendar.SUNDAY -> ClassDay.Sun
         else -> ClassDay.Mon
     }
 
@@ -2858,18 +3478,31 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
                 gradedCount++
             }
 
-            val standing = if (gradingPolicy != null) {
-                val policyStanding = gradingPolicy.evaluateStanding(displayRating)
-                val progress = gradingPolicy.normalizedProgress(displayRating)
-                when {
-                    gradeOutcome.equals("fail", ignoreCase = true) ||
-                        policyStanding == "Academic watch" -> RosterStanding.AtRisk
-                    policyStanding == "In progress" -> RosterStanding.Good
-                    progress != null && progress < 0.55f -> RosterStanding.Watch
-                    else -> RosterStanding.Good
+            val attObj = st.obj("attendance")
+            val rawAttPct = (st["attendance_percent"] as? KoJson.Num)?.toIntOrNull()
+                ?: (attObj?.get("percent") as? KoJson.Num)?.toIntOrNull()
+            val attRecordedTotal = attObj?.int("total_recorded", 0) ?: 0
+            val attendanceRecorded = rawAttPct != null || attRecordedTotal > 0
+            val attendancePercent = rawAttPct ?: 100
+            val absencesCount = attObj?.int("absent", 0) ?: 0
+            val latesCount = attObj?.int("late", 0) ?: 0
+            val serverAtRisk = st.bool("at_risk", false)
+            val atRiskSignals = st.arr("at_risk_signals").mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() } }
+
+            val standing = when {
+                serverAtRisk -> RosterStanding.AtRisk
+                gradingPolicy != null -> {
+                    val policyStanding = gradingPolicy.evaluateStanding(displayRating)
+                    val progress = gradingPolicy.normalizedProgress(displayRating)
+                    when {
+                        gradeOutcome.equals("fail", ignoreCase = true) ||
+                            policyStanding == "Academic watch" -> RosterStanding.AtRisk
+                        policyStanding == "In progress" -> RosterStanding.Good
+                        progress != null && progress < 0.55f -> RosterStanding.Watch
+                        else -> RosterStanding.Good
+                    }
                 }
-            } else {
-                when {
+                else -> when {
                     avgDouble != null && avgDouble > 3.0 -> RosterStanding.AtRisk
                     avgDouble != null && avgDouble > 2.25 -> RosterStanding.Watch
                     else -> RosterStanding.Good
@@ -2881,7 +3514,7 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
                 name = st.str("full_name")?.trim()?.ifEmpty { "Enrolled Student" } ?: "Enrolled Student",
                 id = st.str("student_id")?.trim()?.ifEmpty { "STU-${idx + 1}" } ?: "STU-${idx + 1}",
                 rating = displayRating,
-                attendancePercent = 100,
+                attendancePercent = attendancePercent,
                 standing = standing,
                 enrollmentId = enrollmentId,
                 isFinalized = isFinalized,
@@ -2895,6 +3528,10 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
                 finalsGrade = finalsGrade,
                 totalAverage = totalAverage,
                 remarks = remarks,
+                attendanceRecorded = attendanceRecorded,
+                absences = absencesCount,
+                lates = latesCount,
+                atRiskSignals = atRiskSignals,
             )
         }
 
@@ -2941,14 +3578,75 @@ actual fun parseCachedFacultyPortal(json: String?): FacultyPortalData? {
         )
     }
 
+    val parsedQueue = root.arr("grading_queue").filterIsInstance<KoJson.Obj>().map { g ->
+        val rawStatus = g.str("status")?.trim()?.lowercase().orEmpty()
+        val status = when (rawStatus) {
+            "returned", "graded" -> GradingStatus.Returned
+            "draft" -> GradingStatus.Draft
+            else -> GradingStatus.Awaiting
+        }
+        val attachCount = g.int("attachments_count", 0)
+        val attachLabel = when {
+            attachCount == 1 -> "1 attachment"
+            attachCount > 1 -> "$attachCount attachments"
+            else -> "Online text submission"
+        }
+        GradingItem(
+            sectionCode = g.str("section_code")?.trim().orEmpty(),
+            activity = g.str("activity")?.trim()?.ifEmpty { "Classwork" } ?: "Classwork",
+            student = g.str("student_name")?.trim()?.ifEmpty { "Student" } ?: "Student",
+            submitted = g.str("submitted_at")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+            status = status,
+            attachment = attachLabel,
+            note = g.str("feedback")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: g.str("content_preview")?.trim().orEmpty(),
+            classId = g.koLong("class_id"),
+            postId = g.koLong("post_id"),
+            submissionId = g.koLong("submission_id"),
+            studentDbId = g.koLong("student_id"),
+            totalPoints = g.koDouble("total_points"),
+            points = g.koDouble("points"),
+            isExcused = g.bool("is_excused", false),
+            isLate = g.bool("is_late", false),
+        )
+    }
+
+    val parsedMessages = root.arr("messages").filterIsInstance<KoJson.Obj>().map { m ->
+        val preview = m.str("preview")?.trim().orEmpty()
+        FacultyMessage(
+            from = m.str("sender")?.trim()?.ifEmpty { "Campus Notice" } ?: "Campus Notice",
+            fromRole = m.str("role")?.trim()?.ifEmpty { "Notice" } ?: "Notice",
+            subject = m.str("subject")?.trim()?.ifEmpty { "Update" } ?: "Update",
+            preview = preview,
+            body = m.str("body")?.trim()?.ifEmpty { preview } ?: preview,
+            sent = m.str("timestamp")?.trim()?.ifEmpty { "Recently" } ?: "Recently",
+            unread = m.bool("unread", false),
+            classId = m.koLong("class_id"),
+            postId = m.koLong("post_id"),
+            notificationId = m.str("notification_id")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    val parsedDeadlines = root.arr("deadlines").filterIsInstance<KoJson.Obj>().map { d ->
+        FacultyDeadline(
+            label = d.str("label")?.trim()?.ifEmpty { "Deadline" } ?: "Deadline",
+            due = d.str("due_label")?.trim()?.ifEmpty { d.str("date")?.trim().orEmpty() } ?: "TBA",
+            urgent = d.bool("urgent", false),
+        )
+    }
+
+    val resolvedToday = root.str("today")?.trim()?.takeIf { it.isNotEmpty() }?.let(::parseClassDay)
+        ?: currentDeviceClassDay()
+
     return FacultyPortalData(
         term = root.str("term")?.trim()?.ifEmpty { "Current Semester" } ?: "Current Semester",
         department = root.str("department")?.trim()?.ifEmpty { "Academic Department" } ?: "Academic Department",
-        today = currentDeviceClassDay(),
+        today = resolvedToday,
         sections = sections,
-        gradingQueue = emptyList(),
-        messages = emptyList(),
-        deadlines = emptyList(),
+        gradingQueue = parsedQueue,
+        messages = parsedMessages,
+        deadlines = parsedDeadlines,
+        gradingDeadlineNotice = root.str("grading_deadline_notice")?.trim()?.takeIf { it.isNotEmpty() },
     )
 }
 
@@ -2959,6 +3657,7 @@ private fun currentDeviceClassDay(): ClassDay = when (Calendar.getInstance().get
     Calendar.THURSDAY -> ClassDay.Thu
     Calendar.FRIDAY -> ClassDay.Fri
     Calendar.SATURDAY -> ClassDay.Sat
+    Calendar.SUNDAY -> ClassDay.Sun
     else -> ClassDay.Mon
 }
 
@@ -2995,6 +3694,7 @@ private fun parseClassDay(raw: String): ClassDay = when (raw.trim().take(3).lowe
     "thu" -> ClassDay.Thu
     "fri" -> ClassDay.Fri
     "sat" -> ClassDay.Sat
+    "sun" -> ClassDay.Sun
     else -> ClassDay.Mon
 }
 
@@ -3208,6 +3908,7 @@ internal fun executeApiRequest(
     ifNoneMatch: String? = null,
     connectTimeoutMs: Int = 10_000,
     readTimeoutMs: Int = 20_000,
+    extraHeaders: Map<String, String> = emptyMap(),
 ): ApiHttpResponse {
     if (!isSecureOrLocalUrl(endpoint)) {
         return ApiHttpResponse(
@@ -3235,6 +3936,7 @@ internal fun executeApiRequest(
             val originUrl = URL(endpoint)
             var currentUrl = originUrl
             var sendAuth = !bearerToken.isNullOrBlank()
+            var sendExtraHeaders = extraHeaders.isNotEmpty()
             var code = -1
 
             // Controlled redirect loop: never auto-follow via HttpURLConnection.
@@ -3268,6 +3970,13 @@ internal fun executeApiRequest(
                     if (sendAuth && !bearerToken.isNullOrBlank()) {
                         setRequestProperty("Authorization", "Bearer $bearerToken")
                     }
+                    if (sendExtraHeaders && extraHeaders.isNotEmpty()) {
+                        extraHeaders.forEach { (headerName, headerValue) ->
+                            if (headerName.isNotBlank() && headerValue.isNotBlank()) {
+                                setRequestProperty(headerName, headerValue)
+                            }
+                        }
+                    }
                     if (hop == 0 && !ifNoneMatch.isNullOrBlank()) {
                         setRequestProperty("If-None-Match", ifNoneMatch)
                     }
@@ -3295,6 +4004,7 @@ internal fun executeApiRequest(
                 // Strip Bearer token if redirected away from /api/ (e.g., to a web /login HTML page).
                 if (!nextUrl.path.startsWith("/api/", ignoreCase = true)) {
                     sendAuth = false
+                    sendExtraHeaders = false
                 }
                 currentUrl = nextUrl
             }
@@ -3696,4 +4406,504 @@ internal fun executeBinaryGetRequest(
             conn?.disconnect()
         }
     }
+}
+
+actual suspend fun fetchAdminDesks(
+    serverUrl: String,
+    token: String,
+): Result<Pair<String?, List<AdminDeskOptionItem>>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/desks",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load desks").compactBannerMessage))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val defaultId = data?.str("default_desk_id")?.trim()?.takeIf { it.isNotEmpty() }
+    val desks = data?.arr("desks").orEmpty().filterIsInstance<KoJson.Obj>().mapNotNull { obj ->
+        val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        AdminDeskOptionItem(
+            id = id,
+            title = obj.str("title")?.trim()?.ifEmpty { id } ?: id,
+            description = obj.str("description")?.trim().orEmpty(),
+        )
+    }
+    Result.success(defaultId to desks)
+}
+
+actual suspend fun fetchAdminDeskDetail(
+    serverUrl: String,
+    token: String,
+    deskId: String,
+): Result<AdminDeskDetailSnapshot> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val encoded = URLEncoder.encode(deskId.trim(), "UTF-8")
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/desks/$encoded",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load desk snapshot").compactBannerMessage))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext Result.failure(IllegalStateException("Invalid desk payload."))
+    val kpis = data.arr("kpis").filterIsInstance<KoJson.Obj>().mapNotNull { k ->
+        val label = k.str("label")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val value = k.str("display_value")?.trim()?.ifEmpty { null }
+            ?: k.str("formatted")?.trim()?.ifEmpty { null }
+            ?: k.str("value")?.trim()?.ifEmpty { null }
+            ?: (k["value"] as? KoJson.Num)?.raw
+            ?: "0"
+        val deltaNum = (k["delta_percent"] as? KoJson.Num)?.toDoubleOrNull()
+        val deltaFormatted = deltaNum?.let { d -> "${if (d > 0) "+" else ""}${String.format(Locale.US, "%.1f", d)}%" }
+        val trend = k.str("delta_label")?.trim()?.ifEmpty { null }
+            ?: deltaFormatted
+            ?: k.str("description")?.trim()?.ifEmpty { null }
+            ?: k.str("subtitle")?.trim().orEmpty()
+        AdminDeskKpiItem(
+            label = label,
+            value = value,
+            trend = trend,
+        )
+    }
+    val queues = data.arr("queues").filterIsInstance<KoJson.Obj>().mapNotNull { q ->
+        val label = q.str("label")?.trim()?.ifEmpty { q.str("title")?.trim() } ?: return@mapNotNull null
+        AdminDeskQueueItem(
+            label = label,
+            count = q.int("count", q.int("value", 0)),
+            description = q.str("description")?.trim() ?: q.str("subtitle")?.trim().orEmpty(),
+        )
+    }
+    Result.success(
+        AdminDeskDetailSnapshot(
+            id = data.str("id") ?: deskId,
+            title = data.str("title") ?: deskId,
+            description = data.str("description").orEmpty(),
+            periodLabel = data.str("period_label").orEmpty(),
+            kpis = kpis,
+            queues = queues,
+        ),
+    )
+}
+
+actual suspend fun fetchAdminEnrollments(
+    serverUrl: String,
+    token: String,
+    status: String,
+): Result<List<AdminEnrollmentPipelineItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val query = if (status.isNotBlank() && status != "all") "?status=${URLEncoder.encode(status, "UTF-8")}&per_page=30" else "?per_page=30"
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments$query",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load enrollments").compactBannerMessage))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val arr = when (val d = root?.get("data")) {
+        is KoJson.Arr -> d.items
+        is KoJson.Obj -> d.arr("items").ifEmpty { d.arr("enrollments") }
+        else -> emptyList()
+    }
+    val items = arr.filterIsInstance<KoJson.Obj>().mapNotNull { row ->
+        val id = row.long("id", -1L).takeIf { it > 0L } ?: return@mapNotNull null
+        val stObj = row.obj("student")
+        val studentName = row.str("student_name")?.trim()?.ifEmpty { null }
+            ?: stObj?.str("full_name")?.trim()?.ifEmpty { null }
+            ?: listOfNotNull(stObj?.str("first_name"), stObj?.str("last_name")).joinToString(" ").trim()
+            .ifEmpty { "Student #$id" }
+        val studentNum = row.str("student_id")?.trim()?.ifEmpty { null }
+            ?: row.str("student_number")?.trim()?.ifEmpty { null }
+            ?: stObj?.str("student_id")?.trim().orEmpty()
+        val program = row.str("course_code")?.trim()?.ifEmpty { null }
+            ?: row.obj("course")?.str("code")?.trim()
+            ?: row.str("program")?.trim().orEmpty()
+        val balance = row.obj("tuition")?.double("balance", -1.0)
+            ?: row.double("balance", -1.0)
+        val primaryTransition = row.arr("allowed_transitions").firstOrNull() as? KoJson.Obj
+        val nextKey = primaryTransition?.str("key")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: primaryTransition?.str("transition_key")?.trim()?.takeIf { it.isNotEmpty() }
+        val nextLabel = row.str("next_stage_label")?.trim()?.ifEmpty { null }
+            ?: primaryTransition?.str("label")?.trim()?.ifEmpty { null }
+            ?: row.str("next_stage_status")?.trim().orEmpty()
+        AdminEnrollmentPipelineItem(
+            id = id,
+            studentName = studentName,
+            studentNumber = studentNum,
+            program = program,
+            status = row.str("status")?.trim()?.ifEmpty { "pending" } ?: "pending",
+            schoolYear = row.str("school_year").orEmpty(),
+            semester = row.int("semester", 1),
+            balanceLabel = if (balance >= 0.0) "₱${"%,.2f".format(Locale.US, balance)}" else "",
+            nextStageLabel = nextLabel,
+            nextTransitionKey = nextKey,
+            isCompleted = row.bool("is_completed", false),
+            isCancelled = row.bool("is_cancelled", false),
+        )
+    }
+    Result.success(items)
+}
+
+actual suspend fun transitionAdminEnrollment(
+    serverUrl: String,
+    token: String,
+    enrollmentId: Long,
+    transitionKey: String?,
+    note: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>()
+    transitionKey?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["transition_key"] = KoJson.Str(it) }
+    note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        fields["reason"] = KoJson.Str(it)
+        fields["remarks"] = KoJson.Str(it)
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/$enrollmentId/transition",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Enrollment transition failed").compactBannerMessage))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Enrollment updated."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminWaitlists(
+    serverUrl: String,
+    token: String,
+): Result<AdminWaitlistSnapshot> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/waitlists",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load waitlists").compactBannerMessage))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val dataObj = root?.obj("data")
+    val termObj = dataObj?.obj("term")
+    val schoolYear = termObj?.str("school_year")?.trim().orEmpty()
+    val semester = termObj?.int("semester", 1) ?: 1
+    val arr = when (val d = root?.get("data")) {
+        is KoJson.Arr -> d.items
+        is KoJson.Obj -> d.arr("waitlists").ifEmpty { d.arr("items") }
+        else -> emptyList()
+    }
+    val items = arr.filterIsInstance<KoJson.Obj>().mapNotNull { w ->
+        val id = w.long("id", -1L).takeIf { it > 0L } ?: return@mapNotNull null
+        AdminWaitlistEntryItem(
+            id = id,
+            studentName = w.str("student_name") ?: w.obj("student")?.str("full_name") ?: "Student",
+            subjectCode = w.str("subject_code") ?: w.obj("subject")?.str("code") ?: w.obj("class")?.str("subject_code") ?: "Subject",
+            section = w.str("promoted_section")?.takeIf { it.isNotBlank() }
+                ?: w.str("preferred_section")?.takeIf { it.isNotBlank() }
+                ?: w.str("section")
+                ?: w.obj("class")?.str("section").orEmpty(),
+            position = w.int("position", 1),
+            status = w.str("status") ?: "waiting",
+        )
+    }
+    Result.success(AdminWaitlistSnapshot(schoolYear = schoolYear, semester = semester, entries = items))
+}
+
+actual suspend fun promoteAdminWaitlist(
+    serverUrl: String,
+    token: String,
+    waitlistId: Long,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/waitlists/$waitlistId/promote",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Could not promote waitlist").compactBannerMessage))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Student promoted from waitlist."
+    Result.success(msg)
+}
+
+actual suspend fun autoAssignAdminWaitlists(
+    serverUrl: String,
+    token: String,
+    schoolYear: String,
+    semester: Int,
+    confirmEntireTerm: Boolean,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val fields = linkedMapOf<String, KoJson>(
+        "scope" to KoJson.Str("term"),
+        "confirm_entire_term" to KoJson.Bool(confirmEntireTerm),
+        "waitlist_when_full" to KoJson.Bool(true),
+    )
+    val cleanYear = schoolYear.trim()
+    if (cleanYear.isNotEmpty() && semester in 1..3) {
+        fields["school_year"] = KoJson.Str(cleanYear)
+        fields["semester"] = KoJson.Num(semester.toString())
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/waitlists/auto-assign",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Auto-assign waitlists failed").compactBannerMessage))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Waitlist auto-assignment completed."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminLoadChanges(
+    serverUrl: String,
+    token: String,
+    enrollmentId: Long,
+): Result<List<AdminLoadChangeItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/$enrollmentId/load-changes",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load change-of-load queue").compactBannerMessage))
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+    val arr = data?.arr("load_changes").orEmpty()
+    val items = arr.filterIsInstance<KoJson.Obj>().mapNotNull { lc ->
+        val id = lc.long("id", -1L).takeIf { it > 0L } ?: return@mapNotNull null
+        val type = lc.str("change_type")?.uppercase() ?: "SWAP"
+        val added = lc.obj("added_subject")?.str("code") ?: lc.str("added_subject_code").orEmpty()
+        val dropped = lc.obj("dropped_subject")?.str("code") ?: lc.str("dropped_subject_code").orEmpty()
+        val summary = listOfNotNull(
+            added.takeIf { it.isNotEmpty() }?.let { "+$it" },
+            dropped.takeIf { it.isNotEmpty() }?.let { "-$it" },
+        ).joinToString(" / ").ifEmpty { type }
+        val delta = lc.double("tuition_delta", 0.0)
+        AdminLoadChangeItem(
+            id = id,
+            enrollmentId = enrollmentId,
+            changeType = type,
+            status = lc.str("status") ?: "pending",
+            summary = summary,
+            reason = lc.str("reason").orEmpty(),
+            tuitionDeltaLabel = if (delta != 0.0) "${if (delta > 0) "+" else ""}₱${"%,.2f".format(Locale.US, delta)}" else "",
+        )
+    }
+    Result.success(items)
+}
+
+actual suspend fun decideAdminLoadChange(
+    serverUrl: String,
+    token: String,
+    enrollmentId: Long,
+    loadChangeId: Long,
+    approve: Boolean,
+    note: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val verb = if (approve) "approve" else "reject"
+    val fields = linkedMapOf<String, KoJson>()
+    val cleanNote = note?.trim().orEmpty()
+    if (!approve) {
+        val rejectionReason = if (cleanNote.length >= 3) cleanNote else "Declined via mobile admin console"
+        fields["rejection_reason"] = KoJson.Str(rejectionReason)
+    } else if (cleanNote.isNotEmpty()) {
+        fields["notes"] = KoJson.Str(cleanNote)
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/enrollments/$enrollmentId/load-changes/$loadChangeId/$verb",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to $verb load change").compactBannerMessage))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Load change ${if (approve) "approved" else "rejected"}."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminExportJobs(
+    serverUrl: String,
+    token: String,
+): Result<List<AdminExportJobItem>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/active-jobs",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to load export jobs").compactBannerMessage))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val arr = root?.arr("jobs")?.takeIf { it.isNotEmpty() }
+        ?: when (val d = root?.get("data")) {
+            is KoJson.Arr -> d.items
+            is KoJson.Obj -> d.arr("jobs").ifEmpty { d.arr("items") }
+            else -> emptyList()
+        }
+    val items = arr.filterIsInstance<KoJson.Obj>().mapNotNull { j ->
+        val id = j.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val status = j.str("status")?.trim()?.lowercase() ?: "queued"
+        val actionsObj = j.obj("actions")
+        val errorSummary = j.obj("error")?.str("summary")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: j.str("error_message")?.trim()?.takeIf { it.isNotEmpty() }
+        AdminExportJobItem(
+            id = id,
+            label = j.str("title")?.takeIf { it.isNotBlank() }
+                ?: j.str("label")?.takeIf { it.isNotBlank() }
+                ?: j.str("message")?.takeIf { it.isNotBlank() }
+                ?: j.str("type")
+                ?: "Export Job #$id",
+            status = status,
+            progressPercent = j.int("percentage", j.int("progress_percent", j.int("progress", 0))).coerceIn(0, 100),
+            createdAt = j.str("created_at").orEmpty(),
+            errorMessage = errorSummary,
+            canRetry = actionsObj?.bool("can_retry", status in setOf("failed", "cancelled"))
+                ?: (status in setOf("failed", "cancelled")),
+            canCancel = actionsObj?.bool("can_cancel", status in setOf("pending", "processing", "queued"))
+                ?: (status in setOf("pending", "processing", "queued")),
+            canDismiss = actionsObj?.bool("can_dismiss", status in setOf("completed", "failed", "cancelled"))
+                ?: (status in setOf("completed", "failed", "cancelled")),
+        )
+    }
+    Result.success(items)
+}
+
+actual suspend fun mutateAdminExportJob(
+    serverUrl: String,
+    token: String,
+    jobId: String,
+    action: String,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val encodedId = URLEncoder.encode(jobId.trim(), "UTF-8")
+    val (endpoint, method) = when (action.lowercase()) {
+        "retry" -> "$cleanBase/api/v1/active-jobs/$encodedId/retry" to "POST"
+        "cancel" -> "$cleanBase/api/v1/active-jobs/$encodedId/cancel" to "POST"
+        else -> "$cleanBase/api/v1/active-jobs/$encodedId" to "DELETE"
+    }
+    val res = executeApiRequest(
+        endpoint = endpoint,
+        method = method,
+        bearerToken = token,
+        jsonBody = if (method == "POST") "{}" else null,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to $action job").compactBannerMessage))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val msg = root?.str("message")
+        ?: root?.obj("job")?.str("message")
+        ?: "Job updated."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminDuplicateStudents(
+    serverUrl: String,
+    token: String,
+): Result<List<AdminDuplicateCluster>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/students/duplicates",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to scan duplicate students").compactBannerMessage))
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val arr = when (val d = root?.get("data")) {
+        is KoJson.Arr -> d.items
+        is KoJson.Obj -> d.arr("clusters").ifEmpty { d.arr("groups") }.ifEmpty { d.arr("duplicates") }
+        else -> root?.arr("clusters").orEmpty()
+    }
+    val clusters = arr.filterIsInstance<KoJson.Obj>().mapIndexedNotNull { idx, c ->
+        val studentsArr = c.arr("students").ifEmpty { c.arr("records") }.filterIsInstance<KoJson.Obj>()
+        val students = studentsArr.mapNotNull { s ->
+            val id = s.long("id", -1L).takeIf { it > 0L } ?: return@mapNotNull null
+            AdminDuplicateStudentRecord(
+                id = id,
+                studentNumber = s.str("student_id") ?: s.str("student_number") ?: "#$id",
+                fullName = s.str("full_name") ?: listOfNotNull(s.str("first_name"), s.str("last_name")).joinToString(" ").trim().ifEmpty { "Student #$id" },
+                email = s.str("email").orEmpty(),
+                program = s.str("program")?.takeIf { it.isNotBlank() }
+                    ?: s.str("course")
+                    ?: s.obj("course")?.str("code").orEmpty(),
+            )
+        }
+        if (students.size < 2) return@mapIndexedNotNull null
+        val matchLabel = c.str("match_label")?.trim()?.takeIf { it.isNotEmpty() }
+        val matchValue = c.str("match_value")?.trim()?.takeIf { it.isNotEmpty() }
+        val reason = c.str("reason")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: listOfNotNull(matchLabel, matchValue).joinToString(" · ").takeIf { it.isNotEmpty() }
+            ?: c.str("match_type")
+            ?: "Possible duplicate profile"
+        AdminDuplicateCluster(
+            key = c.str("id")?.takeIf { it.isNotBlank() } ?: c.str("key") ?: "cluster-$idx",
+            reason = reason,
+            students = students,
+        )
+    }
+    Result.success(clusters)
+}
+
+actual suspend fun mergeAdminDuplicateStudents(
+    serverUrl: String,
+    token: String,
+    primaryStudentId: Long,
+    duplicateStudentId: Long,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val payload = KoJson.Obj(
+        mapOf(
+            "target_student_id" to KoJson.Num(primaryStudentId.toString()),
+            "source_student_id" to KoJson.Num(duplicateStudentId.toString()),
+            "archive_source" to KoJson.Bool(true),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/students/duplicates/merge",
+        method = "POST",
+        bearerToken = token,
+        jsonBody = payload,
+    )
+    if (res.code !in 200..299) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Failed to merge duplicate student").compactBannerMessage))
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message") ?: "Duplicate student merged."
+    Result.success(msg)
+}
+
+actual suspend fun fetchAdminDeltaSnapshot(
+    serverUrl: String,
+    token: String,
+    sinceIso: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    val sincePart = sinceIso?.trim()?.takeIf { it.isNotEmpty() }?.let { "&since=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/admin/sync/delta?entities=students,classes,faculty,courses,holds,gate_logs&limit=250$sincePart",
+        method = "GET",
+        bearerToken = token,
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        return@withContext Result.failure(IllegalStateException(res.toKoApiError("Delta sync failed").compactBannerMessage))
+    }
+    Result.success(res.body)
 }

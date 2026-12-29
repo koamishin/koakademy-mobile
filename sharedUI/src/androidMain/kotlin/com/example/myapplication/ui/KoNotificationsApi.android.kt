@@ -501,6 +501,12 @@ actual suspend fun registerPushDeviceToken(
     bearerToken: String,
     classRemindersEnabled: Boolean,
     reminderMinutesBefore: Int,
+    gradesNotificationsEnabled: Boolean,
+    announcementsNotificationsEnabled: Boolean,
+    duesNotificationsEnabled: Boolean,
+    lmsNotificationsEnabled: Boolean,
+    quietHoursStart: String?,
+    quietHoursEnd: String?,
 ): KoApiResult<String> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty()) return@withContext KoApiResult.Failure("No KoAkademy server URL is configured.")
@@ -520,6 +526,12 @@ actual suspend fun registerPushDeviceToken(
         appId = KoPushBridge.appPackageIdProvider?.invoke().orEmpty(),
         classRemindersEnabled = classRemindersEnabled,
         reminderMinutesBefore = reminderMinutesBefore,
+        gradesNotificationsEnabled = gradesNotificationsEnabled,
+        announcementsNotificationsEnabled = announcementsNotificationsEnabled,
+        duesNotificationsEnabled = duesNotificationsEnabled,
+        lmsNotificationsEnabled = lmsNotificationsEnabled,
+        quietHoursStart = quietHoursStart,
+        quietHoursEnd = quietHoursEnd,
     )
 }
 
@@ -531,6 +543,12 @@ suspend fun registerRawPushDeviceToken(
     appId: String = "",
     classRemindersEnabled: Boolean = true,
     reminderMinutesBefore: Int = 15,
+    gradesNotificationsEnabled: Boolean = true,
+    announcementsNotificationsEnabled: Boolean = true,
+    duesNotificationsEnabled: Boolean = true,
+    lmsNotificationsEnabled: Boolean = true,
+    quietHoursStart: String? = null,
+    quietHoursEnd: String? = null,
 ): KoApiResult<String> = withContext(Dispatchers.IO) {
     val base = notifBaseUrl(serverUrl)
     if (base.isEmpty() || bearerToken.isBlank() || fcmToken.isBlank()) {
@@ -548,6 +566,14 @@ suspend fun registerRawPushDeviceToken(
         put("timezone", KoJson.Str(TimeZone.getDefault().id))
         put("class_reminders_enabled", KoJson.Bool(classRemindersEnabled))
         put("reminder_minutes_before", KoJson.Num(reminderMinutesBefore.coerceIn(5, 120).toString()))
+        put("grades_notifications_enabled", KoJson.Bool(gradesNotificationsEnabled))
+        put("announcements_notifications_enabled", KoJson.Bool(announcementsNotificationsEnabled))
+        put("dues_notifications_enabled", KoJson.Bool(duesNotificationsEnabled))
+        put("lms_notifications_enabled", KoJson.Bool(lmsNotificationsEnabled))
+        val validStart = quietHoursStart?.trim()?.takeIf { it.matches(Regex("^([01]\\d|2[0-3]):[0-5]\\d$")) }
+        val validEnd = quietHoursEnd?.trim()?.takeIf { it.matches(Regex("^([01]\\d|2[0-3]):[0-5]\\d$")) }
+        put("quiet_hours_start", if (validStart != null) KoJson.Str(validStart) else KoJson.Null)
+        put("quiet_hours_end", if (validEnd != null) KoJson.Str(validEnd) else KoJson.Null)
     }
     val res = executeApiRequest(
         endpoint = "$base/api/v1/notifications/devices",

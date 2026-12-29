@@ -36,20 +36,25 @@ internal fun buildUserProfileUpdateJson(payload: UserProfileUpdatePayload): Stri
     fun optStr(value: String?): KoJson =
         value?.trim()?.takeIf { it.isNotEmpty() }?.let { KoJson.Str(it) } ?: KoJson.Null
 
-    return KoJson.Obj(
-        linkedMapOf(
-            "name" to KoJson.Str(payload.name.trim()),
-            "email" to KoJson.Str(payload.email.trim()),
-            "phone" to optStr(payload.phone),
-            "address" to optStr(payload.address),
-            "city" to optStr(payload.city),
-            "state" to optStr(payload.state),
-            "country" to optStr(payload.country),
-            "postal_code" to optStr(payload.postalCode),
-            "bio" to optStr(payload.bio),
-            "website" to optStr(payload.website),
-        ),
-    ).toJsonText()
+    val fields = linkedMapOf(
+        "name" to KoJson.Str(payload.name.trim()),
+        "email" to KoJson.Str(payload.email.trim()),
+        "phone" to optStr(payload.phone),
+        "address" to optStr(payload.address),
+        "city" to optStr(payload.city),
+        "state" to optStr(payload.state),
+        "country" to optStr(payload.country),
+        "postal_code" to optStr(payload.postalCode),
+        "bio" to optStr(payload.bio),
+        "website" to optStr(payload.website),
+    )
+    payload.currentPassword?.takeIf { it.isNotBlank() }?.let {
+        fields["current_password"] = KoJson.Str(it)
+    }
+    payload.reauthCode?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        fields["reauth_code"] = KoJson.Str(it)
+    }
+    return KoJson.Obj(fields).toJsonText()
 }
 
 internal fun buildStudentPersonalUpdateJson(payload: StudentPersonalUpdatePayload): String {
@@ -234,7 +239,7 @@ actual suspend fun updateUserTermPreferences(
     }
     val payload = KoJson.Obj(
         mapOf(
-            "semester" to KoJson.Num(semester.coerceIn(1, 2).toString()),
+            "semester" to KoJson.Num(semester.coerceIn(1, 3).toString()),
             "school_year_start" to KoJson.Num(schoolYearStart.coerceIn(2000, 2100).toString()),
         ),
     ).toJsonText()
@@ -485,6 +490,12 @@ internal fun parseUserProfileSnapshot(json: String): UserProfileSnapshot? {
         )
     }
 
+    val pendingEmailObj = userObj.obj("pending_email_change")
+    val pendingEmail = cleanStr(pendingEmailObj, "new_email") ?: cleanStr(userObj, "pending_email_change")
+    val pendingExpires = compactIsoDate(
+        cleanStr(pendingEmailObj, "expires_at") ?: cleanStr(userObj, "pending_email_change_expires_at"),
+    )
+
     return UserProfileSnapshot(
         id = cleanStr(userObj, "id").orEmpty(),
         name = cleanStr(userObj, "name") ?: student?.fullName ?: faculty?.fullName ?: "",
@@ -501,6 +512,9 @@ internal fun parseUserProfileSnapshot(json: String): UserProfileSnapshot? {
         website = cleanStr(userObj, "website"),
         department = cleanStr(userObj, "department") ?: faculty?.department,
         position = cleanStr(userObj, "position"),
+        emailVerified = userObj.bool("email_verified", true),
+        pendingEmailChange = pendingEmail,
+        pendingEmailChangeExpiresAt = pendingExpires,
         student = student,
         faculty = faculty,
     )
@@ -526,14 +540,130 @@ internal fun parseActiveDeviceTokens(json: String): List<ActiveDeviceToken> {
 internal fun parseUserTermPreferences(json: String): UserTermPreferences? {
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val data = root.obj("data") ?: root
-    val sem = data.int("current_semester", 1).coerceIn(1, 2)
-    val startYear = data.int("current_school_year_start", 2026).coerceIn(2000, 2100)
+    val rawSem = (data["current_semester"] as? KoJson.Num)?.toIntOrNull()
+        ?: (data["semester"] as? KoJson.Num)?.toIntOrNull()
+        ?: 1
+    val sem = rawSem.coerceIn(1, 3)
+    val rawYear = (data["current_school_year_start"] as? KoJson.Num)?.toIntOrNull()
+        ?: (data["school_year_start"] as? KoJson.Num)?.toIntOrNull()
+        ?: 2026
+    val startYear = rawYear.coerceIn(2000, 2100)
     val label = data.str("current_school_year_string")?.trim()?.ifEmpty { null }
+        ?: data.str("school_year_label")?.trim()?.ifEmpty { null }
         ?: "$startYear–${startYear + 1}"
     return UserTermPreferences(
         currentSemester = sem,
         schoolYearStart = startYear,
         schoolYearLabel = label,
+    )
+}
+
+actual suspend fun sendEmailChangeReauthCode(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.")
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/email-change/reauth-code",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure("Email re-authentication codes are not supported on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not send verification code")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message")?.trim()?.ifEmpty { null }
+        ?: "A verification code was sent to your current email address."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun cancelPendingEmailChange(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.")
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/email-change",
+        method = "DELETE",
+        bearerToken = bearerToken,
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure("Pending email cancellation is not supported on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not cancel pending email change")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.str("message")?.trim()?.ifEmpty { null }
+        ?: "Pending email change request cancelled."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun fetchCalendarFeedUrls(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<CalendarFeedInfo> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.")
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/calendar-feed",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (res.code == 404 || res.code == 405 || res.code == 501) {
+        return@withContext KoApiResult.Failure("Live calendar subscription feed is not enabled on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not load calendar feed")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data") ?: (parseKoJson(res.body) as? KoJson.Obj)
+    KoApiResult.Success(
+        CalendarFeedInfo(
+            enabled = data?.bool("enabled", false) ?: false,
+            feedUrl = data?.str("feed_url")?.trim()?.takeIf { it.isNotEmpty() },
+            webcalUrl = data?.str("webcal_url")?.trim()?.takeIf { it.isNotEmpty() },
+        ),
+    )
+}
+
+actual suspend fun regenerateCalendarFeedUrls(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<CalendarFeedInfo> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.")
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/profile/calendar-feed/regenerate",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = "{}",
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not regenerate calendar feed link")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data") ?: (parseKoJson(res.body) as? KoJson.Obj)
+    KoApiResult.Success(
+        CalendarFeedInfo(
+            enabled = data?.bool("enabled", true) ?: true,
+            feedUrl = data?.str("feed_url")?.trim()?.takeIf { it.isNotEmpty() },
+            webcalUrl = data?.str("webcal_url")?.trim()?.takeIf { it.isNotEmpty() },
+        ),
     )
 }
 

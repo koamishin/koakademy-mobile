@@ -36,8 +36,15 @@ class KoAkademySyncJobService : JobService() {
             runCatching {
                 val pollUrl = buildNtfyPollUrl(ntfyServer, ntfyTopic)
                 if (pollUrl != null) {
+                    val lastSeenId = KoWidgetBridge.lastSeenNtfyId()
                     val messages = pollNtfyJsonLines(pollUrl)
-                    messages.takeLast(3).forEach { msg ->
+                    val unseen = if (lastSeenId.isNullOrBlank()) {
+                        messages.takeLast(3)
+                    } else {
+                        val idx = messages.indexOfLast { it.id == lastSeenId }
+                        if (idx >= 0) messages.drop(idx + 1).takeLast(5) else messages.takeLast(3)
+                    }
+                    unseen.forEach { msg ->
                         postLocalNotification(
                             context = applicationContext,
                             notificationId = syncNotifCounter.incrementAndGet(),
@@ -46,11 +53,16 @@ class KoAkademySyncJobService : JobService() {
                             body = msg.body,
                         )
                     }
+                    messages.lastOrNull()?.id?.takeIf { it.isNotBlank() }?.let { newestId ->
+                        KoWidgetBridge.saveLastSeenNtfyId(newestId)
+                    }
                 } else if (baseUrl.isNotBlank()) {
-                    // Stage 1 lightweight availability / notification-center heartbeat check
+                    // Stage 1 lightweight availability check
                     checkEndpointReachable("$baseUrl/api/v1/public/mobile-config")
                 }
             }
+            // Refresh cached portal, flush pending offline mutations, update notification badges & widgets
+            runCatching { KoWidgetBridge.runBackgroundNetworkSync() }
             KoWidgetBridge.refreshAll()
             jobFinished(params, false)
         }
@@ -64,6 +76,7 @@ class KoAkademySyncJobService : JobService() {
 }
 
 internal data class NtfyMessage(
+    val id: String = "",
     val title: String,
     val body: String,
 )
@@ -91,6 +104,7 @@ internal fun pollNtfyJsonLines(pollUrl: String): List<NtfyMessage> {
 }
 
 private fun parseNtfyNdjson(ndjson: String): List<NtfyMessage> {
+    val idPattern = Regex(""""id"\s*:\s*"([^"]*)"""")
     val msgPattern = Regex(""""message"\s*:\s*"((?:\\.|[^"\\])*)"""")
     val titlePattern = Regex(""""title"\s*:\s*"((?:\\.|[^"\\])*)"""")
     val eventPattern = Regex(""""event"\s*:\s*"([^"]*)"""")
@@ -109,7 +123,9 @@ private fun parseNtfyNdjson(ndjson: String): List<NtfyMessage> {
                 ?.replace("\\\"", "\"")
                 ?.takeIf { it.isNotBlank() }
                 ?: "KoAkademy Notice"
-            NtfyMessage(title = title, body = body)
+            val id = idPattern.find(line)?.groupValues?.get(1).orEmpty()
+                .ifBlank { "${title.hashCode()}:${body.hashCode()}" }
+            NtfyMessage(id = id, title = title, body = body)
         }
         .toList()
 }

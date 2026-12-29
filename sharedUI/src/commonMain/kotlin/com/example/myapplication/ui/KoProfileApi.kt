@@ -23,6 +23,9 @@ data class UserProfileSnapshot(
     val website: String? = null,
     val department: String? = null,
     val position: String? = null,
+    val emailVerified: Boolean = true,
+    val pendingEmailChange: String? = null,
+    val pendingEmailChangeExpiresAt: String? = null,
     val student: StudentProfileDetails? = null,
     val faculty: FacultyProfileDetails? = null,
 ) {
@@ -132,6 +135,15 @@ data class UserProfileUpdatePayload(
     val postalCode: String? = null,
     val bio: String? = null,
     val website: String? = null,
+    val currentPassword: String? = null,
+    val reauthCode: String? = null,
+)
+
+/** Live RFC-5545 webcal:// & https:// subscription feed URLs from `GET /api/v1/profile/calendar-feed`. */
+data class CalendarFeedInfo(
+    val enabled: Boolean,
+    val feedUrl: String? = null,
+    val webcalUrl: String? = null,
 )
 
 /** Editable student personal, emergency, family & education fields aligned with KoAkademy's `updateStudent`. */
@@ -394,3 +406,27 @@ expect suspend fun removeUserAvatar(
     serverUrl: String,
     bearerToken: String,
 ): KoApiResult<UserProfileSnapshot>
+
+/** `POST /api/v1/profile/email-change/reauth-code` — sends a 6-digit OTP to current email for passwordless/social email changes. */
+expect suspend fun sendEmailChangeReauthCode(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String>
+
+/** `DELETE /api/v1/profile/email-change` — cancels any pending unconfirmed email change request. */
+expect suspend fun cancelPendingEmailChange(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<String>
+
+/** `GET /api/v1/profile/calendar-feed` — fetches live webcal:// & https:// schedule feed URLs. */
+expect suspend fun fetchCalendarFeedUrls(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<CalendarFeedInfo>
+
+/** `POST /api/v1/profile/calendar-feed/regenerate` — rotates the user's calendar subscription token. */
+expect suspend fun regenerateCalendarFeedUrls(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<CalendarFeedInfo>

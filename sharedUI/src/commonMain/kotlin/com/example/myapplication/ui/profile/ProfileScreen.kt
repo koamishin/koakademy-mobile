@@ -88,6 +88,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -97,6 +98,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TonalToggleButton
 import androidx.compose.material3.toShape
@@ -137,6 +139,7 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.ActiveDeviceToken
+import com.example.myapplication.ui.CalendarFeedInfo
 import com.example.myapplication.ui.DeviceAuthCapability
 import com.example.myapplication.ui.KoApiError
 import com.example.myapplication.ui.KoApiResult
@@ -163,11 +166,13 @@ import com.example.myapplication.ui.components.KoErrorLogSheet
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.fetchActiveDeviceTokens
+import com.example.myapplication.ui.fetchCalendarFeedUrls
 import com.example.myapplication.ui.fetchMfaStatus
 import com.example.myapplication.ui.fetchStudentDocuments
 import com.example.myapplication.ui.fetchUserProfile
 import com.example.myapplication.ui.fetchUserTermPreferences
 import com.example.myapplication.ui.probeKoAkademyServer
+import com.example.myapplication.ui.regenerateCalendarFeedUrls
 import com.example.myapplication.ui.portal.DigitalCampusIdSheet
 import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.StatusPill
@@ -321,6 +326,13 @@ fun ProfileScreen(
     var notifyGrades by rememberSaveable { mutableStateOf(preferences.notifyGrades) }
     var notifyAnnouncements by rememberSaveable { mutableStateOf(preferences.notifyAnnouncements) }
     var notifyDues by rememberSaveable { mutableStateOf(preferences.notifyDues) }
+    var notifyLms by rememberSaveable { mutableStateOf(preferences.notifyLms) }
+    var reminderMinutesBefore by rememberSaveable { mutableIntStateOf(preferences.reminderMinutesBefore) }
+    var quietHoursEnabled by rememberSaveable {
+        mutableStateOf(!preferences.quietHoursStart.isNullOrBlank() && !preferences.quietHoursEnd.isNullOrBlank())
+    }
+    var calendarFeedUrls by remember { mutableStateOf<CalendarFeedInfo?>(null) }
+    var calendarFeedBusy by remember { mutableStateOf(false) }
     var reminderStatus by remember { mutableStateOf<String?>(null) }
 
     var showCampusId by rememberSaveable { mutableStateOf(false) }
@@ -502,7 +514,9 @@ fun ProfileScreen(
                 },
                 nextClassRoom = if (isFaculty) nextFaculty?.second?.room else nextStudent?.second?.room,
                 nextClassStart = if (isFaculty) nextFaculty?.second?.start else nextStudent?.second?.start,
-                tuitionDue = activeStudent.tuitionDue,
+                tuitionDue = activeStudent.tuitionBalance,
+                financeEnabled = activeStudent.financeEnabled,
+                reminderMinutesBefore = reminderMinutesBefore,
                 classSessions = scheduledSessions,
             ),
             requestPermissionIfNeeded = requestPermission,
@@ -514,7 +528,13 @@ fun ProfileScreen(
                     serverUrl = institution.serverUrl,
                     bearerToken = liveToken,
                     classRemindersEnabled = notifyClasses,
-                    reminderMinutesBefore = 15,
+                    reminderMinutesBefore = reminderMinutesBefore,
+                    gradesNotificationsEnabled = notifyGrades,
+                    announcementsNotificationsEnabled = notifyAnnouncements,
+                    duesNotificationsEnabled = notifyDues,
+                    lmsNotificationsEnabled = notifyLms,
+                    quietHoursStart = if (quietHoursEnabled) preferences.quietHoursStart ?: "22:00" else null,
+                    quietHoursEnd = if (quietHoursEnabled) preferences.quietHoursEnd ?: "07:00" else null,
                 )
             }
         }
@@ -933,6 +953,66 @@ fun ProfileScreen(
                                 notifyDues = it
                                 preferences.notifyDues = it
                                 syncAllNotifications()
+                            },
+                            notifyLms = notifyLms,
+                            onNotifyLmsChange = {
+                                notifyLms = it
+                                preferences.notifyLms = it
+                                syncAllNotifications()
+                            },
+                            reminderMinutesBefore = reminderMinutesBefore,
+                            onReminderMinutesChange = { mins ->
+                                reminderMinutesBefore = mins
+                                preferences.reminderMinutesBefore = mins
+                                syncAllNotifications(requestPermission = false)
+                            },
+                            quietHoursEnabled = quietHoursEnabled,
+                            onQuietHoursChange = { enabled ->
+                                quietHoursEnabled = enabled
+                                preferences.quietHoursStart = if (enabled) "22:00" else null
+                                preferences.quietHoursEnd = if (enabled) "07:00" else null
+                                syncAllNotifications(requestPermission = false)
+                            },
+                            isLive = isLive && liveToken != null,
+                            calendarFeedUrls = calendarFeedUrls,
+                            calendarFeedBusy = calendarFeedBusy,
+                            onFetchCalendarFeed = {
+                                val token = liveToken ?: return@SettingsNotificationsContent
+                                mfaScope.launch {
+                                    calendarFeedBusy = true
+                                    when (val res = fetchCalendarFeedUrls(institution.serverUrl, token)) {
+                                        is KoApiResult.Success -> {
+                                            calendarFeedUrls = res.value
+                                            reminderStatus = "Calendar feed ready — tap Subscribe or Copy URL."
+                                        }
+                                        is KoApiResult.Failure -> reminderStatus = res.message
+                                    }
+                                    calendarFeedBusy = false
+                                }
+                            },
+                            onRegenerateCalendarFeed = {
+                                val token = liveToken ?: return@SettingsNotificationsContent
+                                mfaScope.launch {
+                                    calendarFeedBusy = true
+                                    when (val res = regenerateCalendarFeedUrls(institution.serverUrl, token)) {
+                                        is KoApiResult.Success -> {
+                                            calendarFeedUrls = res.value
+                                            reminderStatus = "Calendar feed token rotated."
+                                        }
+                                        is KoApiResult.Failure -> reminderStatus = res.message
+                                    }
+                                    calendarFeedBusy = false
+                                }
+                            },
+                            onOpenCalendarFeed = { url ->
+                                if (!platformActions.openExternalUri(url)) {
+                                    platformActions.copyToClipboard("KoAkademy Calendar Feed", url)
+                                    reminderStatus = "Copied calendar subscription URL to clipboard."
+                                }
+                            },
+                            onCopyCalendarFeed = { url ->
+                                platformActions.copyToClipboard("KoAkademy Calendar Feed", url)
+                                reminderStatus = "Copied calendar subscription URL."
                             },
                             reminderStatus = reminderStatus,
                             preferences = preferences,
@@ -3128,6 +3208,7 @@ private fun SettingsAppearanceContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsNotificationsContent(
     isFaculty: Boolean,
@@ -3139,6 +3220,19 @@ private fun SettingsNotificationsContent(
     onNotifyAnnouncementsChange: (Boolean) -> Unit,
     notifyDues: Boolean,
     onNotifyDuesChange: (Boolean) -> Unit,
+    notifyLms: Boolean,
+    onNotifyLmsChange: (Boolean) -> Unit,
+    reminderMinutesBefore: Int,
+    onReminderMinutesChange: (Int) -> Unit,
+    quietHoursEnabled: Boolean,
+    onQuietHoursChange: (Boolean) -> Unit,
+    isLive: Boolean,
+    calendarFeedUrls: CalendarFeedInfo?,
+    calendarFeedBusy: Boolean,
+    onFetchCalendarFeed: () -> Unit,
+    onRegenerateCalendarFeed: () -> Unit,
+    onOpenCalendarFeed: (String) -> Unit,
+    onCopyCalendarFeed: (String) -> Unit,
     reminderStatus: String?,
     preferences: AppPreferences,
     onOpenPush: () -> Unit,
@@ -3146,24 +3240,44 @@ private fun SettingsNotificationsContent(
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ExpressiveSectionHeader(title = "Alerts & reminders")
-        val notifRows = if (isFaculty) 4 else 5
+        val notifRows = if (isFaculty) 6 else 7
+        var rowIdx = 0
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = expressiveSegmentedShape(0, notifRows),
+                shape = expressiveSegmentedShape(rowIdx++, notifRows),
                 color = colors.surfaceContainerLow,
             ) {
-                KoSwitchRow(
-                    icon = Icons.Outlined.Notifications,
-                    title = if (isFaculty) "Teaching schedule reminders" else "Class reminders",
-                    subtitle = "15 minutes before each session",
-                    checked = notifyClasses,
-                    onCheckedChange = onNotifyClassesChange,
-                )
+                Column {
+                    KoSwitchRow(
+                        icon = Icons.Outlined.Notifications,
+                        title = if (isFaculty) "Teaching schedule reminders" else "Class reminders",
+                        subtitle = "$reminderMinutesBefore minutes before each session",
+                        checked = notifyClasses,
+                        onCheckedChange = onNotifyClassesChange,
+                    )
+                    if (notifyClasses) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(5, 10, 15, 30, 60).forEach { mins ->
+                                FilterChip(
+                                    selected = reminderMinutesBefore == mins,
+                                    onClick = { onReminderMinutesChange(mins) },
+                                    label = { Text("${mins}m before") },
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = expressiveSegmentedShape(1, notifRows),
+                shape = expressiveSegmentedShape(rowIdx++, notifRows),
                 color = colors.surfaceContainerLow,
             ) {
                 KoSwitchRow(
@@ -3176,7 +3290,20 @@ private fun SettingsNotificationsContent(
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = expressiveSegmentedShape(2, notifRows),
+                shape = expressiveSegmentedShape(rowIdx++, notifRows),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "Classwork & LMS activity",
+                    subtitle = if (isFaculty) "Student submissions & comments" else "New assignments, 24h/2h deadlines & feedback",
+                    checked = notifyLms,
+                    onCheckedChange = onNotifyLmsChange,
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(rowIdx++, notifRows),
                 color = colors.surfaceContainerLow,
             ) {
                 KoSwitchRow(
@@ -3190,20 +3317,33 @@ private fun SettingsNotificationsContent(
             if (!isFaculty) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = expressiveSegmentedShape(3, notifRows),
+                    shape = expressiveSegmentedShape(rowIdx++, notifRows),
                     color = colors.surfaceContainerLow,
                 ) {
                     KoSwitchRow(
                         icon = Icons.Outlined.Notifications,
                         title = "Tuition due alerts",
-                        subtitle = "Reminders before payment deadlines",
+                        subtitle = "Reminders before payment deadlines (only when balance > 0)",
                         checked = notifyDues,
                         onCheckedChange = onNotifyDuesChange,
                     )
                 }
             }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = expressiveSegmentedShape(rowIdx++, notifRows),
+                color = colors.surfaceContainerLow,
+            ) {
+                KoSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "Quiet hours (10:00 PM – 7:00 AM)",
+                    subtitle = "Silence non-urgent push alerts overnight; urgent alerts still break through",
+                    checked = quietHoursEnabled,
+                    onCheckedChange = onQuietHoursChange,
+                )
+            }
             ExpressiveActionTile(
-                shape = expressiveSegmentedShape(notifRows - 1, notifRows),
+                shape = expressiveSegmentedShape(rowIdx, notifRows),
                 icon = Icons.Outlined.NotificationsActive,
                 iconContainer = colors.tertiaryContainer,
                 iconTint = colors.onTertiaryContainer,
@@ -3216,6 +3356,68 @@ private fun SettingsNotificationsContent(
                 },
                 onClick = onOpenPush,
             )
+        }
+        if (isLive) {
+            Spacer(Modifier.height(6.dp))
+            ExpressiveSectionHeader(title = "Live calendar subscription")
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surfaceContainerLow,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Personal webcal:// feed",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = "Subscribe in Google Calendar, Apple Calendar, or Outlook for live classes, campus events, and LMS deadlines.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (calendarFeedUrls == null) {
+                        FilledTonalButton(
+                            onClick = onFetchCalendarFeed,
+                            enabled = !calendarFeedBusy,
+                        ) {
+                            Text(if (calendarFeedBusy) "Loading link…" else "Get live calendar link")
+                        }
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val subscribeUrl = calendarFeedUrls.webcalUrl ?: calendarFeedUrls.feedUrl
+                            if (!subscribeUrl.isNullOrBlank()) {
+                                Button(
+                                    onClick = { onOpenCalendarFeed(subscribeUrl) },
+                                    enabled = !calendarFeedBusy,
+                                ) {
+                                    Text("Subscribe (webcal)")
+                                }
+                            }
+                            val copyUrl = calendarFeedUrls.feedUrl ?: calendarFeedUrls.webcalUrl
+                            if (!copyUrl.isNullOrBlank()) {
+                                FilledTonalButton(
+                                    onClick = { onCopyCalendarFeed(copyUrl) },
+                                    enabled = !calendarFeedBusy,
+                                ) {
+                                    Text("Copy HTTPS URL")
+                                }
+                            }
+                            TextButton(
+                                onClick = onRegenerateCalendarFeed,
+                                enabled = !calendarFeedBusy,
+                            ) {
+                                Text("Rotate token")
+                            }
+                        }
+                    }
+                }
+            }
         }
         reminderStatus?.let { status ->
             Text(

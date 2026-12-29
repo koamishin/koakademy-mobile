@@ -357,8 +357,11 @@ actual fun rememberDocumentOpener(): (fileName: String, mimeType: String, bytes:
                 val targetFile = File(previewDir, safeName)
                 targetFile.writeBytes(bytes)
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
-                val resolvedMime = mimeType.ifBlank {
-                    if (safeName.endsWith(".pdf", ignoreCase = true)) "application/pdf" else "image/*"
+                val cleanMime = mimeType.trim()
+                val resolvedMime = if (cleanMime.isBlank() || cleanMime.equals("application/octet-stream", ignoreCase = true)) {
+                    inferDocumentMimeForOpener(safeName)
+                } else {
+                    cleanMime
                 }
                 val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, resolvedMime)
@@ -384,6 +387,25 @@ actual fun rememberDocumentOpener(): (fileName: String, mimeType: String, bytes:
                 onError(err.localizedMessage ?: "No app available to open this document.")
             }
         }
+    }
+}
+
+internal fun inferDocumentMimeForOpener(fileName: String): String {
+    val lower = fileName.lowercase()
+    return when {
+        lower.endsWith(".pdf") -> "application/pdf"
+        lower.endsWith(".png") -> "image/png"
+        lower.endsWith(".webp") -> "image/webp"
+        lower.endsWith(".gif") -> "image/gif"
+        lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+        lower.endsWith(".doc") -> "application/msword"
+        lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        lower.endsWith(".xls") -> "application/vnd.ms-excel"
+        lower.endsWith(".xlsx") -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        lower.endsWith(".ppt") -> "application/vnd.ms-powerpoint"
+        lower.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        lower.endsWith(".txt") -> "text/plain"
+        else -> "application/octet-stream"
     }
 }
 

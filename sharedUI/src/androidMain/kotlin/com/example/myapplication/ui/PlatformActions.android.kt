@@ -172,6 +172,27 @@ private fun ClassDay.toJavaCalendarDay(): Int = when (this) {
     ClassDay.Thu -> Calendar.THURSDAY
     ClassDay.Fri -> Calendar.FRIDAY
     ClassDay.Sat -> Calendar.SATURDAY
+    ClassDay.Sun -> Calendar.SUNDAY
+}
+
+actual fun isWithinQuietHoursNow(start: String?, end: String?): Boolean =
+    isWithinQuietHours(start, end)
+
+internal fun parsePositiveCurrencyAmount(raw: String?): Double {
+    if (raw.isNullOrBlank()) return 0.0
+    val cleaned = buildString {
+        var sawDot = false
+        raw.forEach { ch ->
+            when {
+                ch.isDigit() -> append(ch)
+                ch == '.' && !sawDot -> {
+                    sawDot = true
+                    append(ch)
+                }
+            }
+        }
+    }
+    return cleaned.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
 }
 
 private class AndroidPlatformActions(
@@ -1091,42 +1112,25 @@ private class AndroidPlatformActions(
     private fun scheduleOrCancelReminders(config: NotificationSyncConfig) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
 
-        // Schedule exact per-class weekly reminders + 7:00 AM "Classes Today" briefings when sessions exist.
+        // Schedule exact per-class weekly reminders + 7:00 AM "Classes Today" briefings + 24h/2h LMS deadline reminders.
         ClassScheduleReminderScheduler.sync(
             context = context,
             enabled = config.notifyClasses,
             sessions = config.classSessions,
+            leadMinutes = config.reminderMinutesBefore,
+            deadlines = config.deadlineSpecs,
         )
 
-        val classIntent = PendingIntent.getBroadcast(
+        // Cancel legacy repeating fallback alarm (301) so empty schedules never emit phantom TBA alarms.
+        val legacyClassIntent = PendingIntent.getBroadcast(
             context,
             301,
-            Intent(context, KoAkademyReminderReceiver::class.java).apply {
-                putExtra(EXTRA_NOTIFICATION_ID, 301)
-                putExtra(EXTRA_CHANNEL_ID, CHANNEL_CLASSES)
-                putExtra(
-                    EXTRA_TITLE,
-                    "Up in 15 min · ${config.nextClassTitle ?: "Next session"}",
-                )
-                putExtra(
-                    EXTRA_BODY,
-                    listOfNotNull(config.nextClassStart, config.nextClassRoom)
-                        .joinToString(" · ")
-                        .ifEmpty { "Scheduled class begins soon." },
-                )
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            Intent(context, KoAkademyReminderReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
-
-        if (config.notifyClasses && config.classSessions.isEmpty()) {
-            alarmManager.setInexactRepeating(
-                AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + AlarmManager.INTERVAL_HALF_DAY,
-                AlarmManager.INTERVAL_DAY,
-                classIntent,
-            )
-        } else {
-            alarmManager.cancel(classIntent)
+        if (legacyClassIntent != null) {
+            alarmManager.cancel(legacyClassIntent)
+            legacyClassIntent.cancel()
         }
 
         val dueIntent = PendingIntent.getBroadcast(
@@ -1151,7 +1155,11 @@ private class AndroidPlatformActions(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        if (config.notifyDues) {
+        val shouldScheduleDueReminder = config.notifyDues && (
+            config.isFaculty ||
+                (config.financeEnabled && parsePositiveCurrencyAmount(config.tuitionDue) > 0.0)
+            )
+        if (shouldScheduleDueReminder) {
             alarmManager.setInexactRepeating(
                 AlarmManager.RTC_WAKEUP,
                 System.currentTimeMillis() + AlarmManager.INTERVAL_DAY,

@@ -8,6 +8,7 @@ import com.example.myapplication.ui.KoWidgetBridge
 import com.example.myapplication.ui.ensureKoNotificationChannels
 import com.example.myapplication.ui.postKoLocalNotification
 import com.example.myapplication.ui.registerRawPushDeviceToken
+import com.example.myapplication.ui.shouldAllowIncomingPushNotification
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -119,6 +120,13 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
                         fcmToken = clean,
                         appId = applicationContext.packageName,
                         classRemindersEnabled = prefs.notifyClasses,
+                        reminderMinutesBefore = prefs.reminderMinutesBefore,
+                        gradesNotificationsEnabled = prefs.notifyGrades,
+                        announcementsNotificationsEnabled = prefs.notifyAnnouncements,
+                        duesNotificationsEnabled = prefs.notifyDues,
+                        lmsNotificationsEnabled = prefs.notifyLms,
+                        quietHoursStart = prefs.quietHoursStart,
+                        quietHoursEnd = prefs.quietHoursEnd,
                     )
                 }
             }
@@ -135,16 +143,31 @@ class KoFirebaseMessagingService : FirebaseMessagingService() {
             ?: message.notification?.body?.takeIf { it.isNotBlank() }
             ?: "You have a new campus update."
         val channelId = data["channel_id"]?.takeIf { it.isNotBlank() } ?: "ko_announcements"
-
-        ensureKoNotificationChannels(applicationContext)
-        postKoLocalNotification(
-            context = applicationContext,
-            notificationId = fcmNotificationCounter.incrementAndGet(),
+        val prefs = SharedPreferencesAppPreferences(applicationContext)
+        val allowed = shouldAllowIncomingPushNotification(
+            notifyClasses = prefs.notifyClasses,
+            notifyGrades = prefs.notifyGrades,
+            notifyAnnouncements = prefs.notifyAnnouncements,
+            notifyDues = prefs.notifyDues,
+            notifyLms = prefs.notifyLms,
+            quietHoursStart = prefs.quietHoursStart,
+            quietHoursEnd = prefs.quietHoursEnd,
             channelId = channelId,
-            title = title,
-            body = body,
-            extras = data + ("channel_id" to channelId),
+            type = data["type"].orEmpty(),
+            priority = data["priority"].orEmpty(),
         )
+
+        if (allowed) {
+            ensureKoNotificationChannels(applicationContext)
+            postKoLocalNotification(
+                context = applicationContext,
+                notificationId = fcmNotificationCounter.incrementAndGet(),
+                channelId = channelId,
+                title = title,
+                body = body,
+                extras = data + ("channel_id" to channelId),
+            )
+        }
         KoNotificationEvents.notifyInboxChanged()
         KoWidgetBridge.refreshAll()
     }

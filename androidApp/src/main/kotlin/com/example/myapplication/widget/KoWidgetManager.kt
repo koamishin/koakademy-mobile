@@ -40,12 +40,18 @@ import com.example.myapplication.server.isLocalNetworkUrl
 import com.example.myapplication.server.loadInstitutionConfig
 import com.example.myapplication.ui.InstitutionIconStore
 import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.KoNotificationEvents
 import com.example.myapplication.ui.KoPortalSyncResult
 import com.example.myapplication.ui.KoWidgetBridge
+import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.fetchAdminPortalFromServer
 import com.example.myapplication.ui.fetchFacultyPortalFromServer
+import com.example.myapplication.ui.fetchNotificationInbox
 import com.example.myapplication.ui.fetchStudentClassesOverview
 import com.example.myapplication.ui.fetchStudentPortalFromServer
+import com.example.myapplication.ui.markNotificationRead
+import com.example.myapplication.ui.postComment
+import com.example.myapplication.ui.postFacultyComment
 import com.example.myapplication.ui.parseCachedAccount
 import com.example.myapplication.ui.parseCachedAdminPortal
 import com.example.myapplication.ui.parseCachedFacultyPortal
@@ -54,6 +60,7 @@ import com.example.myapplication.ui.parseCachedStudentDueSoonOrNull
 import com.example.myapplication.ui.parseCachedStudentPortal
 import com.example.myapplication.ui.readLocalGateScanCountForDate
 import com.example.myapplication.ui.serializeAccountCache
+import com.example.myapplication.ui.serializeNotificationSummaryCache
 import com.example.myapplication.ui.serializeStudentDueSoonCache
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -111,6 +118,59 @@ object KoWidgetManager {
             syncFromPreferences(appContext)
         }
         KoWidgetBridge.todayIsoDateProvider = { currentIsoDate() }
+        KoWidgetBridge.onBackgroundNetworkSync = {
+            refreshFromNetworkIfEligible(appContext)
+            updateAllActiveWidgets(appContext)
+        }
+        KoWidgetBridge.lastSeenNtfyIdProvider = {
+            SharedPreferencesAppPreferences(appContext).lastSeenNtfyId
+        }
+        KoWidgetBridge.onSaveLastSeenNtfyId = { id ->
+            SharedPreferencesAppPreferences(appContext).lastSeenNtfyId = id
+        }
+        KoWidgetBridge.onMarkNotificationReadFromShade = { notificationId ->
+            val prefs = SharedPreferencesAppPreferences(appContext)
+            val institution = prefs.loadInstitutionConfig(buildConfigWhiteLabelBrand())
+            val token = prefs.authToken?.trim().orEmpty()
+            if (!institution.isDemo && institution.serverUrl.isNotBlank() && token.isNotBlank()) {
+                runCatching {
+                    markNotificationRead(institution.serverUrl, token, notificationId)
+                    KoNotificationEvents.notifyInboxChanged()
+                    refreshNotificationSummaryCache(prefs, institution.serverUrl, token)
+                    updateAllActiveWidgets(appContext)
+                }
+            }
+        }
+        KoWidgetBridge.onReplyToLmsPostFromShade = { classId, postId, replyText, visibility, studentId ->
+            val prefs = SharedPreferencesAppPreferences(appContext)
+            val institution = prefs.loadInstitutionConfig(buildConfigWhiteLabelBrand())
+            val token = prefs.authToken?.trim().orEmpty()
+            val account = resolvePersistedAccount(prefs)
+            val useFacultyEndpoint = account?.role == PortalRole.Faculty || account?.canSwitchToFaculty == true
+            val safeVisibility = if (visibility.equals("private", ignoreCase = true)) "private" else "class"
+            if (!institution.isDemo && institution.serverUrl.isNotBlank() && token.isNotBlank()) {
+                runCatching {
+                    if (useFacultyEndpoint) {
+                        // Never downgrade a private student comment reply to public class visibility.
+                        if (safeVisibility == "private" && (studentId == null || studentId <= 0L)) {
+                            Log.w(WIDGET_LOG_TAG, "Skipped inline reply for private comment without target student_id.")
+                        } else {
+                            postFacultyComment(
+                                serverUrl = institution.serverUrl,
+                                bearerToken = token,
+                                classId = classId,
+                                postId = postId,
+                                body = replyText,
+                                visibility = safeVisibility,
+                                studentId = if (safeVisibility == "private") studentId else null,
+                            )
+                        }
+                    } else {
+                        postComment(institution.serverUrl, token, classId, postId, replyText, safeVisibility)
+                    }
+                }
+            }
+        }
     }
 
     /** Re-reconciles widget receivers & dynamic shortcuts directly from persisted preferences. */
@@ -202,10 +262,11 @@ object KoWidgetManager {
             ).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
+            val shortcutIconRes = shortcutIconForKey(spec.iconKey)
             ShortcutInfoCompat.Builder(context, spec.id)
                 .setShortLabel(spec.shortLabel)
                 .setLongLabel(spec.longLabel)
-                .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher_round))
+                .setIcon(IconCompat.createWithResource(context, shortcutIconRes))
                 .setIntent(launchIntent)
                 .setRank(idx)
                 .build()
@@ -393,10 +454,18 @@ object KoWidgetManager {
             }
 
             PortalRole.Faculty -> {
-                when (val res = fetchFacultyPortalFromServer(institution.serverUrl, token, account)) {
+                when (
+                    val res = fetchFacultyPortalFromServer(
+                        serverUrl = institution.serverUrl,
+                        token = token,
+                        fallbackAccount = account,
+                        ifNoneMatch = prefs.cachedPortalEtag,
+                    )
+                ) {
                     is KoPortalSyncResult.Success -> {
                         prefs.cachedFacultyPortalJson = res.rawJson
                         prefs.cachedAccountJson = serializeAccountCache(res.account)
+                        prefs.cachedPortalEtag = res.etag
                         prefs.lastSyncedAt = res.syncedAt
                     }
                     is KoPortalSyncResult.NotModified -> {
@@ -428,6 +497,61 @@ object KoWidgetManager {
                 }
             }
         }
+
+        // Auto-flush persisted offline mutations and refresh widget notification badges in the background.
+        runCatching {
+            val queue = OfflineMutationQueueController(prefs)
+            if (queue.pending.isNotEmpty()) {
+                queue.flush(
+                    serverUrl = institution.serverUrl,
+                    token = token,
+                    isNetworkAvailable = { true },
+                )
+            }
+        }
+        runCatching {
+            refreshNotificationSummaryCache(prefs, institution.serverUrl, token)
+        }
+    }
+
+    private suspend fun refreshNotificationSummaryCache(
+        prefs: SharedPreferencesAppPreferences,
+        serverUrl: String,
+        token: String,
+    ) {
+        when (val res = fetchNotificationInbox(serverUrl, token, status = "all", perPage = 10, page = 1)) {
+            is KoApiResult.Success -> {
+                val summary = WidgetNoticeSummary(
+                    unreadCount = res.value.unreadCount,
+                    items = res.value.items.take(6).map { item ->
+                        WidgetNoticeItem(
+                            id = item.id,
+                            title = item.title,
+                            subtitle = item.message.ifBlank { item.createdAt },
+                            badge = if (item.isUnread) "New" else "",
+                            unread = item.isUnread,
+                        )
+                    },
+                )
+                prefs.cachedNotificationSummaryJson = serializeNotificationSummaryCache(summary)
+            }
+            is KoApiResult.Failure -> Unit
+        }
+    }
+
+    internal fun shortcutIconForKey(iconKey: String): Int = when (iconKey.trim().lowercase(Locale.US)) {
+        "schedule" -> R.drawable.ic_widget_schedule
+        "grades" -> R.drawable.ic_widget_grades
+        "finance" -> R.drawable.ic_widget_finance
+        "campus_id" -> R.drawable.ic_widget_badge
+        "classwork" -> R.drawable.ic_widget_assignment
+        "grading" -> R.drawable.ic_widget_grading
+        "inbox" -> R.drawable.ic_widget_inbox
+        "scanner" -> R.drawable.ic_widget_scanner
+        "alerts" -> R.drawable.ic_widget_alerts
+        "sysops" -> R.drawable.ic_widget_sysops
+        "classes" -> R.drawable.ic_widget_classes
+        else -> R.mipmap.ic_launcher_round
     }
 
     /**

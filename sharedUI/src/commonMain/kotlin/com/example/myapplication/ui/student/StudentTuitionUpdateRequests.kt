@@ -110,6 +110,7 @@ import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoTextField
 import com.example.myapplication.ui.downloadTuitionRequestReceiptFile
 import com.example.myapplication.ui.formatTuitionAmount
+import com.example.myapplication.ui.portal.ReceiptQuickPrefillBar
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.rememberDocumentOpener
@@ -794,6 +795,33 @@ internal fun TuitionUpdateComposerSheet(
             }
 
             // Duplicate Open-Request Guard
+            ReceiptQuickPrefillBar(
+                onApply = { parsed ->
+                    val amtStr = parsed.amount?.let { com.example.myapplication.portal.formatDecimalPlaces(it, 2) }
+                    if (!amtStr.isNullOrBlank()) {
+                        amountText = amtStr
+                    }
+                    if (receipts.isNotEmpty()) {
+                        val first = receipts.first()
+                        receipts = listOf(
+                            first.copy(
+                                receiptNumber = parsed.referenceNumber ?: first.receiptNumber,
+                                amountText = amtStr ?: first.amountText,
+                            ),
+                        ) + receipts.drop(1)
+                    }
+                    val noteParts = listOfNotNull(
+                        parsed.channel?.let { "Channel: $it" },
+                        parsed.paymentDate?.let { "Date: $it" },
+                        parsed.referenceNumber?.let { "Ref: $it" },
+                    )
+                    if (noteParts.isNotEmpty() && details.isBlank()) {
+                        details = noteParts.joinToString(" · ")
+                    }
+                    localError = null
+                },
+            )
+
             AnimatedVisibility(
                 visible = existingOpen != null,
                 enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.78f, stiffness = 360f)),

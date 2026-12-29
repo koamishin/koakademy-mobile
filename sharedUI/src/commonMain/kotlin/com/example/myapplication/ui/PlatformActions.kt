@@ -168,7 +168,10 @@ data class NotificationSyncConfig(
     val nextClassRoom: String?,
     val nextClassStart: String?,
     val tuitionDue: String? = null,
+    val financeEnabled: Boolean = true,
+    val reminderMinutesBefore: Int = 15,
     val classSessions: List<ScheduledClassReminderSpec> = emptyList(),
+    val deadlineSpecs: List<CalendarDeadlineEventSpec> = emptyList(),
 )
 
 enum class DeviceAuthCapability {
@@ -493,6 +496,9 @@ interface PlatformActions {
 
 @Composable
 expect fun rememberPlatformActions(): PlatformActions
+
+/** Returns true if local device wall-clock time currently falls inside the user's quiet hours (`HH:mm`). */
+expect fun isWithinQuietHoursNow(start: String?, end: String?): Boolean
 
 /**
  * Ensures local network access permission (Android 17+ `ACCESS_LOCAL_NETWORK`) is granted when

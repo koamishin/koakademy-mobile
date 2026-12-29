@@ -305,7 +305,7 @@ object ExpressiveWidgetProjector {
         Triple(4, ClassDay.Thu, "Thu" to "T"),
         Triple(5, ClassDay.Fri, "Fri" to "F"),
         Triple(6, ClassDay.Sat, "Sat" to "S"),
-        Triple(7, null, "Sun" to "S"),
+        Triple(7, ClassDay.Sun, "Sun" to "S"),
     )
 
     // -------------------------------------------------------------------------

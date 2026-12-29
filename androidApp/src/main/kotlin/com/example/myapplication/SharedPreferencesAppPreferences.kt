@@ -120,6 +120,36 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putBoolean(KEY_NOTIFY_CLASSES, value).apply()
         }
 
+    override var notifyLms: Boolean
+        get() = storage.getBoolean(KEY_NOTIFY_LMS, true)
+        set(value) {
+            storage.edit().putBoolean(KEY_NOTIFY_LMS, value).apply()
+        }
+
+    override var reminderMinutesBefore: Int
+        get() = storage.getInt(KEY_REMINDER_MINUTES_BEFORE, 15).coerceIn(5, 120)
+        set(value) {
+            storage.edit().putInt(KEY_REMINDER_MINUTES_BEFORE, value.coerceIn(5, 120)).apply()
+        }
+
+    override var quietHoursStart: String?
+        get() = storage.getString(KEY_QUIET_HOURS_START, null)
+        set(value) {
+            storage.edit().putString(KEY_QUIET_HOURS_START, value).apply()
+        }
+
+    override var quietHoursEnd: String?
+        get() = storage.getString(KEY_QUIET_HOURS_END, null)
+        set(value) {
+            storage.edit().putString(KEY_QUIET_HOURS_END, value).apply()
+        }
+
+    override var lastSeenNtfyId: String?
+        get() = storage.getString(KEY_LAST_SEEN_NTFY_ID, null)
+        set(value) {
+            storage.edit().putString(KEY_LAST_SEEN_NTFY_ID, value).apply()
+        }
+
     override var biometricLockEnabled: Boolean
         get() = storage.getBoolean(KEY_BIOMETRIC_LOCK, false)
         set(value) {
@@ -312,6 +342,30 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
             storage.edit().putString(KEY_CALENDAR_LAST_SYNCED_LABEL, value).apply()
         }
 
+    override var submissionDraftsJson: String?
+        get() = readProtected(KEY_SUBMISSION_DRAFTS_JSON)
+        set(value) {
+            writeProtected(KEY_SUBMISSION_DRAFTS_JSON, value)
+        }
+
+    override var pinnedAttachmentsJson: String?
+        get() = storage.getString(KEY_PINNED_ATTACHMENTS_JSON, null)
+        set(value) {
+            storage.edit().putString(KEY_PINNED_ATTACHMENTS_JSON, value).apply()
+        }
+
+    override var cachedAdminDeltaJson: String?
+        get() = readProtected(KEY_CACHED_ADMIN_DELTA_JSON)
+        set(value) {
+            writeProtected(KEY_CACHED_ADMIN_DELTA_JSON, value)
+        }
+
+    override var customCommentBankJson: String?
+        get() = storage.getString(KEY_CUSTOM_COMMENT_BANK_JSON, null)
+        set(value) {
+            storage.edit().putString(KEY_CUSTOM_COMMENT_BANK_JSON, value).apply()
+        }
+
     private companion object {
         // Process-wide secret caches shared across MainActivity, Glance widgets, and FCM services.
         val memorySecretCache = ConcurrentHashMap<String, String>()
@@ -331,6 +385,11 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_NOTIFY_ANNOUNCEMENTS = "notify_announcements"
         const val KEY_NOTIFY_DUES = "notify_dues"
         const val KEY_NOTIFY_CLASSES = "notify_classes"
+        const val KEY_NOTIFY_LMS = "notify_lms"
+        const val KEY_REMINDER_MINUTES_BEFORE = "reminder_minutes_before"
+        const val KEY_QUIET_HOURS_START = "quiet_hours_start"
+        const val KEY_QUIET_HOURS_END = "quiet_hours_end"
+        const val KEY_LAST_SEEN_NTFY_ID = "last_seen_ntfy_id"
         const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
         const val KEY_SERVER_URL = "server_url"
         const val KEY_INSTITUTION_NAME = "institution_name"
@@ -359,5 +418,9 @@ class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
         const val KEY_CALENDAR_SYNCED_TERM_KEY = "calendar_synced_term_key"
         const val KEY_CALENDAR_SYNCED_HASH = "calendar_synced_hash"
         const val KEY_CALENDAR_LAST_SYNCED_LABEL = "calendar_last_synced_label"
+        const val KEY_SUBMISSION_DRAFTS_JSON = "submission_drafts_json"
+        const val KEY_PINNED_ATTACHMENTS_JSON = "pinned_attachments_json"
+        const val KEY_CACHED_ADMIN_DELTA_JSON = "cached_admin_delta_json"
+        const val KEY_CUSTOM_COMMENT_BANK_JSON = "custom_comment_bank_json"
     }
 }

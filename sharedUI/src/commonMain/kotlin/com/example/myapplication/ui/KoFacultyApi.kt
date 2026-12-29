@@ -19,6 +19,7 @@ import com.example.myapplication.portal.GradeSyncCommitResult
 import com.example.myapplication.portal.GradeSyncPreview
 import com.example.myapplication.portal.GradeSyncPreviewRow
 import com.example.myapplication.portal.MissingSubmissionStudent
+import com.example.myapplication.portal.QuizQuestionSpec
 import com.example.myapplication.portal.StudentSubmissionStatus
 import com.example.myapplication.portal.SubmissionAttempt
 import com.example.myapplication.portal.SubmissionRubricScore
@@ -219,6 +220,137 @@ expect suspend fun downloadFacultyClassAttachment(
     fallbackFileName: String? = null,
 ): KoApiResult<DownloadedClassAttachment>
 
+data class FacultyAttendanceRecordPayload(
+    val enrollmentId: Long,
+    val status: String, // present | late | absent | excused
+    val remarks: String? = null,
+)
+
+data class FacultyAttendanceSessionRecord(
+    val id: Long = 0L,
+    val enrollmentId: Long,
+    val studentId: Long,
+    val status: String,
+    val remarks: String? = null,
+    val excuseStatus: String = "none",
+    val excuseReason: String? = null,
+    val excuseAttachmentName: String? = null,
+    val excuseAttachmentUrl: String? = null,
+)
+
+data class FacultyAttendanceSessionDto(
+    val id: Long,
+    val sessionDate: String,
+    val topic: String? = null,
+    val isLocked: Boolean = false,
+    val records: List<FacultyAttendanceSessionRecord> = emptyList(),
+)
+
+data class FacultyAttendanceQrToken(
+    val classId: Long,
+    val sessionId: Long,
+    val code: String,
+    val token: String,
+    val qrUri: String,
+    val expiresAt: String,
+    val ttlSeconds: Int,
+)
+
+data class FacultyBulkGradeEntry(
+    val enrollmentId: Long,
+    val prelimGrade: Double? = null,
+    val midtermGrade: Double? = null,
+    val finalsGrade: Double? = null,
+    val remarks: String? = null,
+)
+
+/** `GET /api/faculty/classes/{classId}/attendance/sessions?include_records=1&session_date=...` */
+expect suspend fun fetchFacultyAttendanceSessions(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionDate: String? = null,
+    includeRecords: Boolean = true,
+): KoApiResult<List<FacultyAttendanceSessionDto>>
+
+/** `POST /api/faculty/classes/{classId}/attendance/sessions` (idempotent via `find_or_create: true`). */
+expect suspend fun ensureFacultyAttendanceSession(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionDate: String,
+    topic: String? = null,
+): KoApiResult<Long>
+
+/** `POST /api/faculty/classes/{classId}/attendance/sessions/{sessionId}/records` */
+expect suspend fun saveFacultyAttendanceRecords(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    records: List<FacultyAttendanceRecordPayload>,
+): KoApiResult<String>
+
+/** `POST /api/faculty/classes/{classId}/attendance/sessions/{sessionId}/qr-token` */
+expect suspend fun generateFacultyAttendanceQrToken(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    ttlSeconds: Int = 120,
+): KoApiResult<FacultyAttendanceQrToken>
+
+/** `POST /api/v1/faculty/classes/{classId}/posts/{postId}/submissions/bulk-action` */
+expect suspend fun runFacultyBulkSubmissionAction(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    action: String,
+    defaultScore: Double? = null,
+    penaltyPercent: Double? = null,
+    feedback: String? = null,
+): KoApiResult<String>
+
+/** `PATCH /api/class-enrollments/class/{classId}/bulk-grades` */
+expect suspend fun bulkSaveFacultyTermGrades(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    entries: List<FacultyBulkGradeEntry>,
+): KoApiResult<String>
+
+/** `POST /api/v1/faculty/classes/{targetClassId}/clone-blueprint` — copies topics & draft posts from [sourceClassId] into [targetClassId]. */
+expect suspend fun cloneFacultyClassBlueprint(
+    serverUrl: String,
+    bearerToken: String,
+    sourceClassId: Long,
+    targetClassId: Long,
+): KoApiResult<String>
+
+/** `POST /api/v1/faculty/classes/{classId}/interventions` — sends a closed-loop at-risk check-in to an enrolled student. */
+expect suspend fun sendFacultyIntervention(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    studentId: Long? = null,
+    enrollmentId: Long? = null,
+    category: String,
+    message: String,
+    followUpDate: String? = null,
+): KoApiResult<String>
+
+/** `POST /api/faculty/classes/{classId}/attendance/sessions/{sessionId}/records/{recordId}/review-excuse` */
+expect suspend fun reviewFacultyAttendanceExcuse(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    recordId: Long,
+    decision: String, // approved | rejected
+    note: String? = null,
+): KoApiResult<String>
+
 internal fun parseFacultyGradeSaveResponse(json: String, fallbackEnrollmentId: Long = 0L): FacultyGradeSaveResult? {
     val root = parseKoJson(json) as? KoJson.Obj ?: return null
     val data = root.obj("data") ?: root
@@ -324,6 +456,17 @@ internal fun parseFacultyClassPostObject(
         audienceMode = audienceMode,
         assignedStudentIds = assignedIds,
         rubric = rubric,
+        quizQuestions = obj.arr("quiz_questions").filterIsInstance<KoJson.Obj>().mapIndexedNotNull { idx, q ->
+            val prompt = q.koCleanStr("prompt") ?: return@mapIndexedNotNull null
+            QuizQuestionSpec(
+                id = q.koCleanStr("id") ?: "q${idx + 1}",
+                kind = q.koCleanStr("kind") ?: "multiple_choice",
+                prompt = prompt,
+                choices = q.arr("choices").mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() } },
+                points = q.int("points", 1).coerceAtLeast(1),
+                correctAnswer = q.koCleanStr("correct_answer"),
+            )
+        },
         attachments = attachments,
         submissionsCount = obj.int("submissions_count", 0).coerceAtLeast(0),
         gradedCount = obj.int("graded_count", 0).coerceAtLeast(0),

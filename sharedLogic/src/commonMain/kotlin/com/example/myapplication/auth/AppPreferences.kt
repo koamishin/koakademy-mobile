@@ -53,6 +53,21 @@ interface AppPreferences {
     /** Notify 15 minutes ahead of scheduled classes. */
     var notifyClasses: Boolean
 
+    /** Notify for LMS classroom activity (assignments, comments, deadlines). */
+    var notifyLms: Boolean
+
+    /** Lead time in minutes (5..120) before class reminders fire. */
+    var reminderMinutesBefore: Int
+
+    /** Optional quiet hours start in HH:mm (24h, e.g. "22:00"), or null when disabled. */
+    var quietHoursStart: String?
+
+    /** Optional quiet hours end in HH:mm (24h, e.g. "07:00"), or null when disabled. */
+    var quietHoursEnd: String?
+
+    /** Last processed ntfy message ID to prevent duplicate background notification replays. */
+    var lastSeenNtfyId: String?
+
     /** Require biometric or device PIN unlock before viewing sensitive academic/finance tabs. */
     var biometricLockEnabled: Boolean
 
@@ -148,6 +163,18 @@ interface AppPreferences {
 
     /** Friendly timestamp label for the most recent successful device calendar sync. */
     var calendarLastSyncedLabel: String?
+
+    /** Serialized JSON map of offline student submission drafts keyed by `classId:postId`. */
+    var submissionDraftsJson: String?
+
+    /** Serialized JSON list of locally pinned class attachments for offline reference. */
+    var pinnedAttachmentsJson: String?
+
+    /** Serialized compact Admin delta sync mirror for instant offline global search. */
+    var cachedAdminDeltaJson: String?
+
+    /** Serialized JSON list of reusable faculty custom grading comment snippets. */
+    var customCommentBankJson: String?
 }
 
 /** Volatile implementation used by previews and tests. */
@@ -160,6 +187,11 @@ class InMemoryAppPreferences(
     override var notifyAnnouncements: Boolean = true,
     override var notifyDues: Boolean = true,
     override var notifyClasses: Boolean = true,
+    override var notifyLms: Boolean = true,
+    override var reminderMinutesBefore: Int = 15,
+    override var quietHoursStart: String? = null,
+    override var quietHoursEnd: String? = null,
+    override var lastSeenNtfyId: String? = null,
     override var biometricLockEnabled: Boolean = false,
     override var serverUrl: String? = null,
     override var institutionName: String? = null,
@@ -192,4 +224,8 @@ class InMemoryAppPreferences(
     override var calendarSyncedTermKey: String? = null,
     override var calendarSyncedHash: String? = null,
     override var calendarLastSyncedLabel: String? = null,
+    override var submissionDraftsJson: String? = null,
+    override var pinnedAttachmentsJson: String? = null,
+    override var cachedAdminDeltaJson: String? = null,
+    override var customCommentBankJson: String? = null,
 ) : AppPreferences

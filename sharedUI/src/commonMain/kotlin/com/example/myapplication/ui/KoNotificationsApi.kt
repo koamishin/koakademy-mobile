@@ -443,6 +443,12 @@ expect suspend fun registerPushDeviceToken(
     bearerToken: String,
     classRemindersEnabled: Boolean = true,
     reminderMinutesBefore: Int = 15,
+    gradesNotificationsEnabled: Boolean = true,
+    announcementsNotificationsEnabled: Boolean = true,
+    duesNotificationsEnabled: Boolean = true,
+    lmsNotificationsEnabled: Boolean = true,
+    quietHoursStart: String? = null,
+    quietHoursEnd: String? = null,
 ): KoApiResult<String>
 
 /** Unregisters this device's FCM push token from the server (called on sign-out). */

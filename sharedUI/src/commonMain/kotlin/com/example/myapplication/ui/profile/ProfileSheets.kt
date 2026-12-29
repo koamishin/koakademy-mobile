@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.auth.AppPreferences
@@ -95,6 +96,7 @@ import com.example.myapplication.ui.components.KoModalSheet
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.cancelPendingEmailChange
 import com.example.myapplication.ui.logoutAllDevices
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.IconBadge
@@ -102,6 +104,7 @@ import com.example.myapplication.ui.portal.SUPPORT_HELPDESK_EMAIL
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
 import com.example.myapplication.ui.revokeDeviceToken
+import com.example.myapplication.ui.sendEmailChangeReauthCode
 import com.example.myapplication.ui.updateFacultyProfile
 import com.example.myapplication.ui.updateStudentProfile
 import com.example.myapplication.ui.updateUserProfile
@@ -161,6 +164,14 @@ internal fun EditAccountProfileSheet(
 
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var currentPassword by remember { mutableStateOf("") }
+    var reauthCode by remember { mutableStateOf("") }
+    var reauthSending by remember { mutableStateOf(false) }
+    var reauthMessage by remember { mutableStateOf<String?>(null) }
+    var cancelPendingBusy by remember { mutableStateOf(false) }
+    val emailChanged = isLive &&
+        email.trim().isNotEmpty() &&
+        !email.trim().equals(profile.email.trim(), ignoreCase = true)
 
     KoBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -223,6 +234,126 @@ internal fun EditAccountProfileSheet(
                 cornerRadius = 18.dp,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
+            if (!profile.pendingEmailChange.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Pending email change: ${profile.pendingEmailChange}",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = profile.pendingEmailChangeExpiresAt?.takeIf { it.isNotBlank() }?.let {
+                                "Check that inbox to verify before $it."
+                            } ?: "Check that inbox for your verification link to complete the email switch.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (isLive && !bearerToken.isNullOrBlank()) {
+                            FilledTonalButton(
+                                onClick = {
+                                    scope.launch {
+                                        cancelPendingBusy = true
+                                        error = null
+                                        when (val res = cancelPendingEmailChange(serverUrl, bearerToken)) {
+                                            is KoApiResult.Success -> {
+                                                onSaved(
+                                                    profile.copy(
+                                                        pendingEmailChange = null,
+                                                        pendingEmailChangeExpiresAt = null,
+                                                    ),
+                                                    res.value,
+                                                )
+                                            }
+                                            is KoApiResult.Failure -> error = res.message
+                                        }
+                                        cancelPendingBusy = false
+                                    }
+                                },
+                                enabled = !cancelPendingBusy && !saving,
+                            ) {
+                                Text(if (cancelPendingBusy) "Cancelling…" else "Cancel pending email change")
+                            }
+                        }
+                    }
+                }
+            }
+            if (emailChanged) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.tertiaryContainer.copy(alpha = 0.55f),
+                    contentColor = colors.onTertiaryContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Verify it's you to change email",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Enter your current password or request a 6-digit verification code sent to ${profile.email.ifBlank { "your current email" }}.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        KoTextField(
+                            value = currentPassword,
+                            onValueChange = { currentPassword = it; error = null },
+                            label = "Current password",
+                            placeholder = "Required unless using a 6-digit code",
+                            leadingIcon = Icons.Outlined.Lock,
+                            singleLine = true,
+                            cornerRadius = 16.dp,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KoTextField(
+                                value = reauthCode,
+                                onValueChange = { reauthCode = it.filter(Char::isDigit).take(6); error = null },
+                                label = "Or 6-digit email code",
+                                placeholder = "123456",
+                                singleLine = true,
+                                cornerRadius = 16.dp,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    val token = bearerToken?.takeIf { it.isNotBlank() } ?: return@FilledTonalButton
+                                    scope.launch {
+                                        reauthSending = true
+                                        error = null
+                                        reauthMessage = null
+                                        when (val res = sendEmailChangeReauthCode(serverUrl, token)) {
+                                            is KoApiResult.Success -> reauthMessage = res.value
+                                            is KoApiResult.Failure -> error = res.message
+                                        }
+                                        reauthSending = false
+                                    }
+                                },
+                                enabled = !reauthSending && !saving && !bearerToken.isNullOrBlank(),
+                            ) {
+                                Text(if (reauthSending) "Sending…" else "Send code")
+                            }
+                        }
+                        reauthMessage?.let { msg ->
+                            Text(text = msg, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
             KoTextField(
                 value = bio,
                 onValueChange = { bio = it; error = null },
@@ -344,6 +475,10 @@ internal fun EditAccountProfileSheet(
                             error = "Please enter a valid email address."
                             return@Button
                         }
+                        if (emailChanged && currentPassword.isBlank() && reauthCode.trim().length < 6) {
+                            error = "Enter your current password or a 6-digit email verification code to change your email."
+                            return@Button
+                        }
                         val payload = UserProfileUpdatePayload(
                             name = trimmedName,
                             email = trimmedEmail,
@@ -355,6 +490,8 @@ internal fun EditAccountProfileSheet(
                             postalCode = postalCode,
                             bio = bio,
                             website = website,
+                            currentPassword = currentPassword.takeIf { emailChanged && it.isNotBlank() },
+                            reauthCode = reauthCode.trim().takeIf { emailChanged && it.length >= 6 },
                         )
                         val locallyUpdated = profile.withAccountUpdate(payload)
                         if (!isLive || bearerToken.isNullOrBlank()) {
@@ -366,10 +503,13 @@ internal fun EditAccountProfileSheet(
                             scope.launch {
                                 when (val res = updateUserProfile(serverUrl, bearerToken, payload)) {
                                     is KoApiResult.Success -> {
-                                        onSaved(
-                                            res.value ?: locallyUpdated,
-                                            "Saved to your KoAkademy account.",
-                                        )
+                                        val savedSnap = res.value ?: locallyUpdated
+                                        val msg = if (!savedSnap.pendingEmailChange.isNullOrBlank()) {
+                                            "Verification link sent to ${savedSnap.pendingEmailChange}. Confirm it to finish updating your email."
+                                        } else {
+                                            "Saved to your KoAkademy account."
+                                        }
+                                        onSaved(savedSnap, msg)
                                         onDismiss()
                                     }
                                     is KoApiResult.Failure -> {

@@ -130,6 +130,18 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
     val userEmail = userObj?.str("email")?.trim()?.ifEmpty { null } ?: fallbackEmail
     val fullName = userObj?.str("name")?.trim()?.ifEmpty { null } ?: userEmail
     val department = userObj?.str("department")?.trim().orEmpty()
+    val hasExplicitFacultyFlag = userObj?.fields?.containsKey("can_switch_to_faculty") == true
+    val hasExplicitAdminFlag = userObj?.fields?.containsKey("can_switch_to_admin") == true
+    val canSwitchToFaculty = if (hasExplicitFacultyFlag) {
+        userObj?.bool("can_switch_to_faculty", false) == true
+    } else {
+        roleStr in setOf("dean", "associate_dean", "department_head", "program_chair")
+    }
+    val canSwitchToAdmin = if (hasExplicitAdminFlag) {
+        userObj?.bool("can_switch_to_admin", false) == true
+    } else {
+        canSwitchToFaculty && role == PortalRole.Admin
+    }
     val account = PortalAccount(
         id = userEmail.ifEmpty { fullName },
         name = fullName.ifEmpty { null },
@@ -142,6 +154,8 @@ internal fun toLoginResult(res: ApiHttpResponse, cleanBase: String, fallbackEmai
                     " · Connected campus"
             }
         },
+        canSwitchToFaculty = canSwitchToFaculty,
+        canSwitchToAdmin = canSwitchToAdmin,
     )
     return KoLoginResult.Success(
         token = token,

@@ -105,6 +105,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -162,12 +163,17 @@ import com.example.myapplication.ui.LocalOfflineMutationQueue
 import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
+import com.example.myapplication.ui.batchDecideAdminApprovals
+import com.example.myapplication.ui.currentIsoUtcTimestamp
 import com.example.myapplication.ui.decideAdminApproval
+import com.example.myapplication.ui.fetchAdminApprovalsPage
 import com.example.myapplication.ui.fetchAdminPresence
 import com.example.myapplication.ui.formatTuitionAmount
+import com.example.myapplication.ui.generateKoClientUuid
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.PortalTab
+import com.example.myapplication.ui.recordGateScanOnServer
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.replyAdminTicket
 import com.example.myapplication.ui.retryAdminFailedJobs
@@ -766,33 +772,61 @@ fun AdminOverviewScreen(
             pendingInboxMatches = pendingMatches,
             onSelectCheckpoint = { portalState.adminActiveCheckpoint = it },
             onLogCheckpointScan = { checkpoint ->
-                val record = GateScanRecord(
-                    id = "SCAN-${100 + portalState.adminGateScans.size}",
-                    studentId = scanned.studentId,
-                    studentName = scanned.fullName,
-                    program = scanned.program,
-                    gateLabel = checkpoint.gateLabel,
-                    status = scanned.status,
-                    note = "${scanned.note} (${scanned.formatLabel})",
-                    timestamp = "Just now",
-                    syncedToServer = scanned.syncedToServer,
-                )
-                portalState.addGateScan(record)
-                if (isLive && !scanned.syncedToServer && mutationQueue != null) {
-                    mutationQueue.enqueue(
-                        kind = OfflineMutationKind.GateScan,
-                        summary = "Gate scan: ${scanned.fullName} (${scanned.studentId}) · ${checkpoint.shortLabel}",
-                        payload = mapOf(
-                            "student_id" to scanned.studentId,
-                            "email" to scanned.email,
-                            "checkpoint" to checkpoint.gateLabel,
-                        ),
+                val scannedAtIso = currentIsoUtcTimestamp()
+                val clientScanId = generateKoClientUuid()
+                scope.launch {
+                    val serverLogged = if (isLive && platformActions.isNetworkAvailable()) {
+                        recordGateScanOnServer(
+                            serverUrl = institution.serverUrl,
+                            token = authToken.orEmpty(),
+                            studentId = scanned.studentId,
+                            email = scanned.email,
+                            direction = "entry",
+                            gateLabel = checkpoint.gateLabel,
+                            checkpointType = checkpoint.name.lowercase(),
+                            scannedAtIso = scannedAtIso,
+                            clientScanId = clientScanId,
+                        )
+                    } else {
+                        null
+                    }
+                    val record = GateScanRecord(
+                        id = clientScanId,
+                        studentId = serverLogged?.studentId?.ifBlank { scanned.studentId } ?: scanned.studentId,
+                        studentName = serverLogged?.fullName?.ifBlank { scanned.fullName } ?: scanned.fullName,
+                        program = scanned.program,
+                        gateLabel = checkpoint.gateLabel,
+                        status = serverLogged?.status ?: scanned.status,
+                        note = serverLogged?.note?.ifBlank { "${scanned.note} (${scanned.formatLabel})" } ?: "${scanned.note} (${scanned.formatLabel})",
+                        timestamp = "Just now",
+                        syncedToServer = serverLogged?.syncedToServer == true,
+                        direction = "entry",
+                        clientScanId = clientScanId,
+                        scannedAtIso = scannedAtIso,
                     )
-                    statusBanner = "Logged offline & queued ${scanned.fullName} at ${checkpoint.gateLabel}."
-                } else {
-                    statusBanner = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+                    portalState.addGateScan(record)
+                    if (isLive && !record.syncedToServer && mutationQueue != null) {
+                        mutationQueue.enqueue(
+                            kind = OfflineMutationKind.GateScan,
+                            summary = "Gate entry: ${scanned.fullName} (${scanned.studentId}) · ${checkpoint.shortLabel}",
+                            payload = mapOf(
+                                "student_id" to scanned.studentId,
+                                "email" to scanned.email,
+                                "direction" to "entry",
+                                "gate_label" to checkpoint.gateLabel,
+                                "checkpoint_type" to checkpoint.name.lowercase(),
+                                "scanned_at" to scannedAtIso,
+                                "client_scan_id" to clientScanId,
+                            ),
+                            dedupeKey = "gate:$clientScanId",
+                        )
+                        statusBanner = "Logged offline & queued ${scanned.fullName} at ${checkpoint.gateLabel}."
+                    } else {
+                        statusBanner = "Logged ${scanned.fullName} at ${checkpoint.gateLabel}."
+                        if (record.syncedToServer) silentPortalRefresh()
+                    }
+                    platformActions.performHapticFeedback(HapticPattern.Success)
                 }
-                platformActions.performHapticFeedback(HapticPattern.Success)
             },
             onOpenInbox = {
                 portalState.adminScannedStudentFilter = scanned
@@ -1153,6 +1187,11 @@ private sealed interface UnifiedInboxItem {
     }
 }
 
+internal fun isBatchApprovalEligible(item: AdminApprovalItem): Boolean =
+    item.tuitionRequest == null &&
+        item.category != AdminApprovalCategory.Finance &&
+        !item.id.startsWith("TUR-", ignoreCase = true)
+
 /**
  * TAB 2 — UNIFIED DECISION INBOX:
  * Zero sub-tabs, zero filter walls! Merges Approvals and Help Tickets into ONE calm,
@@ -1178,7 +1217,27 @@ fun AdminApprovalsScreen(
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
     val canTuitionQueue = data.hasPermission(AdminPermission.MANAGE_TUITION_REQUESTS)
 
-    val approvals = portalState.applyAdminApprovals(data.approvals)
+    var extraPagedApprovals by remember(isLive) { mutableStateOf<List<AdminApprovalItem>>(emptyList()) }
+    var approvalsPage by remember(isLive) { mutableIntStateOf(1) }
+    var approvalsHasMore by remember(isLive) { mutableStateOf(false) }
+    var approvalsLoadingMore by remember { mutableStateOf(false) }
+    var batchBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isLive, institution.serverUrl, authToken) {
+        if (!isLive || authToken.isNullOrBlank()) return@LaunchedEffect
+        fetchAdminApprovalsPage(institution.serverUrl, authToken, category = "all", page = 1, perPage = 30)
+            .onSuccess { paged ->
+                extraPagedApprovals = paged.items
+                approvalsPage = 1
+                approvalsHasMore = paged.meta.hasMore
+            }
+    }
+
+    val mergedApprovals = remember(data.approvals, extraPagedApprovals) {
+        if (extraPagedApprovals.isEmpty()) data.approvals
+        else (data.approvals + extraPagedApprovals).distinctBy { it.id }
+    }
+    val approvals = portalState.applyAdminApprovals(mergedApprovals)
     val tickets = portalState.applyAdminTicketOverrides(data.tickets)
     val scannedFilter = portalState.adminScannedStudentFilter
 
@@ -1535,6 +1594,99 @@ fun AdminApprovalsScreen(
                     color = colors.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
+            }
+        }
+
+        val batchEligible = pendingItems.filterIsInstance<UnifiedInboxItem.Approval>()
+            .map { it.item }
+            .filter(::isBatchApprovalEligible)
+        if (batchEligible.size >= 2 || (isLive && approvalsHasMore)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (batchEligible.size >= 2) {
+                    FilledTonalButton(
+                        onClick = {
+                            val selectedBatch = batchEligible.take(20)
+                            val ids = selectedBatch.map { it.id }
+                            fun executeBatch() {
+                                if (isLive && !authToken.isNullOrBlank()) {
+                                    scope.launch {
+                                        batchBusy = true
+                                        batchDecideAdminApprovals(institution.serverUrl, authToken, ids, decision = "approved")
+                                            .onSuccess { result ->
+                                                val succeededSet = result.succeededIds.toSet()
+                                                selectedBatch.forEach { ap ->
+                                                    if (ap.id in succeededSet) {
+                                                        portalState.updateAdminApproval(ap.id, AdminApprovalStatus.Approved, requireBiometric, "Batch approved")
+                                                    }
+                                                }
+                                                if (succeededSet.isNotEmpty() && extraPagedApprovals.isNotEmpty()) {
+                                                    extraPagedApprovals = extraPagedApprovals.map { ap ->
+                                                        if (ap.id in succeededSet) ap.copy(status = AdminApprovalStatus.Approved) else ap
+                                                    }
+                                                }
+                                                feedback = if (result.failedItems.isNotEmpty()) {
+                                                    val details = result.failedItems.take(3).joinToString("; ") { (id, err) -> "$id: $err" }
+                                                    "${result.message} ($details)"
+                                                } else {
+                                                    result.message
+                                                }
+                                                if (succeededSet.isNotEmpty()) {
+                                                    silentPortalRefresh()
+                                                }
+                                            }
+                                            .onFailure { err -> feedback = "Batch approve error: ${err.message}" }
+                                        batchBusy = false
+                                    }
+                                } else {
+                                    selectedBatch.forEach { ap ->
+                                        portalState.updateAdminApproval(ap.id, AdminApprovalStatus.Approved, requireBiometric, "Batch approved")
+                                    }
+                                    feedback = "Batch approved ${ids.size} items."
+                                }
+                            }
+                            if (requireBiometric) {
+                                platformActions.authenticateWithPasskeyOrDeviceLock(
+                                    title = "Batch approve ${ids.size} requests",
+                                    subtitle = "Confirm approving ${ids.size} non-tuition inbox items",
+                                    onSuccess = { executeBatch() },
+                                    onError = { err -> feedback = err },
+                                )
+                            } else {
+                                executeBatch()
+                            }
+                        },
+                        enabled = !batchBusy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (batchBusy) "Approving…" else "Batch Approve (${batchEligible.take(20).size})")
+                    }
+                }
+                if (isLive && approvalsHasMore && !authToken.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            if (approvalsLoadingMore) return@OutlinedButton
+                            scope.launch {
+                                approvalsLoadingMore = true
+                                val nextPage = approvalsPage + 1
+                                fetchAdminApprovalsPage(institution.serverUrl, authToken, category = "all", page = nextPage, perPage = 30)
+                                    .onSuccess { paged ->
+                                        extraPagedApprovals = (extraPagedApprovals + paged.items).distinctBy { it.id }
+                                        approvalsPage = nextPage
+                                        approvalsHasMore = paged.meta.hasMore
+                                    }
+                                    .onFailure { err -> feedback = err.message }
+                                approvalsLoadingMore = false
+                            }
+                        },
+                        enabled = !approvalsLoadingMore,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (approvalsLoadingMore) "Loading…" else "Load more")
+                    }
+                }
             }
         }
 
@@ -2188,6 +2340,7 @@ fun AdminOpsScreen(
                         institution = institution,
                         portalState = portalState,
                         innerPadding = innerPadding,
+                        authToken = authToken,
                         selectedPage = paneRoute.page,
                         onOpenToolPage = { req -> paneRoute = req },
                         onOpenRecordsCategory = openRecordsCategory,
@@ -2221,6 +2374,7 @@ fun AdminOpsScreen(
                 institution = institution,
                 portalState = portalState,
                 innerPadding = innerPadding,
+                authToken = authToken,
                 onOpenToolPage = onOpenToolPage,
                 onOpenRecordsCategory = openRecordsCategory,
             )

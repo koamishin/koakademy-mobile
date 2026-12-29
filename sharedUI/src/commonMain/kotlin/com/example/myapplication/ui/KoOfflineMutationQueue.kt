@@ -11,6 +11,11 @@ import com.example.myapplication.portal.OfflinePendingMutation
 import com.example.myapplication.portal.SubmissionRubricScore
 import com.example.myapplication.portal.parsePendingMutations
 import com.example.myapplication.portal.serializePendingMutations
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private val SharedMutationFlushMutex = Mutex()
+private val SharedMutationStorageLock = Any()
 
 /**
  * Persisted offline-first write queue backing field operations (Gate Scans, Field Issue Reports,
@@ -35,7 +40,11 @@ class OfflineMutationQueueController(
     var lastPermanentError by mutableStateOf<String?>(null)
         private set
 
-    private var seq = 1
+    var requiresReauth by mutableStateOf(false)
+        private set
+
+    private fun readPersisted(): List<OfflinePendingMutation> =
+        parsePendingMutations(preferences.pendingMutationsJson)
 
     private fun persist(next: List<OfflinePendingMutation>) {
         pending = next
@@ -53,30 +62,39 @@ class OfflineMutationQueueController(
         dedupeKey: String? = null,
     ): OfflinePendingMutation {
         val fullPayload = if (dedupeKey != null) payload + ("_dedupe" to dedupeKey) else payload
+        val uniqueSuffix = generateKoClientUuid().take(12)
         val item = OfflinePendingMutation(
-            id = "MQ-${kind.name.take(3)}-${pending.size + seq++}",
+            id = "MQ-${kind.name.take(3)}-$uniqueSuffix",
             kind = kind,
             summary = summary,
             createdAtLabel = "Pending sync",
             payload = fullPayload,
         )
-        val filtered = if (dedupeKey != null) {
-            pending.filterNot { it.kind == kind && it.payload["_dedupe"] == dedupeKey }
-        } else {
-            pending
+        synchronized(SharedMutationStorageLock) {
+            val latest = readPersisted()
+            val filtered = if (dedupeKey != null) {
+                latest.filterNot { it.kind == kind && it.payload["_dedupe"] == dedupeKey }
+            } else {
+                latest
+            }
+            persist(filtered + item)
         }
-        persist(filtered + item)
         return item
     }
 
     fun remove(id: String) {
-        persist(pending.filterNot { it.id == id })
+        synchronized(SharedMutationStorageLock) {
+            persist(readPersisted().filterNot { it.id == id })
+        }
     }
 
     fun clearAll() {
-        persist(emptyList())
+        synchronized(SharedMutationStorageLock) {
+            persist(emptyList())
+        }
         lastFlushSummary = null
         lastPermanentError = null
+        requiresReauth = false
     }
 
     fun dismissSummary() {
@@ -85,10 +103,13 @@ class OfflineMutationQueueController(
 
     fun dismissPermanentError() {
         lastPermanentError = null
+        requiresReauth = false
     }
 
     /**
      * Replays queued mutations in FIFO order against the live campus server.
+     * Coordinates across foreground & background instances via [SharedMutationFlushMutex] and merges
+     * any mutations enqueued while network replay is in flight so concurrent writes are never lost.
      * Returns the number of mutations that synced cleanly.
      */
     suspend fun flush(
@@ -96,28 +117,35 @@ class OfflineMutationQueueController(
         token: String,
         isNetworkAvailable: () -> Boolean,
         onAnySynced: () -> Unit = {},
-    ): Int {
-        if (isFlushing) return 0
-        if (pending.isEmpty()) return 0
-        if (serverUrl.isBlank() || token.isBlank()) return 0
-        if (!isNetworkAvailable()) return 0
+    ): Int = SharedMutationFlushMutex.withLock {
+        if (isFlushing) return@withLock 0
+        val snapshot = synchronized(SharedMutationStorageLock) {
+            val latest = readPersisted()
+            pending = latest
+            latest
+        }
+        if (snapshot.isEmpty()) return@withLock 0
+        if (serverUrl.isBlank() || token.isBlank()) return@withLock 0
+        if (!isNetworkAvailable()) return@withLock 0
 
         isFlushing = true
         var syncedCount = 0
         val permanentErrors = mutableListOf<String>()
         val remaining = mutableListOf<OfflinePendingMutation>()
-        val snapshot = pending
+        val snapshotIds = snapshot.mapTo(hashSetOf()) { it.id }
         var stopDueToNetwork = false
+        var stopDueToAuth = false
 
         try {
             for (item in snapshot) {
-                if (stopDueToNetwork || !isNetworkAvailable()) {
+                if (stopDueToNetwork || stopDueToAuth || !isNetworkAvailable()) {
                     remaining += item
                     continue
                 }
                 val result = replaySingle(serverUrl, token, item)
                 if (result.isSuccess) {
                     syncedCount++
+                    requiresReauth = false
                 } else {
                     val throwable = result.exceptionOrNull()
                     val apiError = (throwable as? KoApiException)?.apiError
@@ -125,9 +153,14 @@ class OfflineMutationQueueController(
                         ?: throwable?.message
                         ?: "Sync failed"
 
-                    if (isPermanentMutationError(apiError, errMsg)) {
-                        // Drop non-retryable 403 (GRADES_FINALIZED/VERIFIED/LIS_MANAGED) and 422 errors
-                        // so they do not loop indefinitely, and surface the message to the user.
+                    if (isAuthMutationError(apiError)) {
+                        // Never drop queued work on 401; pause replay until the user signs in again.
+                        requiresReauth = true
+                        stopDueToAuth = true
+                        remaining += item.copy(lastError = "Session expired — sign in again to sync")
+                    } else if (isPermanentMutationError(apiError, errMsg)) {
+                        // Drop non-retryable 403/404/409/422 errors so they do not loop indefinitely,
+                        // and surface the exact conflict or server message to the user.
                         permanentErrors += "${item.summary}: $errMsg"
                     } else {
                         val isLikelyOffline = apiError?.category in setOf(
@@ -149,9 +182,16 @@ class OfflineMutationQueueController(
                     }
                 }
             }
-            persist(remaining)
+            val merged = synchronized(SharedMutationStorageLock) {
+                val newlyEnqueued = readPersisted().filter { it.id !in snapshotIds }
+                val combined = remaining + newlyEnqueued
+                persist(combined)
+                combined
+            }
             if (permanentErrors.isNotEmpty()) {
                 lastPermanentError = permanentErrors.joinToString("\n")
+            } else if (stopDueToAuth) {
+                lastPermanentError = "Your session expired. Sign in again to finish syncing ${merged.size} pending offline action(s)."
             }
             if (syncedCount > 0) {
                 lastFlushSummary = "Synced $syncedCount offline action${if (syncedCount == 1) "" else "s"} to campus server."
@@ -160,26 +200,31 @@ class OfflineMutationQueueController(
         } finally {
             isFlushing = false
         }
-        return syncedCount
+        return@withLock syncedCount
     }
+
+    private fun isAuthMutationError(apiError: KoApiError?): Boolean =
+        apiError != null && (apiError.httpStatus == 401 || apiError.requiresReauth || apiError.category == KoErrorCategory.Unauthorized)
 
     private fun isPermanentMutationError(apiError: KoApiError?, message: String): Boolean {
         if (apiError != null) {
-            if (apiError.httpStatus == 403 || apiError.httpStatus == 422) return true
-            if (apiError.category == KoErrorCategory.Forbidden || apiError.category == KoErrorCategory.Validation) {
+            if (apiError.httpStatus in setOf(403, 404, 409, 422)) return true
+            if (apiError.category in setOf(KoErrorCategory.Forbidden, KoErrorCategory.NotFound, KoErrorCategory.Validation)) {
                 return true
             }
             val snippet = apiError.rawSnippet.orEmpty()
             if (snippet.contains("GRADES_FINALIZED", ignoreCase = true) ||
                 snippet.contains("GRADES_VERIFIED", ignoreCase = true) ||
-                snippet.contains("LIS_MANAGED", ignoreCase = true)
+                snippet.contains("LIS_MANAGED", ignoreCase = true) ||
+                snippet.contains("SESSION_LOCKED", ignoreCase = true)
             ) {
                 return true
             }
         }
         return message.contains("GRADES_FINALIZED", ignoreCase = true) ||
             message.contains("GRADES_VERIFIED", ignoreCase = true) ||
-            message.contains("LIS_MANAGED", ignoreCase = true)
+            message.contains("LIS_MANAGED", ignoreCase = true) ||
+            message.contains("SESSION_LOCKED", ignoreCase = true)
     }
 
     private suspend fun replaySingle(
@@ -190,12 +235,32 @@ class OfflineMutationQueueController(
         OfflineMutationKind.GateScan -> {
             val studentId = item.payload["student_id"].orEmpty()
             val email = item.payload["email"].orEmpty()
-            val res = verifyStudentOnServer(serverUrl, token, studentId, email)
-            if (res != null && res.syncedToServer) {
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalStateException("Campus server did not confirm gate scan."))
-            }
+            val direction = item.payload["direction"].orEmpty().ifBlank { "entry" }
+            val gateLabel = item.payload["gate_label"].orEmpty().ifBlank { "Main Gate" }
+            val checkpointType = item.payload["checkpoint_type"].orEmpty().ifBlank { "gate_entry" }
+            val scannedAtIso = item.payload["scanned_at"]?.takeIf { it.isNotBlank() }
+            val clientScanId = item.payload["client_scan_id"]?.takeIf { it.isNotBlank() } ?: item.id
+            val res = recordGateScanOnServerResult(
+                serverUrl = serverUrl,
+                token = token,
+                studentId = studentId,
+                email = email,
+                direction = direction,
+                gateLabel = gateLabel,
+                checkpointType = checkpointType,
+                scannedAtIso = scannedAtIso,
+                clientScanId = clientScanId,
+            )
+            res.fold(
+                onSuccess = { verified ->
+                    if (verified.syncedToServer) {
+                        Result.success(Unit)
+                    } else {
+                        Result.failure(IllegalStateException("Campus server did not confirm gate scan."))
+                    }
+                },
+                onFailure = { err -> Result.failure(err) },
+            )
         }
 
         OfflineMutationKind.FieldIncident -> {
@@ -205,7 +270,7 @@ class OfflineMutationQueueController(
                 location = item.payload["location"].orEmpty().ifBlank { "Campus" },
                 notes = item.payload["notes"].orEmpty(),
                 category = item.payload["category"].orEmpty().ifBlank { "Field Inspection" },
-            ).map { Unit }
+            ).map { }
         }
 
         OfflineMutationKind.ApprovalDecision -> {
@@ -218,12 +283,12 @@ class OfflineMutationQueueController(
                 approvedAmount = item.payload["approved_amount"]?.toDoubleOrNull(),
                 paymentMethod = item.payload["payment_method"]?.takeIf { it.isNotBlank() },
                 referenceNumber = item.payload["reference_number"]?.takeIf { it.isNotBlank() },
-            ).map { Unit }
+            ).map { }
         }
 
         OfflineMutationKind.TuitionApprove -> {
             val requestId = item.payload["request_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing tuition request ID"))
+                ?: return permanentValidationFailure("Missing tuition request ID on queued approval.")
             approveAdminTuitionUpdateRequest(
                 serverUrl = serverUrl,
                 token = token,
@@ -232,32 +297,69 @@ class OfflineMutationQueueController(
                 paymentMethod = item.payload["payment_method"]?.takeIf { it.isNotBlank() },
                 referenceNumber = item.payload["reference_number"]?.takeIf { it.isNotBlank() },
                 note = item.payload["note"]?.takeIf { it.isNotBlank() },
-            ).map { Unit }
+            ).map { }
         }
 
         OfflineMutationKind.TuitionReject -> {
             val requestId = item.payload["request_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing tuition request ID"))
+                ?: return permanentValidationFailure("Missing tuition request ID on queued rejection.")
             rejectAdminTuitionUpdateRequest(
                 serverUrl = serverUrl,
                 token = token,
                 requestId = requestId,
                 note = item.payload["note"].orEmpty().ifBlank { "Returned for additional verification." },
-            ).map { Unit }
+            ).map { }
         }
 
         OfflineMutationKind.FacultyAttendance -> {
-            // Confirm server reachability with a lightweight heartbeat before marking local attendance synced.
-            runCatching {
-                sendPresenceHeartbeat(serverUrl, token)
+            val classId = item.payload["class_id"]?.toLongOrNull()
+                ?: return permanentValidationFailure("Missing class ID on queued attendance entry.")
+            val sessionDate = item.payload["session_date"]?.takeIf { it.isNotBlank() }
+                ?: currentIsoUtcTimestamp().take(10)
+            val records = parseAttendanceRecordsPayloadJson(item.payload["records_json"])
+            if (records.isEmpty()) {
+                return Result.success(Unit)
+            }
+            val existingSessionId = item.payload["session_id"]?.toLongOrNull()
+            val resolvedSessionId = if (existingSessionId != null && existingSessionId > 0L) {
+                existingSessionId
+            } else {
+                when (
+                    val sessRes = ensureFacultyAttendanceSession(
+                        serverUrl = serverUrl,
+                        bearerToken = token,
+                        classId = classId,
+                        sessionDate = sessionDate,
+                        topic = item.payload["topic"]?.takeIf { it.isNotBlank() },
+                    )
+                ) {
+                    is KoApiResult.Success -> sessRes.value
+                    is KoApiResult.Failure -> return Result.failure(
+                        sessRes.error?.let(::KoApiException) ?: IllegalStateException(sessRes.message),
+                    )
+                }
+            }
+            when (
+                val saveRes = saveFacultyAttendanceRecords(
+                    serverUrl = serverUrl,
+                    bearerToken = token,
+                    classId = classId,
+                    sessionId = resolvedSessionId,
+                    records = records,
+                )
+            ) {
+                is KoApiResult.Success -> Result.success(Unit)
+                is KoApiResult.Failure -> Result.failure(
+                    saveRes.error?.let(::KoApiException) ?: IllegalStateException(saveRes.message),
+                )
             }
         }
 
         OfflineMutationKind.FacultyGrade -> {
             val classId = item.payload["class_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing class ID"))
+                ?: return permanentValidationFailure("Missing class ID on queued grade entry.")
             val enrollmentId = item.payload["enrollment_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing enrollment ID"))
+                ?: return permanentValidationFailure("Missing enrollment ID on queued grade entry.")
             val components = parseComponentsPayloadJson(item.payload["components_json"])
             val average = item.payload["average"]?.toDoubleOrNull()
             val gradeSymbol = item.payload["grade_symbol"]?.takeIf { it.isNotBlank() }
@@ -283,9 +385,9 @@ class OfflineMutationQueueController(
 
         OfflineMutationKind.FacultySubmissionGrade -> {
             val classId = item.payload["class_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing class ID"))
+                ?: return permanentValidationFailure("Missing class ID on queued submission grade.")
             val postId = item.payload["post_id"]?.toLongOrNull()
-                ?: return Result.failure(IllegalArgumentException("Missing post ID"))
+                ?: return permanentValidationFailure("Missing post ID on queued submission grade.")
             val submissionId = item.payload["submission_id"]?.toLongOrNull()
             val studentId = item.payload["student_id"]?.toLongOrNull()
             val points = item.payload["points"]?.toDoubleOrNull()
@@ -314,6 +416,18 @@ class OfflineMutationQueueController(
         }
     }
 
+    private fun permanentValidationFailure(detail: String): Result<Unit> = Result.failure(
+        KoApiException(
+            KoApiError(
+                category = KoErrorCategory.Validation,
+                httpStatus = 422,
+                headline = "Queued action skipped",
+                detail = detail,
+                suggestion = "Re-open the record and submit the change again.",
+            ),
+        ),
+    )
+
     private fun parseComponentsPayloadJson(raw: String?): Map<String, Double?> {
         val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
         val obj = parseKoJson(clean) as? KoJson.Obj ?: return emptyMap()
@@ -333,6 +447,22 @@ class OfflineMutationQueueController(
         val arr = parseKoJson(clean) as? KoJson.Arr ?: return emptyList()
         return arr.items.filterIsInstance<KoJson.Obj>().mapNotNull(::parseRubricScoreObject)
     }
+
+    private fun parseAttendanceRecordsPayloadJson(raw: String?): List<FacultyAttendanceRecordPayload> {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val arr = parseKoJson(clean) as? KoJson.Arr ?: return emptyList()
+        return arr.items.filterIsInstance<KoJson.Obj>().mapNotNull { obj ->
+            val enrollmentId = obj.koLong("enrollment_id") ?: return@mapNotNull null
+            val status = obj.koCleanStr("status")?.lowercase()?.takeIf {
+                it in setOf("present", "late", "absent", "excused")
+            } ?: return@mapNotNull null
+            FacultyAttendanceRecordPayload(
+                enrollmentId = enrollmentId,
+                status = status,
+                remarks = obj.koCleanStr("remarks"),
+            )
+        }
+    }
 }
 
 /** Provides the durable offline write queue to any portal screen or tool page. */
@@ -343,3 +473,18 @@ val LocalOfflineMutationQueue = compositionLocalOf<OfflineMutationQueueControlle
  * after any mutation so Pulse KPIs and tab badges stay synced without manual pull-to-refresh.
  */
 val LocalSilentPortalRefresh = compositionLocalOf<() -> Unit> { {} }
+
+/** Current [AppPreferences] instance for offline drafts, pinned attachments, and cached delta search. */
+val LocalAppPreferences = compositionLocalOf<AppPreferences?> { null }
+
+/** Opens the role-gated AI Copilot sheet (Faculty Teaching Copilot or Student Academic Advisor). */
+val LocalOpenRoleAiCopilot = compositionLocalOf<(() -> Unit)?> { null }
+
+/** Opens the Student self-service Add/Drop/Swap & Waitlist Tracker sheet. */
+val LocalOpenStudentLoadChanges = compositionLocalOf<(() -> Unit)?> { null }
+
+/** Opens the Student Parent/Guardian Read-Only Companion sheet. */
+val LocalOpenGuardianCompanion = compositionLocalOf<(() -> Unit)?> { null }
+
+/** Triggers Android device calendar sync for Faculty teaching schedules. */
+val LocalSyncFacultyCalendar = compositionLocalOf<(() -> Unit)?> { null }

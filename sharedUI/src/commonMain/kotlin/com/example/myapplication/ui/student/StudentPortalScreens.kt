@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -98,6 +101,10 @@ import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.server.InstitutionDirectory
 import com.example.myapplication.server.KoCapabilities
 import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.LocalOpenGuardianCompanion
+import com.example.myapplication.ui.LocalOpenRoleAiCopilot
+import com.example.myapplication.ui.LocalOpenStudentLoadChanges
+import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.fetchStudentClassesOverview
 import com.example.myapplication.ui.portal.DetailRow
 import com.example.myapplication.ui.portal.GroupedCard
@@ -220,6 +227,9 @@ fun StudentHomeScreen(
     val isInitialSync = data.section == "Syncing" && data.courses.isEmpty() && data.previousTermCourses.isEmpty() && data.tuitionBalance == "—"
     val lastTerm = data.enrollmentStatus.lastCompletedTerm
 
+    val openAiAdvisor = LocalOpenRoleAiCopilot.current
+    val openLoadChanges = LocalOpenStudentLoadChanges.current
+    val openGuardianCompanion = LocalOpenGuardianCompanion.current
     PortalPage(innerPadding) {
         // 1. Compact Greeting + Week / Alumni Eyebrow
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -239,6 +249,38 @@ fun StudentHomeScreen(
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = colors.onBackground,
             )
+            if (!isInitialSync) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (openAiAdvisor != null) {
+                        KoMorphChip(
+                            label = "AI Advisor",
+                            icon = Icons.Outlined.AutoAwesome,
+                            selected = false,
+                            onClick = openAiAdvisor,
+                        )
+                    }
+                    if (!isGraduated && openLoadChanges != null) {
+                        KoMorphChip(
+                            label = "Add/Drop & Waitlists",
+                            icon = Icons.Outlined.SwapHoriz,
+                            selected = false,
+                            onClick = openLoadChanges,
+                        )
+                    }
+                    if (openGuardianCompanion != null) {
+                        KoMorphChip(
+                            label = "Guardian Link",
+                            icon = Icons.Outlined.Shield,
+                            selected = false,
+                            onClick = openGuardianCompanion,
+                        )
+                    }
+                }
+            }
         }
 
         if (isInitialSync) {

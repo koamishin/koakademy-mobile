@@ -12,9 +12,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.myapplication.portal.ClassDay
 import com.example.myapplication.portal.parseClockMinutes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.Calendar
 
 internal const val CHANNEL_ANNOUNCEMENTS = "ko_announcements"
@@ -30,13 +37,26 @@ internal const val EXTRA_REPEAT_WEEKLY = "ko_extra_repeat_weekly"
 internal const val EXTRA_CALENDAR_DAY = "ko_extra_calendar_day"
 internal const val EXTRA_TRIGGER_HOUR = "ko_extra_trigger_hour"
 internal const val EXTRA_TRIGGER_MINUTE = "ko_extra_trigger_minute"
+internal const val ACTION_NOTIF_MARK_READ = "com.example.myapplication.ACTION_NOTIF_MARK_READ"
+internal const val ACTION_NOTIF_SNOOZE_10M = "com.example.myapplication.ACTION_NOTIF_SNOOZE_10M"
+internal const val ACTION_NOTIF_INLINE_REPLY = "com.example.myapplication.ACTION_NOTIF_INLINE_REPLY"
+internal const val KEY_INLINE_REPLY_TEXT = "ko_inline_reply_text"
+internal const val EXTRA_BACKEND_NOTIFICATION_ID = "ko_extra_backend_notification_id"
+internal const val EXTRA_CLASS_ID = "ko_extra_class_id"
+internal const val EXTRA_POST_ID = "ko_extra_post_id"
+internal const val EXTRA_COMMENT_VISIBILITY = "ko_extra_comment_visibility"
+internal const val EXTRA_STUDENT_ID = "ko_extra_student_id"
 
 private const val CLASS_ALARM_PREFS = "koakademy_class_alarms"
 private const val KEY_ALARMS_ENABLED = "alarms_enabled"
 private const val KEY_STORED_SESSIONS = "stored_sessions"
+private const val KEY_STORED_DEADLINES = "stored_deadlines"
+private const val KEY_LEAD_MINUTES = "lead_minutes"
 private const val KEY_SCHEDULED_IDS = "scheduled_ids"
 private const val BASE_MORNING_REQUEST_CODE = 6100
 private const val BASE_SESSION_REQUEST_CODE = 6200
+private const val BASE_DEADLINE_24H_REQUEST_CODE = 6500
+private const val BASE_DEADLINE_2H_REQUEST_CODE = 6600
 
 /** Public startup helper so [MainActivity] and [KoFirebaseMessagingService] create all channels before any background FCM push arrives. */
 fun ensureKoNotificationChannels(context: Context) = ensureNotificationChannels(context)
@@ -101,6 +121,66 @@ fun postKoLocalNotification(
     extras: Map<String, String> = emptyMap(),
 ): Boolean = postLocalNotification(context, notificationId, channelId, title, body, extras)
 
+/**
+ * Shared preference + quiet-hours gate for incoming FCM and Pusher alerts.
+ * Urgent alerts bypass quiet hours; disabled category switches suppress non-urgent alerts.
+ */
+fun shouldAllowIncomingPushNotification(
+    notifyClasses: Boolean,
+    notifyGrades: Boolean,
+    notifyAnnouncements: Boolean,
+    notifyDues: Boolean,
+    notifyLms: Boolean = true,
+    quietHoursStart: String? = null,
+    quietHoursEnd: String? = null,
+    channelId: String,
+    type: String = "",
+    priority: String = "",
+    nowCalendar: Calendar = Calendar.getInstance(),
+): Boolean {
+    val combined = "${channelId.lowercase()} ${type.lowercase()}"
+    val categoryAllowed = when {
+        channelId == CHANNEL_CLASSES || combined.contains("class_reminder") || combined.contains("upcoming_class") || combined.contains("schedule") -> notifyClasses
+        channelId == CHANNEL_FINANCE || combined.contains("tuition") || combined.contains("finance") || combined.contains("due") -> notifyDues
+        combined.contains("grade") -> notifyGrades
+        combined.contains("lms") || combined.contains("submission") || combined.contains("comment") || combined.contains("assignment") -> notifyLms
+        else -> notifyAnnouncements
+    }
+    if (!categoryAllowed) return false
+
+    val isUrgent = priority.equals("urgent", ignoreCase = true) || type.equals("test_push", ignoreCase = true)
+    if (!isUrgent && isWithinQuietHours(quietHoursStart, quietHoursEnd, nowCalendar)) {
+        return false
+    }
+    return true
+}
+
+internal fun isWithinQuietHours(
+    start: String?,
+    end: String?,
+    nowCalendar: Calendar = Calendar.getInstance(),
+): Boolean {
+    val sMin = parseHhMmMinutes(start) ?: return false
+    val eMin = parseHhMmMinutes(end) ?: return false
+    if (sMin == eMin) return false
+    val curMin = nowCalendar.get(Calendar.HOUR_OF_DAY) * 60 + nowCalendar.get(Calendar.MINUTE)
+    return if (sMin < eMin) {
+        curMin in sMin until eMin
+    } else {
+        curMin >= sMin || curMin < eMin
+    }
+}
+
+private fun parseHhMmMinutes(raw: String?): Int? {
+    val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val parts = clean.split(':')
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
+}
+
 internal fun postLocalNotification(
     context: Context,
     notificationId: Int,
@@ -135,7 +215,7 @@ internal fun postLocalNotification(
         )
     }
 
-    val notification = NotificationCompat.Builder(context, safeChannelId)
+    val builder = NotificationCompat.Builder(context, safeChannelId)
         .setSmallIcon(android.R.drawable.ic_popup_reminder)
         .setContentTitle(title)
         .setContentText(body)
@@ -145,9 +225,76 @@ internal fun postLocalNotification(
         .apply {
             if (contentIntent != null) setContentIntent(contentIntent)
         }
-        .build()
 
-    NotificationManagerCompat.from(context).notify(notificationId, notification)
+    // Direct action 1: Snooze 10m for class reminders & deadlines
+    val snoozePending = PendingIntent.getBroadcast(
+        context,
+        notificationId * 10 + 1,
+        Intent(context, KoAkademyReminderReceiver::class.java).apply {
+            action = ACTION_NOTIF_SNOOZE_10M
+            putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(EXTRA_CHANNEL_ID, safeChannelId)
+            putExtra(EXTRA_TITLE, title)
+            putExtra(EXTRA_BODY, body)
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    builder.addAction(0, "Snooze 10m", snoozePending)
+
+    // Direct action 2: Mark read when backed by a database notification ID
+    val backendNotifId = extras["notification_id"]?.trim()?.takeIf { it.isNotEmpty() }
+    if (backendNotifId != null) {
+        val markReadPending = PendingIntent.getBroadcast(
+            context,
+            notificationId * 10 + 2,
+            Intent(context, KoAkademyReminderReceiver::class.java).apply {
+                action = ACTION_NOTIF_MARK_READ
+                putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+                putExtra(EXTRA_BACKEND_NOTIFICATION_ID, backendNotifId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        builder.addAction(0, "Mark read", markReadPending)
+    }
+
+    // Direct action 3: Inline Reply (RemoteInput) when notification references an LMS class post
+    val classId = extras["class_id"]?.trim()?.toLongOrNull() ?: 0L
+    val postId = extras["post_id"]?.trim()?.toLongOrNull() ?: 0L
+    val commentVisibility = if (extras["visibility"]?.trim().equals("private", ignoreCase = true)) "private" else "class"
+    val commentStudentId = extras["student_id"]?.trim()?.toLongOrNull()?.takeIf { it > 0L } ?: 0L
+    if (classId > 0L && postId > 0L) {
+        val remoteInput = RemoteInput.Builder(KEY_INLINE_REPLY_TEXT)
+            .setLabel(if (commentVisibility == "private") "Reply privately…" else "Reply to class post…")
+            .build()
+        val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val replyPending = PendingIntent.getBroadcast(
+            context,
+            notificationId * 10 + 3,
+            Intent(context, KoAkademyReminderReceiver::class.java).apply {
+                action = ACTION_NOTIF_INLINE_REPLY
+                putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+                putExtra(EXTRA_CLASS_ID, classId)
+                putExtra(EXTRA_POST_ID, postId)
+                putExtra(EXTRA_COMMENT_VISIBILITY, commentVisibility)
+                if (commentStudentId > 0L) {
+                    putExtra(EXTRA_STUDENT_ID, commentStudentId)
+                }
+            },
+            replyFlags,
+        )
+        builder.addAction(
+            NotificationCompat.Action.Builder(0, if (commentVisibility == "private") "Reply privately" else "Reply", replyPending)
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(true)
+                .build(),
+        )
+    }
+
+    NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     return true
 }
 
@@ -166,11 +313,13 @@ internal object ClassScheduleReminderScheduler {
         sessions: List<ScheduledClassReminderSpec>,
         leadMinutes: Int = 15,
         morningHour: Int = 7,
+        deadlines: List<CalendarDeadlineEventSpec> = emptyList(),
     ) {
         val prefs = context.getSharedPreferences(CLASS_ALARM_PREFS, Context.MODE_PRIVATE)
         cancelPreviouslyScheduled(context, prefs)
+        val clampedLead = leadMinutes.coerceIn(5, 120)
 
-        if (!enabled) {
+        if (!enabled && deadlines.isEmpty()) {
             prefs.edit()
                 .putBoolean(KEY_ALARMS_ENABLED, false)
                 .remove(KEY_SCHEDULED_IDS)
@@ -179,73 +328,109 @@ internal object ClassScheduleReminderScheduler {
         }
 
         val serialized = serializeSessions(sessions)
+        val serializedDeadlines = serializeDeadlines(deadlines)
         prefs.edit()
-            .putBoolean(KEY_ALARMS_ENABLED, true)
+            .putBoolean(KEY_ALARMS_ENABLED, enabled)
             .putString(KEY_STORED_SESSIONS, serialized)
+            .putString(KEY_STORED_DEADLINES, serializedDeadlines)
+            .putInt(KEY_LEAD_MINUTES, clampedLead)
             .apply()
-
-        if (sessions.isEmpty()) return
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val scheduledIds = mutableSetOf<String>()
         val nowMs = System.currentTimeMillis()
 
-        // 1. Daily 7:00 AM briefing per active teaching day
-        sessions.groupBy { it.day }.forEach { (day, daySlots) ->
-            val sorted = daySlots.sortedBy { parseClockMinutes(it.startTime) }
-            val first = sorted.first()
-            val calDay = day.toCalendarDayOfWeek()
-            val reqCode = BASE_MORNING_REQUEST_CODE + day.ordinal
-            val title = if (sorted.size == 1) {
-                "You have 1 class today (${day.short})"
-            } else {
-                "You have ${sorted.size} classes today (${day.short})"
+        if (enabled && sessions.isNotEmpty()) {
+            // 1. Daily 7:00 AM briefing per active teaching day
+            sessions.groupBy { it.day }.forEach { (day, daySlots) ->
+                val sorted = daySlots.sortedBy { parseClockMinutes(it.startTime) }
+                val first = sorted.first()
+                val calDay = day.toCalendarDayOfWeek()
+                val reqCode = BASE_MORNING_REQUEST_CODE + day.ordinal
+                val title = if (sorted.size == 1) {
+                    "You have 1 class today (${day.short})"
+                } else {
+                    "You have ${sorted.size} classes today (${day.short})"
+                }
+                val extra = sorted.drop(1).take(3).joinToString(", ") { it.courseCode }
+                val body = buildString {
+                    append("First up: ${first.courseCode} at ${first.startTime}")
+                    if (first.room.isNotBlank()) append(" (${first.room})")
+                    if (extra.isNotBlank()) append(" · Then $extra")
+                }
+                scheduleWeeklyAlarm(
+                    context = context,
+                    alarmManager = alarmManager,
+                    requestCode = reqCode,
+                    calendarDay = calDay,
+                    hour = morningHour,
+                    minute = 0,
+                    title = title,
+                    body = body,
+                    nowMs = nowMs,
+                )
+                scheduledIds += reqCode.toString()
             }
-            val extra = sorted.drop(1).take(3).joinToString(", ") { it.courseCode }
-            val body = buildString {
-                append("First up: ${first.courseCode} at ${first.startTime}")
-                if (first.room.isNotBlank()) append(" (${first.room})")
-                if (extra.isNotBlank()) append(" · Then $extra")
+
+            // 2. Individual pre-class countdown reminders (using user's saved leadMinutes)
+            sessions.take(40).forEachIndexed { idx, slot ->
+                val startMin = parseClockMinutes(slot.startTime)
+                val triggerMin = (startMin - clampedLead).coerceAtLeast(0)
+                val hour = triggerMin / 60
+                val minute = triggerMin % 60
+                val reqCode = BASE_SESSION_REQUEST_CODE + idx
+                val timeWindow = listOf(slot.startTime, slot.endTime)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" – ")
+                val body = listOf(slot.courseTitle, timeWindow, slot.room)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                scheduleWeeklyAlarm(
+                    context = context,
+                    alarmManager = alarmManager,
+                    requestCode = reqCode,
+                    calendarDay = slot.day.toCalendarDayOfWeek(),
+                    hour = hour,
+                    minute = minute,
+                    title = "Class in $clampedLead min · ${slot.courseCode}",
+                    body = body.ifBlank { "Scheduled class begins soon." },
+                    nowMs = nowMs,
+                )
+                scheduledIds += reqCode.toString()
             }
-            scheduleWeeklyAlarm(
-                context = context,
-                alarmManager = alarmManager,
-                requestCode = reqCode,
-                calendarDay = calDay,
-                hour = morningHour,
-                minute = 0,
-                title = title,
-                body = body,
-                nowMs = nowMs,
-            )
-            scheduledIds += reqCode.toString()
         }
 
-        // 2. Individual pre-class countdown reminders (15 min before start)
-        sessions.take(40).forEachIndexed { idx, slot ->
-            val startMin = parseClockMinutes(slot.startTime)
-            val triggerMin = (startMin - leadMinutes).coerceAtLeast(0)
-            val hour = triggerMin / 60
-            val minute = triggerMin % 60
-            val reqCode = BASE_SESSION_REQUEST_CODE + idx
-            val timeWindow = listOf(slot.startTime, slot.endTime)
-                .filter { it.isNotBlank() }
-                .joinToString(" – ")
-            val body = listOf(slot.courseTitle, timeWindow, slot.room)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-            scheduleWeeklyAlarm(
-                context = context,
-                alarmManager = alarmManager,
-                requestCode = reqCode,
-                calendarDay = slot.day.toCalendarDayOfWeek(),
-                hour = hour,
-                minute = minute,
-                title = "Class in $leadMinutes min · ${slot.courseCode}",
-                body = body.ifBlank { "Scheduled class begins soon." },
-                nowMs = nowMs,
-            )
-            scheduledIds += reqCode.toString()
+        // 3. One-shot 24h & 2h local LMS assignment deadline reminders
+        deadlines.take(25).forEachIndexed { idx, dl ->
+            val dueMs = parseDeadlineIsoMillis(dl.dueAtIso) ?: return@forEachIndexed
+            val trigger24h = dueMs - 24 * 60 * 60_000L
+            val trigger2h = dueMs - 2 * 60 * 60_000L
+            if (trigger24h > nowMs + 60_000L) {
+                val code24 = BASE_DEADLINE_24H_REQUEST_CODE + idx
+                scheduleOneShotAlarm(
+                    context = context,
+                    alarmManager = alarmManager,
+                    requestCode = code24,
+                    triggerAtMs = trigger24h,
+                    channelId = CHANNEL_ACADEMIC,
+                    title = "${dl.courseCode} · Due tomorrow",
+                    body = "${dl.title} (${dl.postTypeLabel}) is due in 24 hours.",
+                )
+                scheduledIds += code24.toString()
+            }
+            if (trigger2h > nowMs + 60_000L) {
+                val code2 = BASE_DEADLINE_2H_REQUEST_CODE + idx
+                scheduleOneShotAlarm(
+                    context = context,
+                    alarmManager = alarmManager,
+                    requestCode = code2,
+                    triggerAtMs = trigger2h,
+                    channelId = CHANNEL_ACADEMIC,
+                    title = "${dl.courseCode} · Due in 2 hours",
+                    body = "${dl.title} (${dl.postTypeLabel}) closes in 2 hours.",
+                )
+                scheduledIds += code2.toString()
+            }
         }
 
         prefs.edit().putStringSet(KEY_SCHEDULED_IDS, scheduledIds).apply()
@@ -253,12 +438,75 @@ internal object ClassScheduleReminderScheduler {
 
     fun rescheduleFromDisk(context: Context) {
         val prefs = context.getSharedPreferences(CLASS_ALARM_PREFS, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_ALARMS_ENABLED, false)) return
+        val enabled = prefs.getBoolean(KEY_ALARMS_ENABLED, false)
         val stored = prefs.getString(KEY_STORED_SESSIONS, null).orEmpty()
+        val storedDeadlines = prefs.getString(KEY_STORED_DEADLINES, null).orEmpty()
+        val leadMinutes = prefs.getInt(KEY_LEAD_MINUTES, 15).coerceIn(5, 120)
         val sessions = deserializeSessions(stored)
-        if (sessions.isNotEmpty()) {
-            sync(context = context, enabled = true, sessions = sessions)
+        val deadlines = deserializeDeadlines(storedDeadlines)
+        if ((enabled && sessions.isNotEmpty()) || deadlines.isNotEmpty()) {
+            sync(
+                context = context,
+                enabled = enabled,
+                sessions = sessions,
+                leadMinutes = leadMinutes,
+                deadlines = deadlines,
+            )
         }
+    }
+
+    internal fun scheduleOneShotAlarm(
+        context: Context,
+        alarmManager: AlarmManager,
+        requestCode: Int,
+        triggerAtMs: Long,
+        channelId: String,
+        title: String,
+        body: String,
+    ) {
+        val pending = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            Intent(context, KoAkademyReminderReceiver::class.java).apply {
+                putExtra(EXTRA_NOTIFICATION_ID, requestCode)
+                putExtra(EXTRA_CHANNEL_ID, channelId)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                putExtra(EXTRA_REPEAT_WEEKLY, false)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pending)
+    }
+
+    internal fun parseDeadlineIsoMillis(rawIso: String): Long? {
+        val clean = rawIso.trim()
+        if (clean.length < 10) return null
+        // Honor RFC-3339 / ISO-8601 UTC (`Z`) or explicit timezone offsets (`+08:00`) accurately
+        runCatching { OffsetDateTime.parse(clean).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+        runCatching { Instant.parse(clean).toEpochMilli() }.getOrNull()?.let { return it }
+
+        val dateParts = clean.substring(0, 10).split('-')
+        if (dateParts.size != 3) return null
+        val y = dateParts[0].toIntOrNull() ?: return null
+        val mo = dateParts[1].toIntOrNull() ?: return null
+        val d = dateParts[2].toIntOrNull() ?: return null
+        val timePart = clean.drop(10).trimStart('T', ' ')
+        val hh = timePart.take(2).toIntOrNull()?.coerceIn(0, 23) ?: 23
+        val mm = if (timePart.length >= 5 && timePart[2] == ':') {
+            timePart.substring(3, 5).toIntOrNull()?.coerceIn(0, 59) ?: 59
+        } else {
+            59
+        }
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, (mo - 1).coerceIn(0, 11))
+            set(Calendar.DAY_OF_MONTH, d.coerceIn(1, 31))
+            set(Calendar.HOUR_OF_DAY, hh)
+            set(Calendar.MINUTE, mm)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
     }
 
     internal fun scheduleWeeklyAlarm(
@@ -336,6 +584,7 @@ internal object ClassScheduleReminderScheduler {
         ClassDay.Thu -> Calendar.THURSDAY
         ClassDay.Fri -> Calendar.FRIDAY
         ClassDay.Sat -> Calendar.SATURDAY
+        ClassDay.Sun -> Calendar.SUNDAY
     }
 
     private fun serializeSessions(sessions: List<ScheduledClassReminderSpec>): String =
@@ -368,15 +617,99 @@ internal object ClassScheduleReminderScheduler {
                 )
             }
             .toList()
+
+    private fun serializeDeadlines(deadlines: List<CalendarDeadlineEventSpec>): String =
+        deadlines.take(25).joinToString("\n") { d ->
+            listOf(
+                d.eventKey.replace("|", " ").replace("\n", " "),
+                d.courseCode.replace("|", " ").replace("\n", " "),
+                d.title.replace("|", " ").replace("\n", " "),
+                d.dueAtIso.replace("|", " ").replace("\n", " "),
+                d.postTypeLabel.replace("|", " ").replace("\n", " "),
+            ).joinToString("|")
+        }
+
+    private fun deserializeDeadlines(raw: String): List<CalendarDeadlineEventSpec> =
+        raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = line.split('|')
+                if (parts.size < 5) return@mapNotNull null
+                CalendarDeadlineEventSpec(
+                    eventKey = parts[0],
+                    courseCode = parts[1],
+                    title = parts[2],
+                    dueAtIso = parts[3],
+                    postTypeLabel = parts[4],
+                )
+            }
+            .toList()
 }
 
 /** Receives scheduled AlarmManager reminders, posts them to the shade, and reschedules weekly occurrences. */
 class KoAkademyReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 1001)
+        when (intent.action) {
+            ACTION_NOTIF_MARK_READ -> {
+                NotificationManagerCompat.from(context).cancel(id)
+                val backendId = intent.getStringExtra(EXTRA_BACKEND_NOTIFICATION_ID).orEmpty()
+                if (backendId.isNotBlank()) {
+                    val pendingResult = goAsync()
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        try {
+                            KoWidgetBridge.markNotificationReadFromShade(backendId)
+                        } finally {
+                            pendingResult.finish()
+                        }
+                    }
+                }
+                return
+            }
+            ACTION_NOTIF_SNOOZE_10M -> {
+                NotificationManagerCompat.from(context).cancel(id)
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "KoAkademy Reminder"
+                val body = intent.getStringExtra(EXTRA_BODY) ?: "Snoozed reminder."
+                val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: CHANNEL_CLASSES
+                ClassScheduleReminderScheduler.scheduleOneShotAlarm(
+                    context = context,
+                    alarmManager = alarmManager,
+                    requestCode = id,
+                    triggerAtMs = System.currentTimeMillis() + 10 * 60_000L,
+                    channelId = channelId,
+                    title = title,
+                    body = body,
+                )
+                return
+            }
+            ACTION_NOTIF_INLINE_REPLY -> {
+                val replyBundle = RemoteInput.getResultsFromIntent(intent)
+                val replyText = replyBundle?.getCharSequence(KEY_INLINE_REPLY_TEXT)?.toString()?.trim().orEmpty()
+                val classId = intent.getLongExtra(EXTRA_CLASS_ID, 0L)
+                val postId = intent.getLongExtra(EXTRA_POST_ID, 0L)
+                val visibility = intent.getStringExtra(EXTRA_COMMENT_VISIBILITY)?.trim()?.lowercase().orEmpty()
+                    .ifEmpty { "class" }
+                val studentId = intent.getLongExtra(EXTRA_STUDENT_ID, 0L).takeIf { it > 0L }
+                NotificationManagerCompat.from(context).cancel(id)
+                if (replyText.isNotEmpty() && classId > 0L && postId > 0L) {
+                    val pendingResult = goAsync()
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        try {
+                            KoWidgetBridge.replyToLmsPostFromShade(classId, postId, replyText, visibility, studentId)
+                        } finally {
+                            pendingResult.finish()
+                        }
+                    }
+                }
+                return
+            }
+        }
+
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "KoAkademy Reminder"
         val body = intent.getStringExtra(EXTRA_BODY) ?: "Check your portal schedule and updates."
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: CHANNEL_CLASSES
-        val id = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 1001)
         postLocalNotification(
             context = context,
             notificationId = id,

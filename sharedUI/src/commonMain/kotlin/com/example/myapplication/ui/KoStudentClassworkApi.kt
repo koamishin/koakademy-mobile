@@ -6,6 +6,7 @@ import com.example.myapplication.portal.ClassPostType
 import com.example.myapplication.portal.ClassRubricCriterion
 import com.example.myapplication.portal.ClassRubricLevel
 import com.example.myapplication.portal.ClassTopic
+import com.example.myapplication.portal.QuizQuestionSpec
 import com.example.myapplication.portal.StudentClassPost
 import com.example.myapplication.portal.StudentClassSummary
 import com.example.myapplication.portal.StudentClassWorkspace
@@ -89,6 +90,230 @@ expect suspend fun fetchComments(
     classId: Long,
     postId: Long,
 ): KoApiResult<List<ClassComment>>
+
+data class StudentAttendanceSessionRow(
+    val recordId: Long? = null,
+    val sessionId: Long,
+    val sessionDate: String,
+    val startsAt: String? = null,
+    val endsAt: String? = null,
+    val topic: String? = null,
+    val status: String, // present | late | absent | excused | no_meeting | unmarked
+    val remarks: String? = null,
+    val excuseStatus: String = "none", // none | pending | approved | rejected
+    val excuseReason: String? = null,
+    val excuseAttachmentName: String? = null,
+    val excuseReviewNote: String? = null,
+)
+
+data class QuizAttemptBreakdownRow(
+    val id: String,
+    val given: String,
+    val expected: String,
+    val correct: Boolean,
+    val pointsEarned: Int,
+    val pointsPossible: Int,
+)
+
+data class StudentQuizAttemptResult(
+    val earnedPoints: Int,
+    val maxPoints: Int,
+    val correctCount: Int,
+    val totalQuestions: Int,
+    val percent: Int,
+    val message: String,
+    val breakdown: List<QuizAttemptBreakdownRow> = emptyList(),
+    val submission: StudentSubmission? = null,
+)
+
+data class StudentEnrolledSubjectLoad(
+    val id: Long,
+    val subjectId: Long,
+    val code: String,
+    val title: String,
+    val section: String,
+    val units: Double,
+)
+
+data class StudentAvailableSubjectOption(
+    val id: Long,
+    val code: String,
+    val title: String,
+    val units: Double,
+)
+
+data class StudentLoadChangeRecord(
+    val id: Long,
+    val changeType: String,
+    val status: String,
+    val reason: String,
+    val summary: String,
+    val tuitionDeltaLabel: String = "",
+)
+
+data class StudentWaitlistItem(
+    val id: Long,
+    val subjectCode: String,
+    val subjectTitle: String,
+    val section: String,
+    val status: String,
+    val position: Int,
+)
+
+data class StudentLoadChangeWorkspace(
+    val enrollmentId: Long?,
+    val addDropOpen: Boolean,
+    val addDropDeadlineAt: String? = null,
+    val blockingHoldsCount: Int = 0,
+    val enrolledSubjects: List<StudentEnrolledSubjectLoad> = emptyList(),
+    val availableSubjects: List<StudentAvailableSubjectOption> = emptyList(),
+    val loadChanges: List<StudentLoadChangeRecord> = emptyList(),
+    val waitlists: List<StudentWaitlistItem> = emptyList(),
+)
+
+data class StudentLoadChangePreview(
+    val changeType: String,
+    val withinWindow: Boolean,
+    val blockingHoldsCount: Int,
+    val unitsDelta: Int,
+    val tuitionDelta: Double,
+    val previousTuitionTotal: Double,
+    val newTuitionTotal: Double,
+)
+
+data class GuardianLinkSummary(
+    val id: Long,
+    val guardianName: String,
+    val relationship: String,
+    val active: Boolean,
+    val expiresAt: String? = null,
+    val lastAccessedAt: String? = null,
+)
+
+data class CreatedGuardianLink(
+    val id: Long,
+    val guardianName: String,
+    val relationship: String,
+    val token: String,
+    val expiresAt: String? = null,
+)
+
+data class GuardianReadOnlySnapshot(
+    val guardianName: String,
+    val relationship: String,
+    val studentName: String,
+    val studentNumber: String,
+    val program: String,
+    val attendancePercent: Int?,
+    val present: Int,
+    val late: Int,
+    val absent: Int,
+    val excused: Int,
+    val balanceLabel: String?,
+    val upcomingDeadlines: List<Pair<String, String>>,
+)
+
+data class StudentClassAttendanceLog(
+    val classId: Long,
+    val subjectCode: String,
+    val section: String,
+    val present: Int,
+    val late: Int,
+    val absent: Int,
+    val excused: Int,
+    val totalSessions: Int,
+    val attendancePercent: Int?,
+    val sessions: List<StudentAttendanceSessionRow>,
+)
+
+/** `GET /api/v1/student/classes/{classId}/attendance` — session-by-session student attendance history. */
+expect suspend fun fetchStudentClassAttendance(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+): KoApiResult<StudentClassAttendanceLog>
+
+/** `POST /api/v1/student/classes/{classId}/attendance/check-in` — verifies a rotating QR token or 6-digit code. */
+expect suspend fun submitStudentQrCheckIn(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    token: String? = null,
+    code: String? = null,
+    sessionId: Long? = null,
+): KoApiResult<String>
+
+/** `POST /api/v1/student/classes/{classId}/attendance/{sessionId}/excuse` — uploads an attendance excuse slip. */
+expect suspend fun submitStudentAttendanceExcuse(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    reason: String,
+    attachment: PickedMediaFile? = null,
+): KoApiResult<String>
+
+/** `POST /api/v1/student/classes/{classId}/posts/{postId}/quiz-attempt` — auto-grades an interactive quiz. */
+expect suspend fun submitStudentQuizAttempt(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    answers: Map<String, String>,
+): KoApiResult<StudentQuizAttemptResult>
+
+/** `GET /api/v1/student/enrollments/load-changes` — student Add/Drop/Swap & Waitlist Tracker. */
+expect suspend fun fetchStudentLoadChangesAndWaitlists(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<StudentLoadChangeWorkspace>
+
+/** `POST /api/v1/student/enrollments/load-changes/preview` */
+expect suspend fun previewStudentLoadChange(
+    serverUrl: String,
+    bearerToken: String,
+    changeType: String,
+    addedSubjectId: Long? = null,
+    droppedSubjectEnrollmentId: Long? = null,
+): KoApiResult<StudentLoadChangePreview>
+
+/** `POST /api/v1/student/enrollments/load-changes` */
+expect suspend fun submitStudentLoadChange(
+    serverUrl: String,
+    bearerToken: String,
+    changeType: String,
+    reason: String,
+    addedSubjectId: Long? = null,
+    droppedSubjectEnrollmentId: Long? = null,
+): KoApiResult<String>
+
+/** `GET /api/v1/student/guardian-links` */
+expect suspend fun fetchStudentGuardianLinks(
+    serverUrl: String,
+    bearerToken: String,
+): KoApiResult<List<GuardianLinkSummary>>
+
+/** `POST /api/v1/student/guardian-links` */
+expect suspend fun createStudentGuardianLink(
+    serverUrl: String,
+    bearerToken: String,
+    guardianName: String,
+    relationship: String = "Parent/Guardian",
+    expiresInDays: Int = 90,
+): KoApiResult<CreatedGuardianLink>
+
+/** `DELETE /api/v1/student/guardian-links/{id}` */
+expect suspend fun revokeStudentGuardianLink(
+    serverUrl: String,
+    bearerToken: String,
+    linkId: Long,
+): KoApiResult<String>
+
+/** `GET /api/v1/guardian/summary` — read-only companion summary using a revocable guardian token. */
+expect suspend fun fetchGuardianReadOnlySummary(
+    serverUrl: String,
+    guardianToken: String,
+): KoApiResult<GuardianReadOnlySnapshot>
 
 /** `POST /api/v1/student/classes/{classId}/posts/{postId}/comments` — posts a class or private comment. */
 expect suspend fun postComment(
@@ -351,6 +576,16 @@ internal fun parseStudentClassPostObject(
         totalPoints = obj.koInt("total_points"),
         audienceMode = audienceMode,
         rubric = rubric,
+        quizQuestions = obj.arr("quiz_questions").filterIsInstance<KoJson.Obj>().mapIndexedNotNull { idx, q ->
+            val prompt = q.koCleanStr("prompt") ?: return@mapIndexedNotNull null
+            QuizQuestionSpec(
+                id = q.koCleanStr("id") ?: "q${idx + 1}",
+                kind = q.koCleanStr("kind") ?: "multiple_choice",
+                prompt = prompt,
+                choices = q.arr("choices").mapNotNull { (it as? KoJson.Str)?.value?.trim()?.takeIf { s -> s.isNotEmpty() } },
+                points = q.int("points", 1).coerceAtLeast(1),
+            )
+        },
         attachments = attachments,
         mySubmission = mySubmission,
         createdAt = obj.koCleanStr("created_at"),

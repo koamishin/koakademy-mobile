@@ -77,6 +77,7 @@ data class FacultyClassPost(
     val audienceMode: String = "all_students",
     val assignedStudentIds: List<Long> = emptyList(),
     val rubric: List<ClassRubricCriterion> = emptyList(),
+    val quizQuestions: List<QuizQuestionSpec> = emptyList(),
     val attachments: List<ClassAttachment> = emptyList(),
     val submissionsCount: Int = 0,
     val gradedCount: Int = 0,
@@ -102,6 +103,8 @@ data class FacultyPostUpsertRequest(
     val audienceMode: String = "all_students",
     val assignedStudentIds: List<Long> = emptyList(),
     val rubric: List<ClassRubricCriterion> = emptyList(),
+    val quizQuestions: List<QuizQuestionSpec> = emptyList(),
+    val targetClassIds: List<Long> = emptyList(),
 )
 
 data class FacultySubmissionItem(

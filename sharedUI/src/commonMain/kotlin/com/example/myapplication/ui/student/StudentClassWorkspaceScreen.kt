@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -119,9 +120,13 @@ import com.example.myapplication.ui.components.KoOrbitRefreshIndicator
 import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSubScreenHeader
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.LocalAppPreferences
+import com.example.myapplication.ui.StudentClassAttendanceLog
+import com.example.myapplication.ui.StudentQuizAttemptResult
 import com.example.myapplication.ui.deleteComment
 import com.example.myapplication.ui.downloadStudentClassAttachment
 import com.example.myapplication.ui.fetchComments
+import com.example.myapplication.ui.fetchStudentClassAttendance
 import com.example.myapplication.ui.fetchStudentClassWorkspace
 import com.example.myapplication.ui.portal.GroupedCard
 import com.example.myapplication.ui.portal.HeroCard
@@ -129,11 +134,15 @@ import com.example.myapplication.ui.portal.IconBadge
 import com.example.myapplication.ui.portal.InfoNote
 import com.example.myapplication.ui.portal.StatusPill
 import com.example.myapplication.ui.portal.StatusTone
+import com.example.myapplication.ui.portal.SubmissionDraftStore
 import com.example.myapplication.ui.postComment
 import com.example.myapplication.ui.rememberDocumentOpener
 import com.example.myapplication.ui.rememberMediaPicker
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.submitStudentAssignment
+import com.example.myapplication.ui.submitStudentAttendanceExcuse
+import com.example.myapplication.ui.submitStudentQrCheckIn
+import com.example.myapplication.ui.submitStudentQuizAttempt
 import com.example.myapplication.ui.theme.SquircleShape
 import com.example.myapplication.ui.unsubmitSubmission
 import kotlinx.coroutines.launch
@@ -146,6 +155,7 @@ private enum class StudentWorkspaceTab(val label: String) {
     Stream("Stream"),
     Classwork("Classwork"),
     Grades("Grades"),
+    Attendance("Attendance"),
 }
 
 private enum class ClassworkFilter(val label: String, val type: ClassPostType?) {
@@ -493,6 +503,16 @@ fun StudentClassWorkspaceScreen(
                             onOpenPost = { postId -> selectedPostId = postId },
                         )
                     }
+
+                    StudentWorkspaceTab.Attendance -> {
+                        StudentClassAttendanceTab(
+                            classId = classId,
+                            institution = institution,
+                            authToken = authToken,
+                            isLive = isLive,
+                            onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        )
+                    }
                 }
             }
         }
@@ -546,6 +566,285 @@ fun StudentClassWorkspaceScreen(
                 refreshNonce++
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudentClassAttendanceTab(
+    classId: Long,
+    institution: InstitutionBrandConfig,
+    authToken: String?,
+    isLive: Boolean,
+    onShowMessage: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    var log by remember(classId) { mutableStateOf<StudentClassAttendanceLog?>(null) }
+    var loading by remember(classId) { mutableStateOf(isLive) }
+    var errorMsg by remember(classId) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(classId) { mutableIntStateOf(0) }
+    var codeInput by rememberSaveable(classId) { mutableStateOf("") }
+    var checkInBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(classId, isLive, authToken, reloadNonce) {
+        if (!isLive || authToken.isNullOrBlank()) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        errorMsg = null
+        when (val res = fetchStudentClassAttendance(institution.serverUrl, authToken, classId)) {
+            is KoApiResult.Success -> log = res.value
+            is KoApiResult.Failure -> errorMsg = res.message
+        }
+        loading = false
+    }
+
+    fun submitCheckIn(token: String? = null, code: String? = null) {
+        val bearer = authToken?.takeIf { it.isNotBlank() }
+        if (!isLive || bearer == null) {
+            onShowMessage("Checked in (demo mode).")
+            return
+        }
+        scope.launch {
+            checkInBusy = true
+            when (val res = submitStudentQrCheckIn(institution.serverUrl, bearer, classId, token = token, code = code)) {
+                is KoApiResult.Success -> {
+                    codeInput = ""
+                    onShowMessage(res.value)
+                    reloadNonce++
+                }
+                is KoApiResult.Failure -> onShowMessage(res.message)
+            }
+            checkInBusy = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GroupedCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Roll-Call Check-In", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Enter the 6-digit code shared by your instructor or scan the classroom QR code.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    KoTextField(
+                        value = codeInput,
+                        onValueChange = { codeInput = it.filter(Char::isDigit).take(6) },
+                        placeholder = "6-digit code",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    KoButton(
+                        text = "Check In",
+                        loading = checkInBusy,
+                        enabled = !checkInBusy && codeInput.length == 6,
+                        onClick = { submitCheckIn(code = codeInput) },
+                        variant = KoButtonVariant.Primary,
+                        size = KoButtonSize.Medium,
+                    )
+                    IconButton(
+                        onClick = {
+                            platformActions.scanStudentCode(
+                                title = "Scan Roll-Call QR",
+                                subtitle = "Scan your instructor's rotating classroom attendance QR",
+                                onScanned = { scan ->
+                                    val raw = scan.rawValue.trim()
+                                    val tokenMatch = Regex("[?&]token=([^&]+)").find(raw)?.groupValues?.getOrNull(1)
+                                    val codeMatch = Regex("[?&]code=([0-9]{6})").find(raw)?.groupValues?.getOrNull(1)
+                                    when {
+                                        !tokenMatch.isNullOrBlank() -> submitCheckIn(token = tokenMatch)
+                                        !codeMatch.isNullOrBlank() -> submitCheckIn(code = codeMatch)
+                                        raw.length == 6 && raw.all(Char::isDigit) -> submitCheckIn(code = raw)
+                                        else -> submitCheckIn(token = raw)
+                                    }
+                                },
+                                onInfo = onShowMessage,
+                            )
+                        },
+                        enabled = !checkInBusy,
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = "Scan attendance QR", tint = colors.primary)
+                    }
+                }
+            }
+        }
+
+        if (loading) {
+            InfoNote("Loading session attendance log…")
+        } else if (!errorMsg.isNullOrBlank()) {
+            KoErrorBanner(message = errorMsg!!, onRetry = { reloadNonce++ })
+        } else if (log == null) {
+            EmptyClassworkCard("Session Attendance", "Connect to a live campus account to view dated session attendance records.")
+        } else {
+            val data = log!!
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                data.attendancePercent?.let { pct ->
+                    StatusPill(
+                        text = "$pct% attendance",
+                        tone = if (pct >= 80) StatusTone.Success else StatusTone.Warning,
+                    )
+                }
+                StatusPill(text = "${data.present} Present", tone = StatusTone.Success)
+                StatusPill(text = "${data.late} Late", tone = StatusTone.Warning)
+                StatusPill(text = "${data.absent} Absent", tone = StatusTone.Error)
+                if (data.excused > 0) {
+                    StatusPill(text = "${data.excused} Excused", tone = StatusTone.Primary)
+                }
+            }
+
+            if (data.sessions.isEmpty()) {
+                EmptyClassworkCard("No attendance sessions yet", "Sessions logged by your instructor will appear here.")
+            } else {
+                var excuseTargetSessionId by remember(classId) { mutableStateOf<Long?>(null) }
+                var excuseReason by remember(classId) { mutableStateOf("") }
+                var excuseFile by remember(classId) { mutableStateOf<PickedMediaFile?>(null) }
+                var excuseBusy by remember(classId) { mutableStateOf(false) }
+                val excusePicker = rememberMediaPicker()
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    data.sessions.forEach { sess ->
+                        val tone = when (sess.status.lowercase()) {
+                            "present" -> StatusTone.Success
+                            "late" -> StatusTone.Warning
+                            "absent" -> StatusTone.Error
+                            "excused" -> StatusTone.Primary
+                            else -> StatusTone.Neutral
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceContainerLow,
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sess.sessionDate,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        val detail = listOfNotNull(
+                                            sess.topic?.takeIf { it.isNotBlank() },
+                                            sess.remarks?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ")
+                                        if (detail.isNotBlank()) {
+                                            Text(
+                                                text = detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (sess.excuseStatus != "none") {
+                                            Text(
+                                                text = "Excuse slip: ${sess.excuseStatus.replaceFirstChar { it.uppercaseChar() }}${sess.excuseReviewNote?.let { " · $it" } ?: ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.primary,
+                                            )
+                                        }
+                                    }
+                                    StatusPill(
+                                        text = sess.status.replace('_', ' ').replaceFirstChar { it.uppercaseChar() },
+                                        tone = tone,
+                                    )
+                                }
+
+                                val canExcuse = sess.status.lowercase() in setOf("absent", "late") &&
+                                    sess.excuseStatus != "approved" &&
+                                    isLive &&
+                                    !authToken.isNullOrBlank()
+                                if (canExcuse) {
+                                    if (excuseTargetSessionId == sess.sessionId) {
+                                        KoTextField(
+                                            value = excuseReason,
+                                            onValueChange = { excuseReason = it },
+                                            label = "Excuse reason",
+                                            placeholder = "e.g., Medical consultation with doctor slip",
+                                            minLines = 2,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            KoButton(
+                                                text = excuseFile?.fileName?.take(18) ?: "Attach proof",
+                                                onClick = {
+                                                    excusePicker.pickDocument(
+                                                        imageOnly = false,
+                                                        onResult = { f -> excuseFile = f },
+                                                        onError = { msg -> onShowMessage(msg) },
+                                                    )
+                                                },
+                                                variant = KoButtonVariant.Subtle,
+                                                size = KoButtonSize.Small,
+                                            )
+                                            KoButton(
+                                                text = "Send Excuse",
+                                                loadingText = "Sending…",
+                                                loading = excuseBusy,
+                                                enabled = !excuseBusy && excuseReason.trim().length >= 5,
+                                                onClick = {
+                                                    excuseBusy = true
+                                                    scope.launch {
+                                                        when (
+                                                            val res = submitStudentAttendanceExcuse(
+                                                                serverUrl = institution.serverUrl,
+                                                                bearerToken = authToken,
+                                                                classId = classId,
+                                                                sessionId = sess.sessionId,
+                                                                reason = excuseReason,
+                                                                attachment = excuseFile,
+                                                            )
+                                                        ) {
+                                                            is KoApiResult.Success -> {
+                                                                onShowMessage(res.value)
+                                                                excuseTargetSessionId = null
+                                                                excuseReason = ""
+                                                                excuseFile = null
+                                                                reloadNonce++
+                                                            }
+                                                            is KoApiResult.Failure -> onShowMessage(res.message)
+                                                        }
+                                                        excuseBusy = false
+                                                    }
+                                                },
+                                                variant = KoButtonVariant.Primary,
+                                                size = KoButtonSize.Small,
+                                            )
+                                            TextButton(onClick = { excuseTargetSessionId = null }) { Text("Cancel") }
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = {
+                                                excuseTargetSessionId = sess.sessionId
+                                                excuseReason = sess.excuseReason.orEmpty()
+                                                excuseFile = null
+                                            },
+                                        ) {
+                                            Text(if (sess.excuseStatus == "pending") "Update Excuse Slip" else "Submit Excuse Slip")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1032,12 +1331,24 @@ private fun AssignmentDetailSheet(
     val mediaPicker = rememberMediaPicker()
     val openDocument = rememberDocumentOpener()
     val platformActions = rememberPlatformActions()
+    val appPreferences = LocalAppPreferences.current
 
     val existingSub = post.mySubmission
     val isUnsubmitted = existingSub?.status == StudentSubmissionStatus.Unsubmitted
     var answerText by rememberSaveable(post.id, isUnsubmitted) {
-        mutableStateOf(if (isUnsubmitted) existingSub?.content.orEmpty() else "")
+        val savedDraft = SubmissionDraftStore.getDraft(appPreferences, post.classId, post.id)
+        mutableStateOf(
+            when {
+                savedDraft.isNotBlank() -> savedDraft
+                isUnsubmitted -> existingSub?.content.orEmpty()
+                else -> ""
+            },
+        )
     }
+    var pinnedUrls by remember(post.id) { mutableStateOf(SubmissionDraftStore.getPinnedUrls(appPreferences)) }
+    var quizAnswers by remember(post.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var quizSubmitting by remember(post.id) { mutableStateOf(false) }
+    var quizResult by remember(post.id) { mutableStateOf<StudentQuizAttemptResult?>(null) }
     var pickedFiles by remember(post.id) { mutableStateOf<List<PickedMediaFile>>(emptyList()) }
     var localError by remember(post.id) { mutableStateOf<String?>(null) }
     var localApiError by remember(post.id) { mutableStateOf<KoApiError?>(null) }
@@ -1257,7 +1568,7 @@ private fun AssignmentDetailSheet(
                 }
             }
 
-            // Post attachments
+            // Post attachments (with offline Pin toggle)
             if (post.attachments.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1266,11 +1577,99 @@ private fun AssignmentDetailSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     post.attachments.forEach { att ->
-                        AttachmentRowCard(
-                            attachment = att,
-                            downloading = downloadingUrl == att.url,
-                            onClick = { handleAttachmentOpen(att) },
+                        val isPinned = att.url in pinnedUrls
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AttachmentRowCard(
+                                attachment = att,
+                                downloading = downloadingUrl == att.url,
+                                onClick = { handleAttachmentOpen(att) },
+                            )
+                            if (att.url.isNotBlank()) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(
+                                        onClick = {
+                                            val nowPinned = SubmissionDraftStore.togglePinned(appPreferences, att.url)
+                                            pinnedUrls = SubmissionDraftStore.getPinnedUrls(appPreferences)
+                                            onShowMessage(if (nowPinned) "Pinned ${att.name} for offline quick access" else "Unpinned ${att.name}")
+                                        },
+                                    ) {
+                                        Text(if (isPinned) "Pinned offline ✓" else "Pin for offline")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Interactive Auto-Graded Quiz Taker (when post contains structured quiz questions)
+            if (post.quizQuestions.isNotEmpty() && (existingSub?.isActiveTurnedIn != true || quizResult != null)) {
+                Surface(shape = RoundedCornerShape(18.dp), color = colors.secondaryContainer.copy(alpha = 0.4f)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Interactive Auto-Graded Quiz (${post.quizQuestions.size} questions)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                         )
+                        if (quizResult == null) {
+                            post.quizQuestions.forEachIndexed { idx, q ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("${idx + 1}. ${q.prompt} (${q.points} pt${if (q.points == 1) "" else "s"})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    if (q.choices.isNotEmpty()) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            q.choices.forEach { choice ->
+                                                KoMorphChip(
+                                                    label = choice,
+                                                    selected = quizAnswers[q.id] == choice,
+                                                    onClick = { quizAnswers = quizAnswers + (q.id to choice) },
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        KoTextField(
+                                            value = quizAnswers[q.id].orEmpty(),
+                                            onValueChange = { quizAnswers = quizAnswers + (q.id to it) },
+                                            placeholder = "Type your short answer…",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        quizResult?.let { res ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Score: ${res.earnedPoints}/${res.maxPoints} (${res.percent}%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${res.correctCount} of ${res.totalQuestions} questions correct", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (isLive && !authToken.isNullOrBlank() && quizResult == null && !post.isSubmissionBlockedByDeadline) {
+                            KoButton(
+                                text = "Submit Quiz for Instant Grading",
+                                loadingText = "Grading…",
+                                loading = quizSubmitting,
+                                enabled = !quizSubmitting && quizAnswers.isNotEmpty(),
+                                onClick = {
+                                    quizSubmitting = true
+                                    scope.launch {
+                                        when (val res = submitStudentQuizAttempt(institution.serverUrl, authToken, post.classId, post.id, quizAnswers)) {
+                                            is KoApiResult.Success -> {
+                                                quizResult = res.value
+                                                val sub = res.value.submission
+                                                if (sub != null) {
+                                                    onSubmissionChanged(sub, res.value.message)
+                                                } else {
+                                                    onShowMessage(res.value.message)
+                                                }
+                                            }
+                                            is KoApiResult.Failure -> localError = res.message
+                                        }
+                                        quizSubmitting = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -1371,8 +1770,9 @@ private fun AssignmentDetailSheet(
                             onValueChange = {
                                 answerText = it
                                 localError = null
+                                SubmissionDraftStore.saveDraft(appPreferences, post.classId, post.id, it)
                             },
-                            label = "Answer or notes",
+                            label = "Answer or notes (auto-saved draft)",
                             placeholder = "Type your response or notes for your instructor…",
                             singleLine = false,
                             minLines = 3,
@@ -1552,6 +1952,7 @@ private fun AssignmentDetailSheet(
                                     ) {
                                         is KoApiResult.Success -> {
                                             submitting = false
+                                            SubmissionDraftStore.clearDraft(appPreferences, post.classId, post.id)
                                             onSubmissionChanged(res.value.submission, res.value.message)
                                         }
                                         is KoApiResult.Failure -> {

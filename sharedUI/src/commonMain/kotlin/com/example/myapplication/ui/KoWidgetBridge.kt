@@ -25,6 +25,21 @@ object KoWidgetBridge {
     @Volatile
     var todayIsoDateProvider: (() -> String)? = null
 
+    @Volatile
+    var onBackgroundNetworkSync: (suspend () -> Unit)? = null
+
+    @Volatile
+    var onMarkNotificationReadFromShade: (suspend (String) -> Unit)? = null
+
+    @Volatile
+    var onReplyToLmsPostFromShade: (suspend (classId: Long, postId: Long, body: String, visibility: String, studentId: Long?) -> Unit)? = null
+
+    @Volatile
+    var lastSeenNtfyIdProvider: (() -> String?)? = null
+
+    @Volatile
+    var onSaveLastSeenNtfyId: ((String) -> Unit)? = null
+
     fun syncRole(role: PortalRole?) {
         runCatching { onSyncRole?.invoke(role) }
     }
@@ -40,6 +55,38 @@ object KoWidgetBridge {
     fun todayIsoDate(): String =
         runCatching { todayIsoDateProvider?.invoke()?.takeIf { it.isNotBlank() } }.getOrNull()
             ?: "1970-01-01"
+
+    suspend fun runBackgroundNetworkSync() {
+        runCatching { onBackgroundNetworkSync?.invoke() }
+    }
+
+    suspend fun markNotificationReadFromShade(notificationId: String) {
+        if (notificationId.isNotBlank()) {
+            runCatching { onMarkNotificationReadFromShade?.invoke(notificationId) }
+        }
+    }
+
+    suspend fun replyToLmsPostFromShade(
+        classId: Long,
+        postId: Long,
+        body: String,
+        visibility: String = "class",
+        studentId: Long? = null,
+    ) {
+        val clean = body.trim()
+        val normalizedVisibility = if (visibility.equals("private", ignoreCase = true)) "private" else "class"
+        if (classId > 0L && postId > 0L && clean.isNotEmpty()) {
+            runCatching { onReplyToLmsPostFromShade?.invoke(classId, postId, clean, normalizedVisibility, studentId) }
+        }
+    }
+
+    fun lastSeenNtfyId(): String? = runCatching { lastSeenNtfyIdProvider?.invoke() }.getOrNull()
+
+    fun saveLastSeenNtfyId(id: String) {
+        if (id.isNotBlank()) {
+            runCatching { onSaveLastSeenNtfyId?.invoke(id) }
+        }
+    }
 }
 
 /** Serializes student LMS due-soon items into compact JSON for home-screen productivity widgets. */

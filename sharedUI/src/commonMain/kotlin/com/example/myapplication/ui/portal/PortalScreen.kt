@@ -110,8 +110,13 @@ import com.example.myapplication.ui.serializeNotificationSummaryCache
 import com.example.myapplication.ui.serializeStudentDueSoonCache
 import com.example.myapplication.widget.WidgetNoticeItem
 import com.example.myapplication.widget.WidgetNoticeSummary
+import com.example.myapplication.ui.LocalAppPreferences
 import com.example.myapplication.ui.LocalOfflineMutationQueue
+import com.example.myapplication.ui.LocalOpenGuardianCompanion
+import com.example.myapplication.ui.LocalOpenRoleAiCopilot
+import com.example.myapplication.ui.LocalOpenStudentLoadChanges
 import com.example.myapplication.ui.LocalSilentPortalRefresh
+import com.example.myapplication.ui.LocalSyncFacultyCalendar
 import com.example.myapplication.ui.NotificationSyncConfig
 import com.example.myapplication.ui.OfflineMutationQueueController
 import com.example.myapplication.ui.PlatformBackHandler
@@ -126,6 +131,7 @@ import com.example.myapplication.ui.fetchNotificationInbox
 import com.example.myapplication.ui.fetchStudentClassesOverview
 import com.example.myapplication.ui.gradeFacultySubmission
 import com.example.myapplication.ui.hasSyncFailure
+import com.example.myapplication.ui.isWithinQuietHoursNow
 import com.example.myapplication.ui.markAllNotificationsRead
 import com.example.myapplication.ui.markNotificationRead
 import com.example.myapplication.ui.markNotificationUnread
@@ -142,6 +148,7 @@ import com.example.myapplication.ui.submitFacultyClassGrades
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.example.myapplication.ui.admin.AdminApprovalsScreen
+import com.example.myapplication.ui.admin.AdminGlobalSearchSheet
 import com.example.myapplication.ui.admin.AdminOpsScreen
 import com.example.myapplication.ui.admin.AdminOverviewScreen
 import com.example.myapplication.ui.admin.AdminRecordCategory
@@ -154,6 +161,7 @@ import com.example.myapplication.ui.admin.AdminToolRouteRequest
 import com.example.myapplication.ui.admin.ResolvedScannedStudent
 import com.example.myapplication.ui.faculty.FacultyClassWorkspaceScreen
 import com.example.myapplication.ui.faculty.FacultyClassesScreen
+import com.example.myapplication.ui.faculty.FacultyGlobalSearchSheet
 import com.example.myapplication.ui.faculty.FacultyGradingScreen
 import com.example.myapplication.ui.faculty.FacultyHomeScreen
 import com.example.myapplication.ui.faculty.FacultyInboxScreen
@@ -331,15 +339,31 @@ class PortalSessionState {
     fun attendanceFor(sectionCode: String, studentId: String): String =
         attendanceMarks[attendanceKey(sectionCode, studentId)] ?: "Unmarked"
 
-    fun cycleAttendance(sectionCode: String, studentId: String) {
+    fun cycleAttendance(
+        sectionCode: String,
+        studentId: String,
+        includeExcused: Boolean = false,
+    ) {
         val key = attendanceKey(sectionCode, studentId)
         val next = when (attendanceMarks[key]) {
             null -> "Present"
             "Present" -> "Late"
             "Late" -> "Absent"
+            "Absent" -> if (includeExcused) "Excused" else "Present"
             else -> "Present"
         }
         attendanceMarks = attendanceMarks + (key to next)
+    }
+
+    fun setAttendance(sectionCode: String, studentId: String, status: String) {
+        attendanceMarks = attendanceMarks + (attendanceKey(sectionCode, studentId) to status)
+    }
+
+    fun hydrateAttendance(sectionCode: String, marksByStudentId: Map<String, String>) {
+        if (marksByStudentId.isEmpty()) return
+        attendanceMarks = attendanceMarks + marksByStudentId.mapKeys { (studentId, _) ->
+            attendanceKey(sectionCode, studentId)
+        }
     }
 
     fun markAllPresent(section: FacultySection) {
@@ -447,6 +471,9 @@ fun PortalScreen(
     mutationQueue: OfflineMutationQueueController? = null,
     pendingPushTarget: PushDeepLinkTarget? = null,
     onConsumePushTarget: () -> Unit = {},
+    pendingIncomingShare: IncomingSharePayload? = null,
+    onConsumeIncomingShare: () -> Unit = {},
+    onSwitchWorkspaceRole: ((PortalRole) -> Unit)? = null,
     onSignInAgain: (() -> Unit)? = null,
     mutationScope: CoroutineScope? = null,
 ) {
@@ -501,11 +528,16 @@ fun PortalScreen(
     var showCampusId by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var showStudentGlobalSearch by rememberSaveable { mutableStateOf(false) }
+    var showFacultyGlobalSearch by rememberSaveable { mutableStateOf(false) }
+    var showAdminGlobalSearch by rememberSaveable { mutableStateOf(false) }
     var biometricStatus by remember { mutableStateOf<String?>(null) }
     var inspectedSyncError by remember { mutableStateOf<KoApiError?>(null) }
     var inspectedErrorRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showStudentHelpDesk by rememberSaveable { mutableStateOf(false) }
     var showContinuingEnrollmentSheet by rememberSaveable { mutableStateOf(false) }
+    var showRoleAiCopilot by rememberSaveable { mutableStateOf(false) }
+    var showStudentLoadChanges by rememberSaveable { mutableStateOf(false) }
+    var showGuardianCompanion by rememberSaveable { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val actionScope = mutationScope ?: scope
@@ -642,23 +674,35 @@ fun PortalScreen(
         }
     }
 
-    // Automatically register this device's Firebase push token when signed in to a live campus
-    LaunchedEffect(isLiveNotifications, authToken, institution.serverUrl, notifyClassesEnabled) {
+    // Automatically register this device's Firebase push token + notification preferences when signed in to a live campus
+    LaunchedEffect(
+        isLiveNotifications,
+        authToken,
+        institution.serverUrl,
+        notifyClassesEnabled,
+        preferences.notifyGrades,
+        preferences.notifyAnnouncements,
+        preferences.notifyDues,
+        preferences.notifyLms,
+        preferences.reminderMinutesBefore,
+        preferences.quietHoursStart,
+        preferences.quietHoursEnd,
+    ) {
         if (!isLiveNotifications || authToken.isNullOrBlank()) return@LaunchedEffect
-        // Ensure Android 13+ notification permission + channels are ready for every live role
-        // (Admin, Faculty, and Student) so background/foreground FCM broadcasts display natively.
-        if (account.role != PortalRole.Student) {
+        if (account.role == PortalRole.Admin) {
             platformActions.syncNotifications(
                 config = NotificationSyncConfig(
                     notifyClasses = false,
-                    notifyGrades = true,
-                    notifyAnnouncements = true,
+                    notifyGrades = preferences.notifyGrades,
+                    notifyAnnouncements = preferences.notifyAnnouncements,
                     notifyDues = false,
-                    isFaculty = account.role == PortalRole.Faculty,
+                    isFaculty = false,
                     nextClassTitle = null,
                     nextClassRoom = null,
                     nextClassStart = null,
                     tuitionDue = null,
+                    financeEnabled = false,
+                    reminderMinutesBefore = preferences.reminderMinutesBefore,
                 ),
                 requestPermissionIfNeeded = true,
             )
@@ -667,47 +711,126 @@ fun PortalScreen(
             serverUrl = institution.serverUrl,
             bearerToken = authToken,
             classRemindersEnabled = notifyClassesEnabled,
-            reminderMinutesBefore = 15,
+            reminderMinutesBefore = preferences.reminderMinutesBefore,
+            gradesNotificationsEnabled = preferences.notifyGrades,
+            announcementsNotificationsEnabled = preferences.notifyAnnouncements,
+            duesNotificationsEnabled = preferences.notifyDues,
+            lmsNotificationsEnabled = preferences.notifyLms,
+            quietHoursStart = preferences.quietHoursStart,
+            quietHoursEnd = preferences.quietHoursEnd,
         )
     }
 
-    // Automatically schedule exact weekly on-device class reminders + 7:00 AM "Classes Today" briefings.
+    // Automatically schedule exact weekly on-device class reminders + 7:00 AM "Classes Today" briefings + LMS 24h/2h alarms.
     // Safety guard: never schedule class alarms when the student is not officially enrolled this term.
-    LaunchedEffect(account.role, studentData.courses, studentData.isEnrolledCurrentTerm, notifyClassesEnabled) {
-        if (account.role != PortalRole.Student) return@LaunchedEffect
-        val allSessions = if (studentData.isEnrolledCurrentTerm) {
-            studentData.courses.flatMap { course ->
-                course.sessions.map { session ->
-                    ScheduledClassReminderSpec(
-                        day = session.day,
-                        courseCode = course.code,
-                        courseTitle = course.title,
-                        startTime = session.start,
-                        endTime = session.end,
-                        room = session.room,
-                    )
+    LaunchedEffect(
+        account.role,
+        effectiveStudentData.courses,
+        effectiveStudentData.dueSoon,
+        effectiveStudentData.isEnrolledCurrentTerm,
+        effectiveStudentData.financeEnabled,
+        effectiveStudentData.tuitionBalance,
+        facultyData.sections,
+        notifyClassesEnabled,
+        preferences.notifyGrades,
+        preferences.notifyAnnouncements,
+        preferences.notifyDues,
+        preferences.notifyLms,
+        preferences.reminderMinutesBefore,
+    ) {
+        when (account.role) {
+            PortalRole.Student -> {
+                val allSessions = if (effectiveStudentData.isEnrolledCurrentTerm) {
+                    effectiveStudentData.courses.flatMap { course ->
+                        course.sessions.map { session ->
+                            ScheduledClassReminderSpec(
+                                day = session.day,
+                                courseCode = course.code,
+                                courseTitle = course.title,
+                                startTime = session.start,
+                                endTime = session.end,
+                                room = session.room,
+                            )
+                        }
+                    }
+                } else {
+                    emptyList()
                 }
+                val deadlineSpecs = if (preferences.notifyLms && effectiveStudentData.isEnrolledCurrentTerm) {
+                    effectiveStudentData.dueSoon.mapNotNull { item ->
+                        val iso = item.dueAt?.takeIf { it.isNotBlank() }
+                            ?: item.dueDate?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        CalendarDeadlineEventSpec(
+                            eventKey = "${item.classId}-${item.postId}",
+                            title = item.title,
+                            courseCode = item.subjectCode,
+                            description = if (item.section.isNotBlank()) "Section ${item.section}" else "",
+                            dueAtIso = iso,
+                            totalPoints = item.totalPoints,
+                            postTypeLabel = item.type.label,
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
+                val firstSession = allSessions.firstOrNull()
+                val effectiveNotifyClasses = notifyClassesEnabled && effectiveStudentData.isEnrolledCurrentTerm
+                platformActions.syncNotifications(
+                    config = NotificationSyncConfig(
+                        notifyClasses = effectiveNotifyClasses,
+                        notifyGrades = preferences.notifyGrades,
+                        notifyAnnouncements = preferences.notifyAnnouncements,
+                        notifyDues = preferences.notifyDues,
+                        isFaculty = false,
+                        nextClassTitle = firstSession?.let { "${it.courseCode} ${it.courseTitle}" },
+                        nextClassRoom = firstSession?.room,
+                        nextClassStart = firstSession?.startTime,
+                        tuitionDue = effectiveStudentData.tuitionBalance,
+                        financeEnabled = effectiveStudentData.financeEnabled,
+                        reminderMinutesBefore = preferences.reminderMinutesBefore,
+                        classSessions = allSessions,
+                        deadlineSpecs = deadlineSpecs,
+                    ),
+                    requestPermissionIfNeeded = (allSessions.isNotEmpty() && effectiveNotifyClasses) || deadlineSpecs.isNotEmpty(),
+                )
             }
-        } else {
-            emptyList()
+
+            PortalRole.Faculty -> {
+                val facultySessions = facultyData.sections.flatMap { section ->
+                    section.sessions.map { session ->
+                        ScheduledClassReminderSpec(
+                            day = session.day,
+                            courseCode = section.code,
+                            courseTitle = section.title,
+                            startTime = session.start,
+                            endTime = session.end,
+                            room = session.room.ifBlank { section.room },
+                        )
+                    }
+                }
+                val firstSession = facultySessions.firstOrNull()
+                platformActions.syncNotifications(
+                    config = NotificationSyncConfig(
+                        notifyClasses = notifyClassesEnabled && facultySessions.isNotEmpty(),
+                        notifyGrades = preferences.notifyGrades,
+                        notifyAnnouncements = preferences.notifyAnnouncements,
+                        notifyDues = preferences.notifyDues,
+                        isFaculty = true,
+                        nextClassTitle = firstSession?.let { "${it.courseCode} ${it.courseTitle}" },
+                        nextClassRoom = firstSession?.room,
+                        nextClassStart = firstSession?.startTime,
+                        tuitionDue = null,
+                        financeEnabled = false,
+                        reminderMinutesBefore = preferences.reminderMinutesBefore,
+                        classSessions = facultySessions,
+                    ),
+                    requestPermissionIfNeeded = notifyClassesEnabled && facultySessions.isNotEmpty(),
+                )
+            }
+
+            PortalRole.Admin -> Unit
         }
-        val firstSession = allSessions.firstOrNull()
-        val effectiveNotifyClasses = notifyClassesEnabled && studentData.isEnrolledCurrentTerm
-        platformActions.syncNotifications(
-            config = NotificationSyncConfig(
-                notifyClasses = effectiveNotifyClasses,
-                notifyGrades = true,
-                notifyAnnouncements = true,
-                notifyDues = true,
-                isFaculty = false,
-                nextClassTitle = firstSession?.let { "${it.courseCode} ${it.courseTitle}" },
-                nextClassRoom = firstSession?.room,
-                nextClassStart = firstSession?.startTime,
-                tuitionDue = studentData.tuitionBalance,
-                classSessions = allSessions,
-            ),
-            requestPermissionIfNeeded = allSessions.isNotEmpty() && effectiveNotifyClasses,
-        )
     }
 
     // Automatically reconcile synced device calendar events whenever the student schedule changes
@@ -764,24 +887,37 @@ fun PortalScreen(
             onNotificationEvent = { incoming ->
                 if (incoming != null) {
                     notifState.applyRealtimeIncoming(incoming)
+                    val combinedType = "${incoming.type.lowercase()} ${incoming.notificationType.lowercase()}"
                     val channel = when {
-                        incoming.type.contains("ClassReminder", ignoreCase = true) ||
-                            incoming.notificationType.equals("class_reminder", ignoreCase = true) -> "ko_classes"
-                        incoming.type.contains("Tuition", ignoreCase = true) -> "ko_finance"
+                        combinedType.contains("classreminder") ||
+                            combinedType.contains("class_reminder") ||
+                            combinedType.contains("schedule") -> "ko_classes"
+                        combinedType.contains("tuition") || combinedType.contains("finance") -> "ko_finance"
                         else -> "ko_academic"
                     }
-                    platformActions.postRealtimeNotification(
-                        title = incoming.title,
-                        body = incoming.message.ifBlank { "Open KoAkademy to view details." },
-                        channelId = channel,
-                        extras = buildMap {
-                            put("channel_id", channel)
-                            val nType = incoming.notificationType.ifBlank { incoming.type }
-                            if (nType.isNotBlank()) put("type", nType)
-                            if (incoming.id.isNotBlank()) put("notification_id", incoming.id)
-                        },
-                    )
-                    if (!showNotificationsSheet) {
+                    val categoryAllowed = when {
+                        channel == "ko_classes" -> preferences.notifyClasses
+                        channel == "ko_finance" -> preferences.notifyDues
+                        combinedType.contains("grade") -> preferences.notifyGrades
+                        combinedType.contains("lms") || combinedType.contains("submission") || combinedType.contains("comment") -> preferences.notifyLms
+                        else -> preferences.notifyAnnouncements
+                    }
+                    val allowAlert = categoryAllowed &&
+                        !isWithinQuietHoursNow(preferences.quietHoursStart, preferences.quietHoursEnd)
+                    if (allowAlert) {
+                        platformActions.postRealtimeNotification(
+                            title = incoming.title,
+                            body = incoming.message.ifBlank { "Open KoAkademy to view details." },
+                            channelId = channel,
+                            extras = buildMap {
+                                put("channel_id", channel)
+                                val nType = incoming.notificationType.ifBlank { incoming.type }
+                                if (nType.isNotBlank()) put("type", nType)
+                                if (incoming.id.isNotBlank()) put("notification_id", incoming.id)
+                            },
+                        )
+                    }
+                    if (!showNotificationsSheet && allowAlert) {
                         scope.launch {
                             snackbarHostState.showSnackbar(
                                 message = if (incoming.message.isNotBlank()) {
@@ -1379,22 +1515,28 @@ fun PortalScreen(
         selectedStudentClassId != null &&
         institution.supports(KoCapabilities.LMS_CLASSROOM)
     ) {
-        StudentClassWorkspaceScreen(
-            classId = selectedStudentClassId,
-            institution = institution,
-            authToken = authToken,
-            studentData = effectiveStudentData,
-            initialPostId = portalState.selectedStudentPostId,
-            onConsumeInitialPostId = { portalState.selectedStudentPostId = null },
-            onSubmissionSuccess = {
-                portalState.studentClassworkRefreshNonce++
-                onSilentPortalRefresh()
-            },
-            onBack = {
-                portalState.selectedStudentPostId = null
-                portalState.selectedStudentClassId = null
-            },
-        )
+        CompositionLocalProvider(
+            LocalAppPreferences provides preferences,
+            LocalOfflineMutationQueue provides mutationQueue,
+            LocalSilentPortalRefresh provides onSilentPortalRefresh,
+        ) {
+            StudentClassWorkspaceScreen(
+                classId = selectedStudentClassId,
+                institution = institution,
+                authToken = authToken,
+                studentData = effectiveStudentData,
+                initialPostId = portalState.selectedStudentPostId,
+                onConsumeInitialPostId = { portalState.selectedStudentPostId = null },
+                onSubmissionSuccess = {
+                    portalState.studentClassworkRefreshNonce++
+                    onSilentPortalRefresh()
+                },
+                onBack = {
+                    portalState.selectedStudentPostId = null
+                    portalState.selectedStudentClassId = null
+                },
+            )
+        }
         return
     }
 
@@ -1441,11 +1583,13 @@ fun PortalScreen(
             return
         }
         CompositionLocalProvider(
+            LocalAppPreferences provides preferences,
             LocalOfflineMutationQueue provides mutationQueue,
             LocalSilentPortalRefresh provides onSilentPortalRefresh,
         ) {
             FacultyClassWorkspaceScreen(
                 section = selectedFacultySection,
+                siblingSections = facultyData.sections.filter { it.classId != selectedFacultySection.classId },
                 institution = institution,
                 authToken = authToken,
                 initialPostId = portalState.selectedFacultyPostId,
@@ -1538,7 +1682,13 @@ fun PortalScreen(
                         onToggleOfflineMode = onToggleOfflineMode,
                         onRetrySync = onRetrySync,
                         onOpenCampusId = if (account.role == PortalRole.Student) null else ({ showCampusId = true }),
-                        onOpenSearch = if (account.role == PortalRole.Student) ({ showStudentGlobalSearch = true }) else null,
+                        onOpenSearch = {
+                            when (account.role) {
+                                PortalRole.Student -> showStudentGlobalSearch = true
+                                PortalRole.Faculty -> showFacultyGlobalSearch = true
+                                PortalRole.Admin -> showAdminGlobalSearch = true
+                            }
+                        },
                         unreadNotificationCount = notifState.unreadCount,
                         onOpenNotifications = {
                             notifState.dismissStatus()
@@ -1565,19 +1715,54 @@ fun PortalScreen(
                 val mutationSummary = mutationQueue?.lastFlushSummary
                 val permanentMutationError = mutationQueue?.lastPermanentError
                 val showPendingMutationBanner = pendingMutationsCount > 0 || !mutationSummary.isNullOrBlank()
-                val hasTopBanner = showSyncBanner || showPendingMutationBanner || !permanentMutationError.isNullOrBlank()
+                val showRoleSwitcherBanner = onSwitchWorkspaceRole != null && (account.role == PortalRole.Admin || account.role == PortalRole.Faculty)
+                val hasTopBanner = showSyncBanner || showPendingMutationBanner || !permanentMutationError.isNullOrBlank() || showRoleSwitcherBanner
                 val contentPadding = if (hasTopBanner) {
                     PaddingValues(bottom = innerPadding.calculateBottomPadding())
                 } else {
                     innerPadding
                 }
                 Column(modifier = Modifier.fillMaxSize()) {
+                    if (showRoleSwitcherBanner && onSwitchWorkspaceRole != null) {
+                        val targetRole = if (account.role == PortalRole.Admin) PortalRole.Faculty else PortalRole.Admin
+                        val targetLabel = if (targetRole == PortalRole.Faculty) "Switch to Faculty Teaching" else "Switch to Admin Operations"
+                        androidx.compose.material3.Surface(
+                            color = colors.secondaryContainer.copy(alpha = 0.55f),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = innerPadding.calculateTopPadding() + 4.dp,
+                                    start = 20.dp,
+                                    end = 20.dp,
+                                    bottom = 4.dp,
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Hybrid mode · ${account.role.portalName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                )
+                                TextButton(onClick = {
+                                    portalState.selectedTabIndex = 0
+                                    onSwitchWorkspaceRole(targetRole)
+                                }) {
+                                    Text(targetLabel)
+                                }
+                            }
+                        }
+                    }
                     if (!permanentMutationError.isNullOrBlank() && mutationQueue != null) {
                         KoErrorBanner(
                             message = permanentMutationError,
                             onDismiss = { mutationQueue.dismissPermanentError() },
                             modifier = Modifier.padding(
-                                top = innerPadding.calculateTopPadding() + 4.dp,
+                                top = if (showRoleSwitcherBanner) 4.dp else innerPadding.calculateTopPadding() + 4.dp,
                                 start = 20.dp,
                                 end = 20.dp,
                                 bottom = 4.dp,
@@ -1672,11 +1857,38 @@ fun PortalScreen(
                             )
                         } else {
                             CompositionLocalProvider(
+                                LocalAppPreferences provides preferences,
                                 LocalPortalRefreshHandler provides onRetrySync,
                                 LocalPortalSyncing provides (syncState is PortalSyncState.Syncing),
                                 LocalPortalSyncFailed provides syncState.hasSyncFailure,
                                 LocalOfflineMutationQueue provides mutationQueue,
                                 LocalSilentPortalRefresh provides onSilentPortalRefresh,
+                                LocalOpenRoleAiCopilot provides { showRoleAiCopilot = true },
+                                LocalOpenStudentLoadChanges provides { showStudentLoadChanges = true },
+                                LocalOpenGuardianCompanion provides { showGuardianCompanion = true },
+                                LocalSyncFacultyCalendar provides {
+                                    val series = buildFacultyRecurringSeries(facultyData, instructorName = account.name ?: facultyData.department)
+                                    if (series.isEmpty()) {
+                                        scope.launch { snackbarHostState.showSnackbar("No scheduled teaching sessions to sync.") }
+                                    } else {
+                                        scope.launch {
+                                            val result = platformActions.syncSemesterScheduleToCalendar(
+                                                termKey = "FAC-${facultyData.term.hashCode()}",
+                                                termLabel = facultyData.term,
+                                                series = series,
+                                                targetCalendarId = preferences.calendarTargetId.takeIf { it > 0L },
+                                                reminderMinutes = preferences.calendarReminderMinutes,
+                                            )
+                                            result.onSuccess { syncRes ->
+                                                snackbarHostState.showSnackbar(
+                                                    "Synced ${syncRes.totalSyncedSeries} teaching session(s) to ${syncRes.calendarLabel}.",
+                                                )
+                                            }.onFailure { err ->
+                                                snackbarHostState.showSnackbar(err.message ?: "Calendar sync unavailable.")
+                                            }
+                                        }
+                                    }
+                                },
                             ) {
                                 PortalSection(
                                     tab = tab,
@@ -1981,6 +2193,80 @@ fun PortalScreen(
                 }
             },
             onDismiss = { showStudentGlobalSearch = false },
+        )
+    }
+
+    if (showFacultyGlobalSearch && account.role == PortalRole.Faculty) {
+        FacultyGlobalSearchSheet(
+            data = facultyData,
+            serverUrl = institution.serverUrl,
+            authToken = authToken,
+            isLive = isLiveSession && !offlineOnlyMode,
+            onOpenSection = { sectionCode ->
+                showFacultyGlobalSearch = false
+                openFacultySection(sectionCode)
+            },
+            onOpenClassWorkspace = { classId, postId ->
+                showFacultyGlobalSearch = false
+                portalState.selectedFacultyClassId = classId
+                portalState.selectedFacultyPostId = postId
+            },
+            onDismiss = { showFacultyGlobalSearch = false },
+        )
+    }
+
+    if (showAdminGlobalSearch && account.role == PortalRole.Admin) {
+        AdminGlobalSearchSheet(
+            data = adminData,
+            serverUrl = institution.serverUrl,
+            authToken = authToken,
+            isLive = isLiveSession && !offlineOnlyMode,
+            cachedDeltaJson = preferences.cachedAdminDeltaJson,
+            onOpenRecords = { category, query ->
+                showAdminGlobalSearch = false
+                portalState.adminSelectedRecordCategory = category
+                portalState.adminRecordInitialQuery = query
+                openTab(PortalTab.AdminRecords)
+            },
+            onOpenTab = { tab ->
+                showAdminGlobalSearch = false
+                openTab(tab)
+            },
+            onDismiss = { showAdminGlobalSearch = false },
+        )
+    }
+
+    if (showRoleAiCopilot) {
+        RoleAiCopilotSheet(
+            role = account.role,
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showRoleAiCopilot = false },
+        )
+    }
+
+    if (showStudentLoadChanges && account.role == PortalRole.Student) {
+        StudentLoadChangeAndWaitlistSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showStudentLoadChanges = false },
+        )
+    }
+
+    if (showGuardianCompanion && account.role == PortalRole.Student) {
+        StudentGuardianCompanionSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showGuardianCompanion = false },
+        )
+    }
+
+    if (pendingIncomingShare != null) {
+        IncomingShareSubmissionSheet(
+            payload = pendingIncomingShare,
+            institution = institution,
+            authToken = authToken,
+            onDismiss = onConsumeIncomingShare,
         )
     }
 
@@ -2368,6 +2654,7 @@ private fun PortalSection(
                 data = facultyData,
                 innerPadding = innerPadding,
                 institution = institution,
+                authToken = authToken,
                 onOpenTab = onOpenTab,
                 onOpenSection = onOpenFacultySection,
                 portalState = portalState,
@@ -2382,6 +2669,8 @@ private fun PortalSection(
                 openSectionCode = portalState.selectedFacultySectionCode,
                 onOpenSectionCodeChange = { portalState.selectedFacultySectionCode = it },
                 portalState = portalState,
+                institution = institution,
+                authToken = authToken,
                 onOpenClassWorkspace = { classId, postId ->
                     portalState.selectedFacultyClassId = classId
                     portalState.selectedFacultyPostId = postId
@@ -2393,6 +2682,8 @@ private fun PortalSection(
             PortalTab.FacultyGrading -> FacultyGradingScreen(
                 data = facultyData,
                 innerPadding = innerPadding,
+                institution = institution,
+                authToken = authToken,
                 onUpdateGrade = portalState::updateGrade,
                 onSaveSubmissionGrade = onSaveSubmissionGrade,
             )

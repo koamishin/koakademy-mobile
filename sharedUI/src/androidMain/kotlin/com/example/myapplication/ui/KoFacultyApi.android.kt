@@ -295,6 +295,19 @@ private fun buildPostMultipartFields(
             lvl.description?.let { add("rubric[$idx][levels][$lIdx][description]" to it) }
         }
     }
+    request.targetClassIds.distinct().forEachIndexed { idx, targetCid ->
+        add("target_class_ids[$idx]" to targetCid.toString())
+    }
+    request.quizQuestions.forEachIndexed { idx, q ->
+        add("quiz_questions[$idx][id]" to q.id)
+        add("quiz_questions[$idx][kind]" to q.kind)
+        add("quiz_questions[$idx][prompt]" to q.prompt)
+        add("quiz_questions[$idx][points]" to q.points.coerceAtLeast(1).toString())
+        q.correctAnswer?.let { add("quiz_questions[$idx][correct_answer]" to it) }
+        q.choices.forEachIndexed { cIdx, choice ->
+            add("quiz_questions[$idx][choices][$cIdx]" to choice)
+        }
+    }
 }
 
 actual suspend fun deleteFacultyClassPost(
@@ -848,6 +861,348 @@ actual suspend fun downloadFacultyClassAttachment(
     attachmentUrl = attachmentUrl,
     fallbackFileName = fallbackFileName,
 )
+
+actual suspend fun fetchFacultyAttendanceSessions(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionDate: String?,
+    includeRecords: Boolean,
+): KoApiResult<List<FacultyAttendanceSessionDto>> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val params = buildList {
+        if (includeRecords) add("include_records=1")
+        sessionDate?.trim()?.takeIf { it.isNotEmpty() }?.let { add("session_date=${java.net.URLEncoder.encode(it, "UTF-8")}") }
+    }
+    val query = if (params.isNotEmpty()) "?" + params.joinToString("&") else ""
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/faculty/classes/$classId/attendance/sessions$query",
+        method = "GET",
+        bearerToken = bearerToken,
+    )
+    if (isFacultyEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure("Attendance sessions API is unavailable on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not load attendance sessions")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val root = parseKoJson(res.body) as? KoJson.Obj
+    val sessions = root?.arr("data")?.filterIsInstance<KoJson.Obj>()?.mapNotNull { s ->
+        val id = s.koLong("id") ?: return@mapNotNull null
+        val recs = s.arr("records").filterIsInstance<KoJson.Obj>().mapNotNull { r ->
+            val eid = r.koLong("enrollment_id") ?: return@mapNotNull null
+            FacultyAttendanceSessionRecord(
+                id = r.koLong("id") ?: 0L,
+                enrollmentId = eid,
+                studentId = r.koLong("student_id") ?: 0L,
+                status = r.koCleanStr("status")?.lowercase() ?: "present",
+                remarks = r.koCleanStr("remarks"),
+                excuseStatus = r.koCleanStr("excuse_status")?.lowercase() ?: "none",
+                excuseReason = r.koCleanStr("excuse_reason"),
+                excuseAttachmentName = r.koCleanStr("excuse_attachment_name"),
+                excuseAttachmentUrl = r.koCleanStr("excuse_attachment_url"),
+            )
+        }
+        FacultyAttendanceSessionDto(
+            id = id,
+            sessionDate = s.koCleanStr("session_date").orEmpty(),
+            topic = s.koCleanStr("topic"),
+            isLocked = s.bool("is_locked", false),
+            records = recs,
+        )
+    }.orEmpty()
+    KoApiResult.Success(sessions)
+}
+
+actual suspend fun ensureFacultyAttendanceSession(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionDate: String,
+    topic: String?,
+): KoApiResult<Long> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val fields = linkedMapOf<String, KoJson>(
+        "session_date" to KoJson.Str(sessionDate.trim()),
+        "find_or_create" to KoJson.Bool(true),
+    )
+    topic?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["topic"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/faculty/classes/$classId/attendance/sessions",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not start attendance session")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val id = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")?.koLong("id")
+        ?: return@withContext KoApiResult.Failure("Attendance session ID missing in response.")
+    KoApiResult.Success(id)
+}
+
+actual suspend fun saveFacultyAttendanceRecords(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    records: List<FacultyAttendanceRecordPayload>,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    if (records.isEmpty()) {
+        return@withContext KoApiResult.Success("No attendance changes to save.")
+    }
+    val payload = KoJson.Obj(
+        mapOf(
+            "records" to KoJson.Arr(
+                records.map { r ->
+                    val objFields = linkedMapOf<String, KoJson>(
+                        "enrollment_id" to KoJson.Num(r.enrollmentId.toString()),
+                        "status" to KoJson.Str(r.status.lowercase()),
+                    )
+                    r.remarks?.trim()?.takeIf { it.isNotEmpty() }?.let { objFields["remarks"] = KoJson.Str(it) }
+                    KoJson.Obj(objFields)
+                },
+            ),
+        ),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/faculty/classes/$classId/attendance/sessions/$sessionId/records",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = payload,
+    )
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not save attendance records")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Attendance saved."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun generateFacultyAttendanceQrToken(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    ttlSeconds: Int,
+): KoApiResult<FacultyAttendanceQrToken> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/faculty/classes/$classId/attendance/sessions/$sessionId/qr-token",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(mapOf("ttl_seconds" to KoJson.Num(ttlSeconds.coerceIn(30, 600).toString()))).toJsonText(),
+    )
+    if (isFacultyEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure("QR roll call is not enabled on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299 || res.body.isBlank()) {
+        val err = res.toKoApiError("Could not generate QR check-in code")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val data = (parseKoJson(res.body) as? KoJson.Obj)?.obj("data")
+        ?: return@withContext KoApiResult.Failure("Invalid QR token response.")
+    KoApiResult.Success(
+        FacultyAttendanceQrToken(
+            classId = data.koLong("class_id") ?: classId,
+            sessionId = data.koLong("session_id") ?: sessionId,
+            code = data.koCleanStr("code").orEmpty(),
+            token = data.koCleanStr("token").orEmpty(),
+            qrUri = data.koCleanStr("qr_uri").orEmpty(),
+            expiresAt = data.koCleanStr("expires_at").orEmpty(),
+            ttlSeconds = data.int("ttl_seconds", ttlSeconds),
+        ),
+    )
+}
+
+actual suspend fun runFacultyBulkSubmissionAction(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    postId: Long,
+    action: String,
+    defaultScore: Double?,
+    penaltyPercent: Double?,
+    feedback: String?,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val fields = linkedMapOf<String, KoJson>(
+        "action" to KoJson.Str(action),
+    )
+    defaultScore?.let { fields["default_score"] = KoJson.Num(it.toString()) }
+    penaltyPercent?.let { fields["penalty_percent"] = KoJson.Num(it.toString()) }
+    feedback?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["feedback"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/faculty/classes/$classId/posts/$postId/submissions/bulk-action",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (isFacultyEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure("Bulk submission actions are not supported on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not apply bulk grading action")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Bulk action applied."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun bulkSaveFacultyTermGrades(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    entries: List<FacultyBulkGradeEntry>,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val gradesArr = entries.map { e ->
+        val obj = linkedMapOf<String, KoJson>("enrollment_id" to KoJson.Num(e.enrollmentId.toString()))
+        e.prelimGrade?.let { obj["prelim_grade"] = KoJson.Num(it.toString()) }
+        e.midtermGrade?.let { obj["midterm_grade"] = KoJson.Num(it.toString()) }
+        e.finalsGrade?.let { obj["finals_grade"] = KoJson.Num(it.toString()) }
+        e.remarks?.trim()?.takeIf { it.isNotEmpty() }?.let { obj["remarks"] = KoJson.Str(it) }
+        KoJson.Obj(obj)
+    }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/class-enrollments/class/$classId/bulk-grades",
+        method = "PATCH",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(mapOf("grades" to KoJson.Arr(gradesArr))).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not bulk-update term grades")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Updated ${entries.size} student grades."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun cloneFacultyClassBlueprint(
+    serverUrl: String,
+    bearerToken: String,
+    sourceClassId: Long,
+    targetClassId: Long,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val payload = KoJson.Obj(
+        mapOf("source_class_id" to KoJson.Num(sourceClassId.toString())),
+    ).toJsonText()
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/faculty/classes/$targetClassId/clone-blueprint",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = payload,
+    )
+    if (isFacultyEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure("Term blueprint cloning is not enabled on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not clone class blueprint")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Blueprint cloned as drafts."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun sendFacultyIntervention(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    studentId: Long?,
+    enrollmentId: Long?,
+    category: String,
+    message: String,
+    followUpDate: String?,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    if (enrollmentId == null && studentId == null) {
+        return@withContext KoApiResult.Failure("Student or enrollment identifier is required.")
+    }
+    val fields = linkedMapOf<String, KoJson>(
+        "category" to KoJson.Str(category.trim().lowercase().ifEmpty { "general" }),
+        "message" to KoJson.Str(message.trim()),
+    )
+    if (enrollmentId != null) {
+        fields["enrollment_id"] = KoJson.Num(enrollmentId.toString())
+    } else if (studentId != null) {
+        fields["student_id"] = KoJson.Num(studentId.toString())
+    }
+    followUpDate?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["follow_up_date"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/v1/faculty/classes/$classId/interventions",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (isFacultyEndpointUnsupported(res)) {
+        return@withContext KoApiResult.Failure("Student interventions endpoint is unavailable on this server.", unsupported = true)
+    }
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not send check-in")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Check-in sent."
+    KoApiResult.Success(msg)
+}
+
+actual suspend fun reviewFacultyAttendanceExcuse(
+    serverUrl: String,
+    bearerToken: String,
+    classId: Long,
+    sessionId: Long,
+    recordId: Long,
+    decision: String,
+    note: String?,
+): KoApiResult<String> = withContext(Dispatchers.IO) {
+    val cleanBase = serverUrl.trim().trimEnd('/')
+    if (cleanBase.isEmpty() || bearerToken.isBlank()) {
+        return@withContext KoApiResult.Failure("Not signed in to a live campus server.", unsupported = true)
+    }
+    val fields = linkedMapOf<String, KoJson>(
+        "decision" to KoJson.Str(decision.trim().lowercase()),
+    )
+    note?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["note"] = KoJson.Str(it) }
+    val res = executeApiRequest(
+        endpoint = "$cleanBase/api/faculty/classes/$classId/attendance/sessions/$sessionId/records/$recordId/review-excuse",
+        method = "POST",
+        bearerToken = bearerToken,
+        jsonBody = KoJson.Obj(fields).toJsonText(),
+    )
+    if (res.code !in 200..299) {
+        val err = res.toKoApiError("Could not review excuse slip")
+        return@withContext KoApiResult.Failure(message = err.compactBannerMessage, error = err)
+    }
+    val msg = (parseKoJson(res.body) as? KoJson.Obj)?.koCleanStr("message") ?: "Excuse updated."
+    KoApiResult.Success(msg)
+}
 
 private fun isFacultyEndpointUnsupported(res: ApiHttpResponse): Boolean {
     if (res.code == 403 && res.body.isNotBlank()) {

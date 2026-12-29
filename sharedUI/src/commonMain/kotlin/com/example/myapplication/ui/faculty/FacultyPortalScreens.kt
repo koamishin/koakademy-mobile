@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -41,12 +43,15 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -67,13 +72,17 @@ import com.example.myapplication.ui.components.KoSegmentedTrack
 import com.example.myapplication.ui.components.KoSwitchRow
 import com.example.myapplication.ui.components.KoTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +104,32 @@ import com.example.myapplication.portal.GradingItem
 import com.example.myapplication.portal.GradingStatus
 import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.PortalAccount
+import com.example.myapplication.ui.DownloadedClassAttachment
+import com.example.myapplication.ui.FacultyAttendanceQrToken
+import com.example.myapplication.ui.FacultyAttendanceRecordPayload
+import com.example.myapplication.ui.FacultyAttendanceSessionRecord
+import com.example.myapplication.ui.FacultyBulkGradeEntry
+import com.example.myapplication.ui.GlobalSearchHit
+import com.example.myapplication.ui.KoApiResult
+import com.example.myapplication.ui.KoJson
+import com.example.myapplication.ui.KoWidgetBridge
 import com.example.myapplication.ui.LocalOfflineMutationQueue
+import com.example.myapplication.ui.LocalOpenRoleAiCopilot
+import com.example.myapplication.ui.LocalSilentPortalRefresh
+import com.example.myapplication.ui.LocalSyncFacultyCalendar
+import com.example.myapplication.ui.bulkSaveFacultyTermGrades
+import com.example.myapplication.ui.downloadFacultyClassAttachment
+import com.example.myapplication.ui.ensureFacultyAttendanceSession
+import com.example.myapplication.ui.fetchFacultyAttendanceSessions
+import com.example.myapplication.ui.generateFacultyAttendanceQrToken
+import com.example.myapplication.ui.rememberDocumentOpener
+import com.example.myapplication.ui.reviewFacultyAttendanceExcuse
+import com.example.myapplication.ui.runFacultyBulkSubmissionAction
+import com.example.myapplication.ui.saveFacultyAttendanceRecords
+import com.example.myapplication.ui.searchFacultyGlobal
+import com.example.myapplication.ui.sendFacultyIntervention
+import com.example.myapplication.ui.toJsonText
+import com.example.myapplication.ui.portal.KoAdaptiveTwoPane
 import com.example.myapplication.portal.PortalDirectory
 import com.example.myapplication.portal.RosterStanding
 import com.example.myapplication.portal.RosterStudent
@@ -338,6 +372,7 @@ fun FacultyHomeScreen(
     onOpenTab: (PortalTab) -> Unit,
     onOpenSection: (String) -> Unit = {},
     institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
     portalState: PortalSessionState = remember(account.id) { PortalSessionState() },
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit = portalState::updateGrade,
     onMarkRead: (String) -> Unit = portalState::markRead,
@@ -345,6 +380,8 @@ fun FacultyHomeScreen(
 ) {
     val canTrackAttendance = institution.supports(KoCapabilities.FACULTY_ATTENDANCE)
     val canGradeSubmissions = institution.supports(KoCapabilities.FACULTY_GRADING)
+    val openAiCopilot = LocalOpenRoleAiCopilot.current
+    val syncFacultyCalendar = LocalSyncFacultyCalendar.current
     val colors = MaterialTheme.colorScheme
     var selectedDayName by rememberSaveable { mutableStateOf(data.today.name) }
     var showAtRiskDialog by rememberSaveable { mutableStateOf(false) }
@@ -375,6 +412,28 @@ fun FacultyHomeScreen(
             )
             Spacer(Modifier.height(10.dp))
             TermPulseBar(currentWeek = data.termWeek, totalWeeks = data.termWeeks)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (openAiCopilot != null) {
+                    KoMorphChip(
+                        label = "Teaching Copilot",
+                        icon = Icons.Outlined.AutoAwesome,
+                        selected = false,
+                        onClick = openAiCopilot,
+                    )
+                }
+                if (syncFacultyCalendar != null) {
+                    KoMorphChip(
+                        label = "Sync to Calendar",
+                        icon = Icons.Outlined.CalendarMonth,
+                        selected = false,
+                        onClick = syncFacultyCalendar,
+                    )
+                }
+            }
         }
 
         Surface(
@@ -683,6 +742,8 @@ fun FacultyHomeScreen(
         QuickRollCallSheet(
             section = section,
             portalState = portalState,
+            institution = institution,
+            authToken = authToken,
             onDismiss = { rollCallSectionCode = null },
         )
     }
@@ -690,6 +751,8 @@ fun FacultyHomeScreen(
     if (showAtRiskDialog) {
         AtRiskWatchSheet(
             data = data,
+            institution = institution,
+            authToken = authToken,
             onDismiss = { showAtRiskDialog = false },
             onOpenSection = { code ->
                 showAtRiskDialog = false
@@ -868,23 +931,284 @@ private fun NextToGradeDeskCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun resolveExcuseAttachmentLabel(attachmentName: String?): String =
+    attachmentName?.trim()?.takeIf { it.isNotEmpty() } ?: "View excuse attachment"
+
+internal suspend fun openExcuseAttachmentAction(
+    excuseId: Long,
+    attachmentUrl: String?,
+    attachmentName: String?,
+    isOnline: Boolean,
+    isBusy: Boolean,
+    onSetDownloadingId: (Long?) -> Unit,
+    onSetStatusBanner: (String?) -> Unit,
+    onSetErrorBanner: (String?) -> Unit,
+    downloadAttachment: suspend (url: String, fallbackName: String?) -> KoApiResult<DownloadedClassAttachment>,
+    openDocument: (fileName: String, mimeType: String, bytes: ByteArray, onError: (String) -> Unit) -> Unit,
+) {
+    if (isBusy) return
+    val cleanUrl = attachmentUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    if (!isOnline) {
+        onSetStatusBanner(null)
+        onSetErrorBanner("You're offline. Connect to inspect this excuse attachment.")
+        return
+    }
+    val label = resolveExcuseAttachmentLabel(attachmentName)
+    onSetErrorBanner(null)
+    onSetStatusBanner("Downloading $label…")
+    onSetDownloadingId(excuseId)
+    try {
+        when (val res = downloadAttachment(cleanUrl, attachmentName)) {
+            is KoApiResult.Success -> {
+                onSetStatusBanner(null)
+                openDocument(res.value.fileName, res.value.mimeType, res.value.bytes) { openErr ->
+                    onSetErrorBanner(openErr)
+                }
+            }
+            is KoApiResult.Failure -> {
+                onSetStatusBanner(null)
+                onSetErrorBanner(res.message)
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onSetStatusBanner(null)
+        onSetErrorBanner(e.message?.takeIf { it.isNotBlank() } ?: "Could not open excuse attachment.")
+    } finally {
+        onSetDownloadingId(null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun QuickRollCallSheet(
     section: FacultySection,
     portalState: PortalSessionState,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val openDocument = rememberDocumentOpener()
     val mutationQueue = LocalOfflineMutationQueue.current
+    val silentRefresh = LocalSilentPortalRefresh.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val sessionDate = remember { KoWidgetBridge.todayIsoDate() }
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank() && section.classId != null
+
+    var activeSessionId by remember(section.code, sessionDate) { mutableStateOf<Long?>(null) }
+    var loadingSaved by remember(section.code, sessionDate) { mutableStateOf(false) }
+    var saving by remember(section.code, sessionDate) { mutableStateOf(false) }
+    var statusBanner by remember(section.code, sessionDate) { mutableStateOf<String?>(null) }
+    var errorBanner by remember(section.code, sessionDate) { mutableStateOf<String?>(null) }
+    var qrToken by remember(section.code, sessionDate) { mutableStateOf<FacultyAttendanceQrToken?>(null) }
+    var qrBusy by remember(section.code, sessionDate) { mutableStateOf(false) }
+    var downloadingExcuseId by remember(section.code, sessionDate) { mutableStateOf<Long?>(null) }
+    var reviewingExcuseId by remember(section.code, sessionDate) { mutableStateOf<Long?>(null) }
+    var pendingExcuses by remember(section.code, sessionDate) {
+        mutableStateOf<List<Triple<Long, String, FacultyAttendanceSessionRecord>>>(emptyList())
+    }
+
+    LaunchedEffect(isLive, section.classId, sessionDate) {
+        val cid = section.classId ?: return@LaunchedEffect
+        val token = authToken?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (!isLive || !platformActions.isNetworkAvailable()) return@LaunchedEffect
+        loadingSaved = true
+        when (val res = fetchFacultyAttendanceSessions(institution.serverUrl, token, cid, sessionDate = null, includeRecords = true)) {
+            is KoApiResult.Success -> {
+                pendingExcuses = res.value.flatMap { sess ->
+                    sess.records
+                        .filter { it.excuseStatus == "pending" && it.id > 0L }
+                        .map { rec -> Triple(sess.id, sess.sessionDate, rec) }
+                }
+                val todaySess = res.value.firstOrNull { it.sessionDate.startsWith(sessionDate) }
+                if (todaySess != null) {
+                    activeSessionId = todaySess.id
+                    val byEnrollment = section.roster.mapNotNull { s -> s.enrollmentId?.let { it to s.id } }.toMap()
+                    val hydrated = linkedMapOf<String, String>()
+                    todaySess.records.forEach { rec ->
+                        val studentKey = byEnrollment[rec.enrollmentId]
+                            ?: section.roster.firstOrNull { it.id == rec.studentId.toString() }?.id
+                            ?: return@forEach
+                        val uiLabel = when (rec.status.lowercase()) {
+                            "present" -> "Present"
+                            "late" -> "Late"
+                            "absent" -> "Absent"
+                            "excused" -> "Excused"
+                            else -> return@forEach
+                        }
+                        hydrated[studentKey] = uiLabel
+                    }
+                    if (hydrated.isNotEmpty()) {
+                        portalState.hydrateAttendance(section.code, hydrated)
+                    }
+                }
+            }
+            is KoApiResult.Failure -> Unit
+        }
+        loadingSaved = false
+    }
+
+    fun buildAttendancePayloads(): List<FacultyAttendanceRecordPayload> =
+        section.roster.mapNotNull { student ->
+            val enrollId = student.enrollmentId ?: return@mapNotNull null
+            val raw = portalState.attendanceFor(section.code, student.id).lowercase()
+            if (raw !in setOf("present", "late", "absent", "excused")) return@mapNotNull null
+            FacultyAttendanceRecordPayload(enrollmentId = enrollId, status = raw)
+        }
+
+    fun serializeAttendanceRecords(records: List<FacultyAttendanceRecordPayload>): String =
+        KoJson.Arr(
+            records.map { r ->
+                KoJson.Obj(
+                    buildMap {
+                        put("enrollment_id", KoJson.Num(r.enrollmentId.toString()))
+                        put("status", KoJson.Str(r.status))
+                        if (!r.remarks.isNullOrBlank()) put("remarks", KoJson.Str(r.remarks))
+                    },
+                )
+            },
+        ).toJsonText()
+
+    fun persistRollCall() {
+        val cid = section.classId
+        val records = buildAttendancePayloads()
+        if (records.isEmpty()) {
+            errorBanner = "Mark at least one student before saving."
+            return
+        }
+        errorBanner = null
+        statusBanner = null
+        if (!isLive || cid == null || authToken.isNullOrBlank()) {
+            statusBanner = "Saved ${records.size} attendance mark${if (records.size == 1) "" else "s"} locally (demo)."
+            return
+        }
+        if (!platformActions.isNetworkAvailable()) {
+            mutationQueue?.enqueue(
+                kind = OfflineMutationKind.FacultyAttendance,
+                summary = "Roll call (${section.code} · $sessionDate): ${records.size} students",
+                payload = mapOf(
+                    "class_id" to cid.toString(),
+                    "session_date" to sessionDate,
+                    "session_id" to (activeSessionId?.toString() ?: ""),
+                    "records_json" to serializeAttendanceRecords(records),
+                ),
+                dedupeKey = "att|$cid|$sessionDate",
+            )
+            statusBanner = "Offline — queued ${records.size} attendance marks for auto-sync."
+            return
+        }
+        scope.launch {
+            saving = true
+            val sessId = activeSessionId ?: when (
+                val sessRes = ensureFacultyAttendanceSession(
+                    serverUrl = institution.serverUrl,
+                    bearerToken = authToken,
+                    classId = cid,
+                    sessionDate = sessionDate,
+                    topic = "${section.code} Session",
+                )
+            ) {
+                is KoApiResult.Success -> {
+                    activeSessionId = sessRes.value
+                    sessRes.value
+                }
+                is KoApiResult.Failure -> {
+                    mutationQueue?.enqueue(
+                        kind = OfflineMutationKind.FacultyAttendance,
+                        summary = "Roll call (${section.code} · $sessionDate): ${records.size} students",
+                        payload = mapOf(
+                            "class_id" to cid.toString(),
+                            "session_date" to sessionDate,
+                            "records_json" to serializeAttendanceRecords(records),
+                        ),
+                        dedupeKey = "att|$cid|$sessionDate",
+                    )
+                    errorBanner = "${sessRes.message} Queued offline for retry."
+                    saving = false
+                    return@launch
+                }
+            }
+            when (
+                val saveRes = saveFacultyAttendanceRecords(
+                    serverUrl = institution.serverUrl,
+                    bearerToken = authToken,
+                    classId = cid,
+                    sessionId = sessId,
+                    records = records,
+                )
+            ) {
+                is KoApiResult.Success -> {
+                    statusBanner = saveRes.value
+                    silentRefresh()
+                }
+                is KoApiResult.Failure -> {
+                    if (saveRes.error?.httpStatus !in setOf(403, 404, 422)) {
+                        mutationQueue?.enqueue(
+                            kind = OfflineMutationKind.FacultyAttendance,
+                            summary = "Roll call (${section.code} · $sessionDate): ${records.size} students",
+                            payload = mapOf(
+                                "class_id" to cid.toString(),
+                                "session_date" to sessionDate,
+                                "session_id" to sessId.toString(),
+                                "records_json" to serializeAttendanceRecords(records),
+                            ),
+                            dedupeKey = "att|$cid|$sessionDate",
+                        )
+                        errorBanner = "${saveRes.message} Queued for sync."
+                    } else {
+                        errorBanner = saveRes.message
+                    }
+                }
+            }
+            saving = false
+        }
+    }
+
+    fun launchQrRollCall() {
+        val cid = section.classId ?: return
+        val token = authToken?.takeIf { it.isNotBlank() } ?: return
+        if (!isLive || qrBusy) return
+        scope.launch {
+            qrBusy = true
+            errorBanner = null
+            val sessId = activeSessionId ?: when (
+                val sessRes = ensureFacultyAttendanceSession(
+                    serverUrl = institution.serverUrl,
+                    bearerToken = token,
+                    classId = cid,
+                    sessionDate = sessionDate,
+                    topic = "${section.code} QR Check-In",
+                )
+            ) {
+                is KoApiResult.Success -> {
+                    activeSessionId = sessRes.value
+                    sessRes.value
+                }
+                is KoApiResult.Failure -> {
+                    errorBanner = sessRes.message
+                    qrBusy = false
+                    return@launch
+                }
+            }
+            when (val qrRes = generateFacultyAttendanceQrToken(institution.serverUrl, token, cid, sessId, ttlSeconds = 180)) {
+                is KoApiResult.Success -> qrToken = qrRes.value
+                is KoApiResult.Failure -> errorBanner = qrRes.message
+            }
+            qrBusy = false
+        }
+    }
+
     val present = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Present" }
     val late = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Late" }
     val absent = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Absent" }
+    val excused = section.roster.count { portalState.attendanceFor(section.code, it.id) == "Excused" }
 
     KoBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
     ) {
         Column(
             modifier = Modifier
@@ -898,7 +1222,7 @@ internal fun QuickRollCallSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ROLL CALL · ${section.code}",
+                        text = "ROLL CALL · ${section.code} · $sessionDate",
                         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
                         color = colors.primary,
                     )
@@ -908,6 +1232,18 @@ internal fun QuickRollCallSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (isLive) {
+                    IconButton(
+                        onClick = { launchQrRollCall() },
+                        enabled = !qrBusy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = "Generate QR roll-call code",
+                            tint = colors.primary,
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
@@ -932,29 +1268,75 @@ internal fun QuickRollCallSheet(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         portalState.markAllPresent(section)
-                        if (!platformActions.isNetworkAvailable()) {
-                            mutationQueue?.enqueue(
-                                kind = OfflineMutationKind.FacultyAttendance,
-                                summary = "Attendance (${section.code}): ${section.roster.size} marked Present",
-                                payload = mapOf(
-                                    "section_code" to section.code,
-                                    "bulk_status" to "Present",
-                                    "count" to section.roster.size.toString(),
-                                ),
-                                dedupeKey = "${section.code}|bulk",
-                            )
-                        }
                     },
+                    enabled = !saving,
                 ) {
                     Text("Mark all", maxLines = 1)
                 }
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 StatusPill(text = "$present Present", tone = StatusTone.Success)
                 StatusPill(text = "$late Late", tone = StatusTone.Warning)
                 StatusPill(text = "$absent Absent", tone = StatusTone.Error)
+                StatusPill(text = "$excused Excused", tone = StatusTone.Primary)
+            }
+
+            qrToken?.let { qr ->
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "STUDENT CHECK-IN CODE",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                text = qr.code.chunked(3).joinToString(" "),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = "Valid ${qr.ttlSeconds / 60} min · Share on projector or copy",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        TextButton(onClick = { platformActions.copyToClipboard("Roll-call code", qr.code) }) {
+                            Text("Copy")
+                        }
+                        TextButton(onClick = { launchQrRollCall() }, enabled = !qrBusy) {
+                            Text("Rotate")
+                        }
+                    }
+                }
+            }
+
+            if (loadingSaved) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Loading saved marks for $sessionDate…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (!statusBanner.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                InfoNote(statusBanner!!)
+            }
+            if (!errorBanner.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                KoErrorBanner(message = errorBanner!!, onDismiss = { errorBanner = null })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -964,33 +1346,184 @@ internal fun QuickRollCallSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (pendingExcuses.isNotEmpty() && section.classId != null && !authToken.isNullOrBlank()) {
+                    val cid = section.classId!!
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.secondaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Pending Excuse Slips (${pendingExcuses.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            pendingExcuses.forEach { (excSessionId, excSessionDate, exc) ->
+                                val stName = section.roster.firstOrNull { it.enrollmentId == exc.enrollmentId }?.name
+                                    ?: "Student #${exc.studentId}"
+                                val isDownloading = downloadingExcuseId == exc.id
+                                val isReviewing = reviewingExcuseId == exc.id
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = if (excSessionDate.isNotBlank()) "$stName · $excSessionDate" else stName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    exc.excuseReason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+                                    val attachmentUrl = exc.excuseAttachmentUrl?.trim()?.takeIf { it.isNotEmpty() }
+                                    val attachmentLabel = resolveExcuseAttachmentLabel(exc.excuseAttachmentName)
+                                    if (attachmentUrl != null) {
+                                        Surface(
+                                            onClick = {
+                                                if (downloadingExcuseId != null || reviewingExcuseId == exc.id) return@Surface
+                                                scope.launch {
+                                                    openExcuseAttachmentAction(
+                                                        excuseId = exc.id,
+                                                        attachmentUrl = attachmentUrl,
+                                                        attachmentName = exc.excuseAttachmentName,
+                                                        isOnline = platformActions.isNetworkAvailable(),
+                                                        isBusy = downloadingExcuseId != null || reviewingExcuseId == exc.id,
+                                                        onSetDownloadingId = { downloadingExcuseId = it },
+                                                        onSetStatusBanner = { statusBanner = it },
+                                                        onSetErrorBanner = { errorBanner = it },
+                                                        downloadAttachment = { url, fallbackName ->
+                                                            downloadFacultyClassAttachment(
+                                                                serverUrl = institution.serverUrl,
+                                                                bearerToken = authToken,
+                                                                attachmentUrl = url,
+                                                                fallbackFileName = fallbackName,
+                                                            )
+                                                        },
+                                                        openDocument = openDocument,
+                                                    )
+                                                }
+                                            },
+                                            enabled = downloadingExcuseId == null && reviewingExcuseId != exc.id,
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = colors.surfaceContainerHigh,
+                                            contentColor = colors.primary,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AttachFile,
+                                                    contentDescription = null,
+                                                    tint = colors.primary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = if (isDownloading) "Opening $attachmentLabel…" else attachmentLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (isDownloading) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Download,
+                                                        contentDescription = "Open excuse attachment",
+                                                        tint = colors.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else if (!exc.excuseAttachmentName.isNullOrBlank()) {
+                                        Text(
+                                            text = "Attachment: ${exc.excuseAttachmentName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(
+                                            enabled = reviewingExcuseId == null && !isDownloading,
+                                            onClick = {
+                                                if (reviewingExcuseId != null || downloadingExcuseId == exc.id) return@TextButton
+                                                errorBanner = null
+                                                reviewingExcuseId = exc.id
+                                                scope.launch {
+                                                    try {
+                                                        when (val r = reviewFacultyAttendanceExcuse(institution.serverUrl, authToken, cid, excSessionId, exc.id, "approved")) {
+                                                            is KoApiResult.Success -> {
+                                                                statusBanner = r.value
+                                                                pendingExcuses = pendingExcuses.filterNot { it.third.id == exc.id }
+                                                                if (excSessionId == activeSessionId) {
+                                                                    section.roster.firstOrNull { it.enrollmentId == exc.enrollmentId }?.let { st ->
+                                                                        portalState.setAttendance(section.code, st.id, "Excused")
+                                                                    }
+                                                                }
+                                                            }
+                                                            is KoApiResult.Failure -> errorBanner = r.message
+                                                        }
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        errorBanner = e.message?.takeIf { it.isNotBlank() } ?: "Could not review excuse slip."
+                                                    } finally {
+                                                        if (reviewingExcuseId == exc.id) reviewingExcuseId = null
+                                                    }
+                                                }
+                                            },
+                                        ) { Text(if (isReviewing) "Saving…" else "Approve Excuse") }
+                                        TextButton(
+                                            enabled = reviewingExcuseId == null && !isDownloading,
+                                            onClick = {
+                                                if (reviewingExcuseId != null || downloadingExcuseId == exc.id) return@TextButton
+                                                errorBanner = null
+                                                reviewingExcuseId = exc.id
+                                                scope.launch {
+                                                    try {
+                                                        when (val r = reviewFacultyAttendanceExcuse(institution.serverUrl, authToken, cid, excSessionId, exc.id, "rejected")) {
+                                                            is KoApiResult.Success -> {
+                                                                statusBanner = r.value
+                                                                pendingExcuses = pendingExcuses.filterNot { it.third.id == exc.id }
+                                                            }
+                                                            is KoApiResult.Failure -> errorBanner = r.message
+                                                        }
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        errorBanner = e.message?.takeIf { it.isNotBlank() } ?: "Could not review excuse slip."
+                                                    } finally {
+                                                        if (reviewingExcuseId == exc.id) reviewingExcuseId = null
+                                                    }
+                                                }
+                                            },
+                                        ) { Text("Reject", color = colors.error) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 section.roster.forEach { student ->
                     val status = portalState.attendanceFor(section.code, student.id)
                     val (badgeBg, badgeFg) = when (status) {
                         "Present" -> colors.tertiaryContainer to colors.onTertiaryContainer
                         "Late" -> colors.secondaryContainer to colors.onSecondaryContainer
                         "Absent" -> colors.errorContainer to colors.onErrorContainer
+                        "Excused" -> colors.primaryContainer to colors.onPrimaryContainer
                         else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
                     }
                     Surface(
                         onClick = {
-                            portalState.cycleAttendance(section.code, student.id)
-                            val updatedStatus = portalState.attendanceFor(section.code, student.id)
-                            if (!platformActions.isNetworkAvailable()) {
-                                mutationQueue?.enqueue(
-                                    kind = OfflineMutationKind.FacultyAttendance,
-                                    summary = "${section.code} · ${student.name}: $updatedStatus",
-                                    payload = mapOf(
-                                        "section_code" to section.code,
-                                        "student_id" to student.id,
-                                        "status" to updatedStatus,
-                                    ),
-                                    dedupeKey = "${section.code}|${student.id}",
-                                )
-                            }
+                            if (!saving) portalState.cycleAttendance(section.code, student.id, includeExcused = true)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -1046,6 +1579,21 @@ internal fun QuickRollCallSheet(
                     }
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+            KoButton(
+                text = "Save Roll Call",
+                loadingText = "Saving roll call…",
+                loading = saving,
+                enabled = !saving,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    persistRollCall()
+                },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1056,6 +1604,8 @@ internal fun AtRiskWatchSheet(
     data: FacultyPortalData,
     onDismiss: () -> Unit,
     onOpenSection: (String) -> Unit,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
 ) {
     val flagged = data.sections.flatMap { section ->
         section.roster
@@ -1064,6 +1614,10 @@ internal fun AtRiskWatchSheet(
     }
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val scope = rememberCoroutineScope()
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+    var interventionStatus by remember { mutableStateOf<String?>(null) }
+    var sendingForId by remember { mutableStateOf<String?>(null) }
 
     KoBottomSheet(
         onDismissRequest = onDismiss,
@@ -1127,10 +1681,47 @@ internal fun AtRiskWatchSheet(
                                         style = MaterialTheme.typography.titleSmall,
                                     )
                                     Text(
-                                        text = "Rating ${student.rating} · ${student.attendancePercent}% att.",
+                                        text = buildString {
+                                            append("Rating ${student.rating}")
+                                            if (student.attendanceRecorded) {
+                                                append(" · ${student.attendancePercent}% att.")
+                                            }
+                                            if (student.atRiskSignals.isNotEmpty()) {
+                                                append(" · ${student.atRiskSignals.joinToString(", ")}")
+                                            }
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
+                                }
+                                if (isLive && section.classId != null && student.enrollmentId != null && !authToken.isNullOrBlank()) {
+                                    TextButton(
+                                        enabled = sendingForId != student.id,
+                                        onClick = {
+                                            sendingForId = student.id
+                                            val cid = section.classId!!
+                                            val eid = student.enrollmentId!!
+                                            val signalSummary = student.atRiskSignals.joinToString(", ").ifBlank { "current class standing" }
+                                            scope.launch {
+                                                when (
+                                                    val res = sendFacultyIntervention(
+                                                        serverUrl = institution.serverUrl,
+                                                        bearerToken = authToken,
+                                                        classId = cid,
+                                                        enrollmentId = eid,
+                                                        category = if (student.absences >= 2) "attendance" else "grades",
+                                                        message = "Hi ${student.name}, checking in regarding your $signalSummary in ${section.code}. Please message me or drop by office hours so we can build a catch-up plan.",
+                                                    )
+                                                ) {
+                                                    is KoApiResult.Success -> interventionStatus = res.value
+                                                    is KoApiResult.Failure -> interventionStatus = res.message
+                                                }
+                                                sendingForId = null
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (sendingForId == student.id) "Sending…" else "Nudge")
+                                    }
                                 }
                                 IconButton(
                                     onClick = {
@@ -1150,6 +1741,9 @@ internal fun AtRiskWatchSheet(
                         }
                     }
                 }
+            }
+            interventionStatus?.let { msg ->
+                InfoNote(msg)
             }
             Button(
                 onClick = onDismiss,
@@ -1174,6 +1768,8 @@ fun FacultyClassesScreen(
     openSectionCode: String? = null,
     onOpenSectionCodeChange: (String?) -> Unit = {},
     portalState: PortalSessionState = remember { PortalSessionState() },
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
     onOpenClassWorkspace: (classId: Long, postId: Long?) -> Unit = { _, _ -> },
     onSaveEnrollmentGrade: ((section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit)? = null,
     onSubmitClassGrades: ((section: FacultySection, onResult: (Result<String>) -> Unit) -> Unit)? = null,
@@ -1191,6 +1787,8 @@ fun FacultyClassesScreen(
             section = openSection,
             portalState = portalState,
             innerPadding = innerPadding,
+            institution = institution,
+            authToken = authToken,
             onOpenClassWorkspace = onOpenClassWorkspace,
             onSaveEnrollmentGrade = onSaveEnrollmentGrade,
             onSubmitClassGrades = onSubmitClassGrades,
@@ -1457,6 +2055,8 @@ fun FacultyClassesScreen(
         QuickRollCallSheet(
             section = section,
             portalState = portalState,
+            institution = institution,
+            authToken = authToken,
             onDismiss = { rollCallSectionCode = null },
         )
     }
@@ -1467,6 +2067,8 @@ private fun SectionDetailScreen(
     section: FacultySection,
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
     onOpenClassWorkspace: (classId: Long, postId: Long?) -> Unit = { _, _ -> },
     onSaveEnrollmentGrade: ((section: FacultySection, student: RosterStudent, components: Map<String, Double?>, average: Double?, gradeSymbol: String?, remarks: String?, onResult: (Result<String>) -> Unit) -> Unit)? = null,
     onSubmitClassGrades: ((section: FacultySection, onResult: (Result<String>) -> Unit) -> Unit)? = null,
@@ -1477,9 +2079,11 @@ private fun SectionDetailScreen(
     var rosterQuery by rememberSaveable(section.code) { mutableStateOf("") }
     var rosterFilter by rememberSaveable(section.code) { mutableStateOf("All") }
     var selectedStudentId by rememberSaveable(section.code) { mutableStateOf<String?>(null) }
+    var showBulkPasteSheet by rememberSaveable(section.code) { mutableStateOf(false) }
     var submitGradesBusy by remember(section.code) { mutableStateOf(false) }
     var submitGradesMessage by remember(section.code) { mutableStateOf<String?>(null) }
     var submitGradesError by remember(section.code) { mutableStateOf<String?>(null) }
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
     val normalizedQuery = rosterQuery.trim().lowercase()
     val filteredRoster = section.roster.filter { student ->
         val matchesStanding = when (rosterFilter) {
@@ -1563,14 +2167,28 @@ private fun SectionDetailScreen(
         }
 
         if (section.classId != null) {
-            KoButton(
-                text = "Open Classwork & Gradebook",
-                onClick = { onOpenClassWorkspace(section.classId!!, null) },
-                variant = KoButtonVariant.Primary,
-                size = KoButtonSize.Medium,
-                leadingIcon = Icons.AutoMirrored.Outlined.Assignment,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KoButton(
+                    text = "Classwork & Gradebook",
+                    onClick = { onOpenClassWorkspace(section.classId!!, null) },
+                    variant = KoButtonVariant.Primary,
+                    size = KoButtonSize.Medium,
+                    leadingIcon = Icons.AutoMirrored.Outlined.Assignment,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isLive && !section.isShs && !section.allGradesFinalized) {
+                    KoButton(
+                        text = "Bulk Paste",
+                        onClick = { showBulkPasteSheet = true },
+                        variant = KoButtonVariant.Tonal,
+                        size = KoButtonSize.Medium,
+                        leadingIcon = Icons.Outlined.UploadFile,
+                    )
+                }
+            }
         }
 
         if (section.isShs) {
@@ -1754,7 +2372,14 @@ private fun SectionDetailScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${student.id} · ${student.attendancePercent}% attendance",
+                                    text = if (student.attendanceRecorded) {
+                                        buildString {
+                                            append("${student.id} · ${student.attendancePercent}% att.")
+                                            if (student.absences > 0) append(" (${student.absences} abs)")
+                                        }
+                                    } else {
+                                        "${student.id} · No attendance yet"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -1783,6 +2408,20 @@ private fun SectionDetailScreen(
             student = student,
             onSaveGrade = onSaveEnrollmentGrade,
             onClose = { selectedStudentId = null },
+        )
+    }
+
+    if (showBulkPasteSheet && section.classId != null && !authToken.isNullOrBlank()) {
+        BulkPasteTermGradesSheet(
+            section = section,
+            serverUrl = institution.serverUrl,
+            authToken = authToken,
+            onSaved = { msg ->
+                showBulkPasteSheet = false
+                submitGradesMessage = msg
+                refreshSectionFromServer?.invoke()
+            },
+            onDismiss = { showBulkPasteSheet = false },
         )
     }
 }
@@ -2073,23 +2712,32 @@ private fun StandingPill(standing: RosterStanding) {
     )
 }
 
-/** The grading board: live search, section & status filters, a hero submission and the rest of the queue. */
+/** The grading board: live search, section & status filters, a hero submission, bulk actions, and SpeedGrader. */
 @Composable
 fun FacultyGradingScreen(
     data: FacultyPortalData,
     innerPadding: PaddingValues,
+    institution: InstitutionBrandConfig = InstitutionDirectory.defaultPreview(),
+    authToken: String? = null,
     onUpdateGrade: (GradingItem, GradingStatus, String?) -> Unit = { _, _, _ -> },
     onSaveSubmissionGrade: ((item: GradingItem, points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onResult: (Result<String>) -> Unit) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val filters = listOf("All", "Awaiting", "Draft", "Returned")
+    val scope = rememberCoroutineScope()
+    val silentRefresh = LocalSilentPortalRefresh.current
+    val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
+    val filters = listOf("Ungraded", "All", "Awaiting", "Draft", "Returned")
     val sectionOptions = listOf("All sections") + data.sections.map { it.code }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var sectionFilter by rememberSaveable { mutableStateOf("All sections") }
     var filter by rememberSaveable { mutableStateOf("All") }
+    var bulkBusy by remember { mutableStateOf(false) }
+    var bulkStatus by remember { mutableStateOf<String?>(null) }
+    var bulkError by remember { mutableStateOf<String?>(null) }
     val normalizedSearch = searchQuery.trim().lowercase()
     val filtered = data.gradingQueue.filter { item ->
         val matchesStatus = when (filter) {
+            "Ungraded" -> item.status != GradingStatus.Returned
             "Awaiting" -> item.status == GradingStatus.Awaiting
             "Draft" -> item.status == GradingStatus.Draft
             "Returned" -> item.status == GradingStatus.Returned
@@ -2211,41 +2859,129 @@ fun FacultyGradingScreen(
                 }
             }
         } else {
-            FeaturedSubmission(
-                item = filtered[safeIndex],
-                position = safeIndex + 1,
-                total = filtered.size,
-                onPrevious = { index = (safeIndex - 1 + filtered.size) % filtered.size },
-                onNext = { index = (safeIndex + 1) % filtered.size },
-                onGrade = { gradingTargetIndex = safeIndex },
+            val focusedItem = filtered[safeIndex]
+            KoAdaptiveTwoPane(
+                masterWeight = 0.45f,
+                master = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle(text = "Whole queue")
+                        filtered.forEachIndexed { itemIndex, item ->
+                            QueueCard(
+                                item = item,
+                                selected = itemIndex == safeIndex,
+                                onClick = { index = itemIndex },
+                            )
+                        }
+                    }
+                },
+                detail = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FeaturedSubmission(
+                            item = focusedItem,
+                            position = safeIndex + 1,
+                            total = filtered.size,
+                            onPrevious = { index = (safeIndex - 1 + filtered.size) % filtered.size },
+                            onNext = { index = (safeIndex + 1) % filtered.size },
+                            onGrade = { gradingTargetIndex = safeIndex },
+                        )
+
+                        if (isLive && focusedItem.classId != null && focusedItem.postId != null && !authToken.isNullOrBlank()) {
+                            val fCid = focusedItem.classId!!
+                            val fPid = focusedItem.postId!!
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    "excuse_missing" to "Excuse missing",
+                                    "apply_default_score" to "Zero missing",
+                                    "nudge_unsubmitted" to "Nudge unsubmitted",
+                                    "apply_late_penalty" to "Late -10%",
+                                ).forEach { (actionKey, label) ->
+                                    KoMorphChip(
+                                        label = label,
+                                        selected = false,
+                                        enabled = !bulkBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                bulkBusy = true
+                                                bulkStatus = null
+                                                bulkError = null
+                                                when (
+                                                    val res = runFacultyBulkSubmissionAction(
+                                                        serverUrl = institution.serverUrl,
+                                                        bearerToken = authToken,
+                                                        classId = fCid,
+                                                        postId = fPid,
+                                                        action = actionKey,
+                                                        defaultScore = if (actionKey == "apply_default_score") 0.0 else null,
+                                                        penaltyPercent = if (actionKey == "apply_late_penalty") 10.0 else null,
+                                                    )
+                                                ) {
+                                                    is KoApiResult.Success -> {
+                                                        bulkStatus = res.value
+                                                        silentRefresh()
+                                                    }
+                                                    is KoApiResult.Failure -> bulkError = res.message
+                                                }
+                                                bulkBusy = false
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            if (!bulkStatus.isNullOrBlank()) InfoNote(bulkStatus!!)
+                            if (!bulkError.isNullOrBlank()) {
+                                KoErrorBanner(message = bulkError!!, onDismiss = { bulkError = null })
+                            }
+                        }
+                    }
+                },
             )
         }
 
-        SectionTitle(text = "Whole queue")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            filtered.forEachIndexed { itemIndex, item ->
-                QueueCard(
-                    item = item,
-                    selected = itemIndex == safeIndex,
-                    onClick = { index = itemIndex },
-                )
-            }
-        }
-
         InfoNote(
-            "Final grades close on Nov 20 at 5:00 PM. Late encoding requires a signed " +
-                "request from your department chair.",
+            data.gradingDeadlineNotice?.takeIf { it.isNotBlank() }
+                ?: "Encode and finalize grades before your department's published term cutoff.",
         )
     }
 
     val gradingTarget = gradingTargetIndex?.let { idx -> filtered.getOrNull(idx) }
     if (gradingTarget != null) {
+        val currentIdx = gradingTargetIndex!!
+        val nextUngradedIndexAfterReturn = resolveNextUngradedAfterSave(
+            filtered = filtered,
+            currentIdx = currentIdx,
+            activeFilter = filter,
+            newStatus = GradingStatus.Returned,
+        )
         val targetSection = data.sections.firstOrNull { it.code == gradingTarget.sectionCode }
         QuickGradeSheet(
             item = gradingTarget,
             sectionPolicy = targetSection?.gradingPolicy,
+            hasNextUngraded = nextUngradedIndexAfterReturn != null,
             onDismiss = { gradingTargetIndex = null },
-            onSave = { points, feedback, isExcused, status, onDone ->
+            onSave = { points, feedback, isExcused, status, advanceToNext, onDone ->
+                val finishSave: () -> Unit = {
+                    val targetNext = if (advanceToNext) {
+                        resolveNextUngradedAfterSave(
+                            filtered = filtered,
+                            currentIdx = currentIdx,
+                            activeFilter = filter,
+                            newStatus = status,
+                        )
+                    } else {
+                        null
+                    }
+                    if (targetNext != null) {
+                        index = targetNext
+                        gradingTargetIndex = targetNext
+                    } else {
+                        gradingTargetIndex = null
+                    }
+                }
                 if (onSaveSubmissionGrade != null && gradingTarget.classId != null && gradingTarget.postId != null) {
                     onSaveSubmissionGrade(
                         gradingTarget,
@@ -2256,7 +2992,7 @@ fun FacultyGradingScreen(
                     ) { res ->
                         onDone(res)
                         if (res.isSuccess) {
-                            gradingTargetIndex = null
+                            finishSave()
                         }
                     }
                 } else {
@@ -2270,7 +3006,7 @@ fun FacultyGradingScreen(
                     }.ifBlank { null }
                     onUpdateGrade(gradingTarget, status, remark)
                     onDone(Result.success("Saved"))
-                    gradingTargetIndex = null
+                    finishSave()
                 }
             },
         )
@@ -2402,13 +3138,43 @@ private fun FeaturedSubmission(
     }
 }
 
+private val SPEEDGRADER_COMMENT_BANK = listOf(
+    "Great work!",
+    "Clear & well-structured",
+    "Show complete solution steps",
+    "Add citations / references",
+    "Late submission noted",
+)
+
+internal fun resolveNextUngradedAfterSave(
+    filtered: List<GradingItem>,
+    currentIdx: Int,
+    activeFilter: String,
+    newStatus: GradingStatus,
+): Int? {
+    if (currentIdx !in filtered.indices) return null
+    val orderedCandidates = ((currentIdx + 1) until filtered.size) + (0 until currentIdx)
+    val rawNext = orderedCandidates.firstOrNull { idx ->
+        filtered[idx].status != GradingStatus.Returned
+    } ?: return null
+    val currentWillBeFilteredOut = when (activeFilter) {
+        "Ungraded" -> newStatus == GradingStatus.Returned
+        "Awaiting" -> newStatus != GradingStatus.Awaiting
+        "Draft" -> newStatus != GradingStatus.Draft
+        "Returned" -> newStatus != GradingStatus.Returned
+        else -> false
+    }
+    return if (currentWillBeFilteredOut && rawNext > currentIdx) rawNext - 1 else rawNext
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun QuickGradeSheet(
     item: GradingItem,
     sectionPolicy: StudentGradingPolicy?,
+    hasNextUngraded: Boolean = false,
     onDismiss: () -> Unit,
-    onSave: (points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, onDone: (Result<String>) -> Unit) -> Unit,
+    onSave: (points: Double?, feedback: String?, isExcused: Boolean, status: GradingStatus, advanceToNext: Boolean, onDone: (Result<String>) -> Unit) -> Unit,
 ) {
     val activePolicy = sectionPolicy ?: StudentGradingPolicy()
     val maxPoints = item.totalPoints
@@ -2423,17 +3189,18 @@ private fun QuickGradeSheet(
             generatePolicyQuickChips(activePolicy)
         }
     }
-    var scoreText by rememberSaveable(item.student, item.activity) {
+    val itemStateKey = "${item.submissionId ?: ""}|${item.sectionCode}|${item.student}|${item.activity}"
+    var scoreText by rememberSaveable(itemStateKey) {
         mutableStateOf(
             item.points?.let { formatDecimalPlaces(it, if (hasRawPoints) 1 else activePolicy.decimalPlaces).removeSuffix(".0") }
                 ?: chips.getOrNull(1)
                 ?: chips.firstOrNull().orEmpty(),
         )
     }
-    var isExcused by rememberSaveable(item.student, item.activity) { mutableStateOf(item.isExcused) }
-    var feedback by rememberSaveable(item.student, item.activity) { mutableStateOf("") }
-    var saving by remember(item.student, item.activity) { mutableStateOf(false) }
-    var errorMsg by remember(item.student, item.activity) { mutableStateOf<String?>(null) }
+    var isExcused by rememberSaveable(itemStateKey) { mutableStateOf(item.isExcused) }
+    var feedback by rememberSaveable(itemStateKey) { mutableStateOf("") }
+    var saving by remember(itemStateKey) { mutableStateOf(false) }
+    var errorMsg by remember(itemStateKey) { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
 
@@ -2534,6 +3301,22 @@ private fun QuickGradeSheet(
                 maxLines = 3,
             )
 
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SPEEDGRADER_COMMENT_BANK.forEach { snippet ->
+                    KoMorphChip(
+                        label = snippet,
+                        selected = feedback.contains(snippet, ignoreCase = true),
+                        enabled = !saving,
+                        onClick = {
+                            feedback = if (feedback.isBlank()) snippet else "$feedback $snippet"
+                        },
+                    )
+                }
+            }
+
             if (!errorMsg.isNullOrBlank()) {
                 KoErrorBanner(message = errorMsg!!)
             }
@@ -2553,6 +3336,7 @@ private fun QuickGradeSheet(
                             feedback.trim().ifBlank { scoreText.trim().takeIf { !isExcused && activePolicy.isSymbolScale } },
                             isExcused,
                             GradingStatus.Draft,
+                            false,
                         ) { res ->
                             saving = false
                             res.onFailure { err -> errorMsg = err.message ?: "Could not save draft." }
@@ -2576,6 +3360,7 @@ private fun QuickGradeSheet(
                             feedback.trim().ifBlank { scoreText.trim().takeIf { !isExcused && activePolicy.isSymbolScale } },
                             isExcused,
                             GradingStatus.Returned,
+                            false,
                         ) { res ->
                             saving = false
                             res.onFailure { err -> errorMsg = err.message ?: "Could not return grade." }
@@ -2584,6 +3369,33 @@ private fun QuickGradeSheet(
                     variant = KoButtonVariant.Primary,
                     size = KoButtonSize.Medium,
                     modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (hasNextUngraded) {
+                KoButton(
+                    text = "Save & Next Ungraded",
+                    loadingText = "Saving & loading next…",
+                    loading = saving,
+                    enabled = !saving && !outOfRange,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        saving = true
+                        errorMsg = null
+                        onSave(
+                            if (isExcused) null else parsedScore,
+                            feedback.trim().ifBlank { scoreText.trim().takeIf { !isExcused && activePolicy.isSymbolScale } },
+                            isExcused,
+                            GradingStatus.Returned,
+                            true,
+                        ) { res ->
+                            saving = false
+                            res.onFailure { err -> errorMsg = err.message ?: "Could not save grade." }
+                        }
+                    },
+                    variant = KoButtonVariant.Tonal,
+                    size = KoButtonSize.Medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -2938,6 +3750,295 @@ internal fun initialsOf(name: String): String {
     val meaningful = words.filter { it.lowercase() !in connectors }.ifEmpty { words }
     val initials = meaningful.mapNotNull { part -> part.firstOrNull()?.uppercaseChar() }
     return initials.take(2).joinToString("").ifEmpty { "K" }
+}
+
+/**
+ * Spreadsheet-paste Bulk Term Grades sheet wired to `PATCH /api/class-enrollments/class/{classId}/bulk-grades`.
+ * Accepts tab- or comma-separated lines: `student_id, prelim, midterm, finals` (or `student_id, grade`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BulkPasteTermGradesSheet(
+    section: FacultySection,
+    serverUrl: String,
+    authToken: String,
+    onSaved: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var rawText by rememberSaveable(section.code) { mutableStateOf("") }
+    var targetPeriod by rememberSaveable(section.code) { mutableStateOf("finals") }
+    var busy by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val byStudentId = remember(section.roster) {
+        section.roster.associateBy { it.id.trim().lowercase() }
+    }
+    val parsedEntries = remember(rawText, targetPeriod, byStudentId) {
+        rawText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val cols = line.split('\t', ',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (cols.size < 2) return@mapNotNull null
+                val student = byStudentId[cols[0].lowercase()] ?: return@mapNotNull null
+                val enrollmentId = student.enrollmentId ?: return@mapNotNull null
+                if (student.isGradeLocked) return@mapNotNull null
+                if (cols.size >= 4) {
+                    FacultyBulkGradeEntry(
+                        enrollmentId = enrollmentId,
+                        prelimGrade = cols[1].toDoubleOrNull(),
+                        midtermGrade = cols[2].toDoubleOrNull(),
+                        finalsGrade = cols[3].toDoubleOrNull(),
+                    )
+                } else {
+                    val v = cols[1].toDoubleOrNull() ?: return@mapNotNull null
+                    when (targetPeriod) {
+                        "prelim" -> FacultyBulkGradeEntry(enrollmentId = enrollmentId, prelimGrade = v)
+                        "midterm" -> FacultyBulkGradeEntry(enrollmentId = enrollmentId, midtermGrade = v)
+                        else -> FacultyBulkGradeEntry(enrollmentId = enrollmentId, finalsGrade = v)
+                    }
+                }
+            }
+            .toList()
+    }
+
+    KoBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Bulk Paste Grades · ${section.code}",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(
+                text = "Paste rows from Excel or Google Sheets: student_id, grade (or student_id, prelim, midterm, finals).",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("prelim" to "Prelim", "midterm" to "Midterm", "finals" to "Finals").forEach { (key, label) ->
+                    KoMorphChip(
+                        label = label,
+                        selected = targetPeriod == key,
+                        enabled = !busy,
+                        onClick = { targetPeriod = key },
+                    )
+                }
+            }
+            KoTextField(
+                value = rawText,
+                onValueChange = {
+                    rawText = it
+                    errorMsg = null
+                },
+                label = "CSV / TSV rows",
+                placeholder = "2024-00123, 1.50\n2024-00124, 1.75",
+                singleLine = false,
+                maxLines = 8,
+                enabled = !busy,
+            )
+            StatusPill(
+                text = "${parsedEntries.size} unlocked student${if (parsedEntries.size == 1) "" else "s"} matched",
+                tone = if (parsedEntries.isNotEmpty()) StatusTone.Success else StatusTone.Neutral,
+            )
+            if (!errorMsg.isNullOrBlank()) {
+                KoErrorBanner(message = errorMsg!!)
+            }
+            KoButton(
+                text = "Upload ${parsedEntries.size} Grades",
+                loadingText = "Saving grades…",
+                loading = busy,
+                enabled = !busy && parsedEntries.isNotEmpty() && section.classId != null,
+                onClick = {
+                    val cid = section.classId ?: return@KoButton
+                    scope.launch {
+                        busy = true
+                        errorMsg = null
+                        when (val res = bulkSaveFacultyTermGrades(serverUrl, authToken, cid, parsedEntries)) {
+                            is KoApiResult.Success -> onSaved(res.value)
+                            is KoApiResult.Failure -> errorMsg = res.message
+                        }
+                        busy = false
+                    }
+                },
+                variant = KoButtonVariant.Primary,
+                size = KoButtonSize.Medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * Faculty Global Search sheet backed by `GET /api/v1/faculty/search` (with instant local fallback).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FacultyGlobalSearchSheet(
+    data: FacultyPortalData,
+    serverUrl: String,
+    authToken: String?,
+    isLive: Boolean,
+    onOpenSection: (String) -> Unit,
+    onOpenClassWorkspace: (classId: Long, postId: Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var query by rememberSaveable { mutableStateOf("") }
+    var serverHits by remember { mutableStateOf<List<GlobalSearchHit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    val localHits = remember(query, data) {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return@remember emptyList()
+        buildList {
+            data.sections.forEach { sec ->
+                if (sec.code.lowercase().contains(q) || sec.title.lowercase().contains(q) || sec.room.lowercase().contains(q)) {
+                    add(
+                        GlobalSearchHit(
+                            id = sec.code,
+                            title = "${sec.code} · ${sec.title}",
+                            subtitle = "${sec.enrolled} students · ${sec.schedule}",
+                            category = "Class",
+                            classId = sec.classId,
+                        ),
+                    )
+                }
+                sec.roster.forEach { st ->
+                    if (st.name.lowercase().contains(q) || st.id.lowercase().contains(q)) {
+                        add(
+                            GlobalSearchHit(
+                                id = "${sec.code}|${st.id}",
+                                title = st.name,
+                                subtitle = "${st.id} · ${sec.code} · ${st.rating}",
+                                category = "Student",
+                                classId = sec.classId,
+                            ),
+                        )
+                    }
+                }
+            }
+            data.gradingQueue.forEach { item ->
+                if (item.activity.lowercase().contains(q) || item.student.lowercase().contains(q)) {
+                    add(
+                        GlobalSearchHit(
+                            id = "${item.sectionCode}|${item.activity}|${item.student}",
+                            title = item.activity,
+                            subtitle = "${item.sectionCode} · ${item.student} (${item.status.label})",
+                            category = "Submission",
+                            classId = item.classId,
+                            postId = item.postId,
+                        ),
+                    )
+                }
+            }
+        }.take(20)
+    }
+
+    LaunchedEffect(query, isLive, serverUrl, authToken) {
+        val clean = query.trim()
+        if (!isLive || authToken.isNullOrBlank() || clean.length < 2) {
+            serverHits = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        searchFacultyGlobal(serverUrl, authToken, clean)
+            .onSuccess { serverHits = it }
+            .onFailure { serverHits = emptyList() }
+        searching = false
+    }
+
+    val hits = if (serverHits.isNotEmpty()) serverHits else localHits
+
+    KoBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Search faculty portal", style = MaterialTheme.typography.headlineSmall)
+            KoTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Classes, students, assignments…",
+                leadingIcon = Icons.Outlined.Search,
+                singleLine = true,
+            )
+            if (searching) {
+                Text(
+                    text = "Searching server…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (query.trim().length < 2) {
+                    InfoNote("Type at least 2 characters to search across your sections, rosters, and classwork posts.")
+                } else if (hits.isEmpty() && !searching) {
+                    InfoNote("No matching classes, students, or posts found.")
+                } else {
+                    hits.forEach { hit ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceContainer,
+                            onClick = {
+                                val matchingSection = data.sections.firstOrNull {
+                                    (hit.classId != null && it.classId == hit.classId) || hit.id.startsWith(it.code)
+                                }
+                                if (hit.postId != null && hit.classId != null) {
+                                    onOpenClassWorkspace(hit.classId, hit.postId)
+                                } else if (matchingSection != null) {
+                                    onOpenSection(matchingSection.code)
+                                } else if (hit.classId != null) {
+                                    onOpenClassWorkspace(hit.classId, null)
+                                }
+                                onDismiss()
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = hit.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = hit.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(text = hit.category, tone = StatusTone.Primary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Preview(name = "Faculty home")

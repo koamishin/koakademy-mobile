@@ -106,7 +106,11 @@ import com.example.myapplication.portal.OfflineMutationKind
 import com.example.myapplication.portal.RosterStudent
 import com.example.myapplication.portal.StudentGradingPolicy
 import com.example.myapplication.portal.StudentSubmissionStatus
+import com.example.myapplication.portal.ClassRubricCriterion
+import com.example.myapplication.portal.ClassRubricLevel
+import com.example.myapplication.portal.QuizQuestionSpec
 import com.example.myapplication.portal.SubmissionRubricScore
+import com.example.myapplication.ui.cloneFacultyClassBlueprint
 import com.example.myapplication.portal.collegeStandardPresetCategories
 import com.example.myapplication.portal.depedShsPresetCategories
 import com.example.myapplication.portal.facultySubmissionGradeMutationPayload
@@ -185,6 +189,7 @@ private enum class FacultyGradesSubTab(val label: String) {
 @Composable
 fun FacultyClassWorkspaceScreen(
     section: FacultySection,
+    siblingSections: List<FacultySection> = emptyList(),
     institution: InstitutionBrandConfig,
     authToken: String?,
     initialPostId: Long? = null,
@@ -235,6 +240,7 @@ fun FacultyClassWorkspaceScreen(
     var reviewPost by remember { mutableStateOf<FacultyClassPost?>(null) }
     var commentsPost by remember { mutableStateOf<FacultyClassPost?>(null) }
     var showSyncSheet by remember { mutableStateOf(false) }
+    var showCloneBlueprintSheet by remember { mutableStateOf(false) }
     var editingStudent by remember { mutableStateOf<RosterStudent?>(null) }
 
     PlatformBackHandler(enabled = true) {
@@ -369,6 +375,11 @@ fun FacultyClassWorkspaceScreen(
                             StatusPill(text = "${posts.size} posts", tone = StatusTone.OnHero)
                             if (section.isShs) {
                                 StatusPill(text = "SHS", tone = StatusTone.OnHero)
+                            }
+                            if (isLive && siblingSections.any { it.classId != null }) {
+                                TextButton(onClick = { showCloneBlueprintSheet = true }) {
+                                    Text("Clone blueprint", color = colors.onPrimaryContainer)
+                                }
                             }
                         }
                     }
@@ -679,6 +690,7 @@ fun FacultyClassWorkspaceScreen(
     if (showCreateComposer || composerPost != null) {
         FacultyPostComposerSheet(
             classId = classId,
+            siblingSections = siblingSections,
             existingPost = composerPost,
             topics = topics,
             categories = gradingConfig.categories,
@@ -749,6 +761,59 @@ fun FacultyClassWorkspaceScreen(
             isLive = isLive,
             onDismiss = { commentsPost = null },
         )
+    }
+
+    if (showCloneBlueprintSheet) {
+        var cloningTargetId by remember { mutableStateOf<Long?>(null) }
+        KoBottomSheet(onDismissRequest = { showCloneBlueprintSheet = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Clone Term Blueprint", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    "Copies all modules/topics and posts from ${section.code} as drafts into another section you teach.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                siblingSections.filter { it.classId != null }.forEach { target ->
+                    val tid = target.classId!!
+                    Surface(
+                        onClick = {
+                            if (cloningTargetId != null || authToken.isNullOrBlank()) return@Surface
+                            cloningTargetId = tid
+                            scope.launch {
+                                when (val res = cloneFacultyClassBlueprint(institution.serverUrl, authToken, classId, tid)) {
+                                    is KoApiResult.Success -> {
+                                        showCloneBlueprintSheet = false
+                                        snackbarHostState.showSnackbar(res.value)
+                                    }
+                                    is KoApiResult.Failure -> {
+                                        snackbarHostState.showSnackbar(res.message)
+                                    }
+                                }
+                                cloningTargetId = null
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceContainerLow,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(target.code, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("${target.title} · ${target.schedule}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                            Text(if (cloningTargetId == tid) "Cloning…" else "Clone →", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
     }
 
     if (showSyncSheet) {
@@ -1435,6 +1500,7 @@ private fun FacultyGradingSetupTab(
 @Composable
 private fun FacultyPostComposerSheet(
     classId: Long,
+    siblingSections: List<FacultySection> = emptyList(),
     existingPost: FacultyClassPost?,
     topics: List<ClassTopic>,
     categories: List<ClassGradingCategory>,
@@ -1456,6 +1522,13 @@ private fun FacultyPostComposerSheet(
     var topicId by remember(existingPost) { mutableStateOf(existingPost?.topicId) }
     var publicationStatus by remember(existingPost) { mutableStateOf(existingPost?.publicationStatus ?: "published") }
     var scheduledAt by remember(existingPost) { mutableStateOf(existingPost?.publishedAt.orEmpty()) }
+    var selectedCrossPublishIds by remember(existingPost) { mutableStateOf<Set<Long>>(emptySet()) }
+    var rubricCriteria by remember(existingPost) { mutableStateOf(existingPost?.rubric.orEmpty()) }
+    var quizQuestions by remember(existingPost) { mutableStateOf(existingPost?.quizQuestions.orEmpty()) }
+    var newQuizPrompt by remember { mutableStateOf("") }
+    var newQuizChoices by remember { mutableStateOf("") }
+    var newQuizAnswer by remember { mutableStateOf("") }
+    var newQuizPoints by remember { mutableStateOf("2") }
 
     val initialDueParts = remember(existingPost) {
         val raw = existingPost?.dueAt ?: existingPost?.dueDate.orEmpty()
@@ -1714,6 +1787,105 @@ private fun FacultyPostComposerSheet(
                 leadingIcon = Icons.Outlined.UploadFile,
             )
 
+            // Cross-Section Publishing (only when creating a new post with sibling sections)
+            if (existingPost == null && siblingSections.any { it.classId != null }) {
+                Text("Cross-publish to other sections", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    siblingSections.filter { it.classId != null }.forEach { sib ->
+                        val sid = sib.classId!!
+                        val chosen = sid in selectedCrossPublishIds
+                        KoMorphChip(
+                            label = sib.code,
+                            selected = chosen,
+                            onClick = {
+                                selectedCrossPublishIds = if (chosen) selectedCrossPublishIds - sid else selectedCrossPublishIds + sid
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Reusable Rubric Library presets
+            if (postType.isSubmittable) {
+                Text("Rubric Library Presets (${rubricCriteria.size} criteria)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KoMorphChip(
+                        label = "Essay Rubric (100)",
+                        selected = false,
+                        onClick = {
+                            rubricCriteria = listOf(
+                                ClassRubricCriterion("Thesis & Analysis", 40, "Depth of argument", listOf(ClassRubricLevel("Excellent", 40), ClassRubricLevel("Proficient", 30), ClassRubricLevel("Developing", 20))),
+                                ClassRubricCriterion("Evidence & Citations", 35, "Supporting sources", listOf(ClassRubricLevel("Excellent", 35), ClassRubricLevel("Proficient", 25), ClassRubricLevel("Developing", 15))),
+                                ClassRubricCriterion("Clarity & Mechanics", 25, "Structure and grammar", listOf(ClassRubricLevel("Excellent", 25), ClassRubricLevel("Proficient", 18), ClassRubricLevel("Developing", 10))),
+                            )
+                            totalPointsText = "100"
+                            isUngraded = false
+                        },
+                    )
+                    KoMorphChip(
+                        label = "Lab / Code (50)",
+                        selected = false,
+                        onClick = {
+                            rubricCriteria = listOf(
+                                ClassRubricCriterion("Correctness & Tests", 30, "Passes all cases", listOf(ClassRubricLevel("Full", 30), ClassRubricLevel("Partial", 20), ClassRubricLevel("Needs work", 10))),
+                                ClassRubricCriterion("Code Quality", 20, "Readability & edge cases", listOf(ClassRubricLevel("Clean", 20), ClassRubricLevel("Fair", 14), ClassRubricLevel("Basic", 8))),
+                            )
+                            totalPointsText = "50"
+                            isUngraded = false
+                        },
+                    )
+                    if (rubricCriteria.isNotEmpty()) {
+                        KoMorphChip(label = "Clear Rubric", selected = false, onClick = { rubricCriteria = emptyList() })
+                    }
+                }
+            }
+
+            // Interactive Auto-Graded Quiz Builder
+            if (postType == ClassPostType.Quiz) {
+                Surface(shape = RoundedCornerShape(14.dp), color = colors.surfaceContainerLow) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Auto-Graded Quiz Questions (${quizQuestions.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        quizQuestions.forEachIndexed { idx, q ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${idx + 1}. ${q.prompt} (${q.points}pt · Ans: ${q.correctAnswer.orEmpty()})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { quizQuestions = quizQuestions.filterIndexed { i, _ -> i != idx } }) { Text("Remove") }
+                            }
+                        }
+                        KoTextField(value = newQuizPrompt, onValueChange = { newQuizPrompt = it }, label = "Question prompt", placeholder = "e.g., What does HTTP 304 indicate?")
+                        KoTextField(value = newQuizChoices, onValueChange = { newQuizChoices = it }, label = "Choices (comma-separated, blank for short answer)", placeholder = "OK, Not Modified, Forbidden")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KoTextField(value = newQuizAnswer, onValueChange = { newQuizAnswer = it }, label = "Correct answer", modifier = Modifier.weight(1f))
+                            KoTextField(value = newQuizPoints, onValueChange = { newQuizPoints = it }, label = "Pts", modifier = Modifier.width(72.dp))
+                        }
+                        TextButton(
+                            enabled = newQuizPrompt.isNotBlank() && newQuizAnswer.isNotBlank(),
+                            onClick = {
+                                val choices = newQuizChoices.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                                val kind = when {
+                                    choices.size == 2 && choices.map { it.lowercase() }.toSet() == setOf("true", "false") -> "true_false"
+                                    choices.isNotEmpty() -> "multiple_choice"
+                                    else -> "short_answer"
+                                }
+                                val pts = (newQuizPoints.trim().toIntOrNull() ?: 1).coerceAtLeast(1)
+                                quizQuestions = quizQuestions + QuizQuestionSpec(
+                                    id = "q${quizQuestions.size + 1}",
+                                    kind = kind,
+                                    prompt = newQuizPrompt.trim(),
+                                    choices = choices,
+                                    points = pts,
+                                    correctAnswer = newQuizAnswer.trim(),
+                                )
+                                totalPointsText = quizQuestions.sumOf { it.points }.toString()
+                                isUngraded = false
+                                newQuizPrompt = ""
+                                newQuizChoices = ""
+                                newQuizAnswer = ""
+                            },
+                        ) { Text("+ Add auto-graded question") }
+                    }
+                }
+            }
+
             errorMsg?.let { KoErrorBanner(message = it) }
 
             KoButton(
@@ -1751,6 +1923,9 @@ private fun FacultyPostComposerSheet(
                         topicId = topicId,
                         gradingCategoryId = if (postType.isSubmittable) categoryId else null,
                         termPeriodKey = if (postType.isSubmittable) termPeriodKey else null,
+                        rubric = rubricCriteria,
+                        quizQuestions = if (postType == ClassPostType.Quiz) quizQuestions else emptyList(),
+                        targetClassIds = if (existingPost == null) selectedCrossPublishIds.toList() else emptyList(),
                     )
 
                     if (!isLive) {

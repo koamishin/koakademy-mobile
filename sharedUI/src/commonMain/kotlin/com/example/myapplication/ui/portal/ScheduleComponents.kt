@@ -76,6 +76,7 @@ fun formatMeetingDays(sessions: List<ClassSession>): String {
             ClassDay.Thu -> "Th"
             ClassDay.Fri -> "F"
             ClassDay.Sat -> "S"
+            ClassDay.Sun -> "Su"
         }
     }
 }
@@ -120,11 +121,16 @@ fun ScheduleDayRibbon(
     onSelect: (ClassDay) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val ribbonDays = if (today == ClassDay.Sun || selectedDay == ClassDay.Sun || sessionCountFor(ClassDay.Sun) > 0) {
+        ClassDay.entries
+    } else {
+        ClassDay.entries.filterNot { it == ClassDay.Sun }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ClassDay.entries.forEach { day ->
+        ribbonDays.forEach { day ->
             val isSelected = day == selectedDay
             val isToday = day == today
             val count = sessionCountFor(day)
@@ -220,6 +226,16 @@ private val FullTimetableDays = listOf(
     ClassDay.Sat,
 )
 
+private val SevenDayTimetableDays = listOf(
+    ClassDay.Mon,
+    ClassDay.Tue,
+    ClassDay.Wed,
+    ClassDay.Thu,
+    ClassDay.Fri,
+    ClassDay.Sat,
+    ClassDay.Sun,
+)
+
 private fun abbreviateRoom(room: String): String = when {
     room.startsWith("Room ", ignoreCase = true) -> "Rm ${room.removePrefix("Room ").trim()}"
     room.equals("Gymnasium", ignoreCase = true) -> "Gym"
@@ -227,8 +243,8 @@ private fun abbreviateRoom(room: String): String = when {
 }
 
 /**
- * Proportional visual timetable (`Mon–Fri`, automatically expanding to `Sat` when Saturday classes
- * exist and expanding early/evening hours so 7 AM or 6–9 PM classes never clip). Displays a subtle
+ * Proportional visual timetable (`Mon–Fri`, automatically expanding to `Sat` or `Sun` when weekend
+ * classes exist and expanding early/evening hours so 7 AM or 6–9 PM classes never clip). Displays a subtle
  * horizontal "Now" indicator line across today's column when [nowMinutes] is within the grid.
  */
 @Composable
@@ -239,7 +255,11 @@ fun WeeklyTimetableCanvas(
     nowMinutes: Int = -1,
 ) {
     val colors = MaterialTheme.colorScheme
-    val visibleDays = if (blocks.any { it.day == ClassDay.Sat }) FullTimetableDays else WeekdayTimetableDays
+    val visibleDays = when {
+        blocks.any { it.day == ClassDay.Sun } -> SevenDayTimetableDays
+        blocks.any { it.day == ClassDay.Sat } -> FullTimetableDays
+        else -> WeekdayTimetableDays
+    }
     val earliestHour = blocks.minOfOrNull { parseClockMinutes(it.start) / 60 } ?: 8
     val latestEndHour = blocks.maxOfOrNull { (parseClockMinutes(it.end) + 59) / 60 } ?: 18
     val startHour = minOf(8, earliestHour).coerceIn(6, 10)

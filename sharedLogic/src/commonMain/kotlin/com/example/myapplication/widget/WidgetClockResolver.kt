@@ -85,6 +85,7 @@ object WidgetClockResolver {
         4 -> ClassDay.Thu
         5 -> ClassDay.Fri
         6 -> ClassDay.Sat
+        7 -> ClassDay.Sun
         else -> null
     }
 
@@ -95,6 +96,7 @@ object WidgetClockResolver {
         ClassDay.Thu -> 4
         ClassDay.Fri -> 5
         ClassDay.Sat -> 6
+        ClassDay.Sun -> 7
     }
 
     /** Converts a [ClassSession] + payload into a validated [TimedSession], skipping TBA/invalid times. */

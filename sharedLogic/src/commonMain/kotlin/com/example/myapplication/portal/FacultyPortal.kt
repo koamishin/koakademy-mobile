@@ -18,6 +18,10 @@ data class RosterStudent(
     val finalsGrade: Double? = null,
     val totalAverage: Double? = null,
     val remarks: String? = null,
+    val attendanceRecorded: Boolean = true,
+    val absences: Int = 0,
+    val lates: Int = 0,
+    val atRiskSignals: List<String> = emptyList(),
 ) {
     val isGradeLocked: Boolean get() = isFinalized || isVerified
 }
@@ -85,9 +89,12 @@ data class FacultyMessage(
     val body: String,
     val sent: String,
     val unread: Boolean,
+    val classId: Long? = null,
+    val postId: Long? = null,
+    val notificationId: String? = null,
 )
 
-data class FacultyDeadline(val label: String, val due: String)
+data class FacultyDeadline(val label: String, val due: String, val urgent: Boolean = false)
 
 /**
  * Sample faculty load used until the app is connected to an institution's KoAkademy server.
@@ -103,6 +110,7 @@ data class FacultyPortalData(
     val deadlines: List<FacultyDeadline>,
     val termWeek: Int = 12,
     val termWeeks: Int = 18,
+    val gradingDeadlineNotice: String? = null,
 ) {
     val studentCount: Int get() = sections.sumOf { it.enrolled }
     val pendingGrading: Int get() = gradingQueue.count { it.status != GradingStatus.Returned }

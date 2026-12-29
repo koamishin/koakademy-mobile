@@ -104,6 +104,7 @@ fun classDayToIcsByDay(day: ClassDay): String = when (day) {
     ClassDay.Thu -> "TH"
     ClassDay.Fri -> "FR"
     ClassDay.Sat -> "SA"
+    ClassDay.Sun -> "SU"
 }
 
 fun buildWeeklyRRule(days: List<ClassDay>): String {
@@ -119,6 +120,7 @@ private fun anchorDateFor(day: ClassDay): String = when (day) {
     ClassDay.Thu -> "20261029"
     ClassDay.Fri -> "20261030"
     ClassDay.Sat -> "20261031"
+    ClassDay.Sun -> "20261101"
 }
 
 private fun formatIcsTime(minutes: Int): String {
@@ -231,6 +233,53 @@ fun buildStudentRecurringSeries(data: StudentPortalData): List<RecurringClassSer
             )
         }
     }
+}
+
+/** Builds recurring RFC-5545 calendar series for all faculty teaching sessions. */
+fun buildFacultyRecurringSeries(
+    data: com.example.myapplication.portal.FacultyPortalData,
+    instructorName: String = data.department,
+): List<RecurringClassSeries> {
+    val result = mutableListOf<RecurringClassSeries>()
+    for (sec in data.sections) {
+        val grouped = sec.sessions.groupBy { slot ->
+            Triple(
+                com.example.myapplication.portal.parseClockMinutes(slot.start),
+                com.example.myapplication.portal.parseClockMinutes(slot.end),
+                slot.room.ifBlank { sec.room }.ifBlank { "TBA" },
+            )
+        }
+        grouped.forEach { (key, slots) ->
+            val (startMin, rawEndMin, room) = key
+            if (startMin < 0) return@forEach
+            val endMin = if (rawEndMin > startMin) rawEndMin else startMin + 60
+            val orderedDays = slots.map { it.day }.distinct().sortedBy { it.ordinal }
+            if (orderedDays.isEmpty()) return@forEach
+            val byDayToken = orderedDays.joinToString("") { it.short.take(2).uppercase() }
+            val seriesKey = listOf(
+                "FAC",
+                sanitizeSeriesToken(sec.code),
+                startMin.toString(),
+                endMin.toString(),
+                sanitizeSeriesToken(room).take(16),
+                byDayToken,
+            ).joinToString("_")
+            result += RecurringClassSeries(
+                seriesKey = seriesKey,
+                courseCode = sec.code,
+                courseTitle = sec.title,
+                instructor = instructorName.ifBlank { data.department },
+                section = sec.code,
+                units = 3,
+                room = room,
+                days = orderedDays,
+                startMinutes = startMin,
+                endMinutes = endMin,
+                rrule = buildWeeklyRRule(orderedDays),
+            )
+        }
+    }
+    return result
 }
 
 /** Deterministic schedule fingerprint used to detect room, time, instructor, or course load changes. */

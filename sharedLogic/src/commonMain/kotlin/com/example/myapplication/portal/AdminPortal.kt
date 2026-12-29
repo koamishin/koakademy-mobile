@@ -112,6 +112,9 @@ data class GateScanRecord(
     val note: String,
     val timestamp: String,
     val syncedToServer: Boolean = false,
+    val direction: String = "entry",
+    val clientScanId: String? = null,
+    val scannedAtIso: String? = null,
 )
 
 /** An urgent or routine broadcast posted by campus administration. */
@@ -491,11 +494,41 @@ data class AdminClassSnapshot(
     val capacity: Int = 40,
 )
 
-/** Structured response from the mobile Admin AI Assistant. */
+/** Pending write-action approval card surfaced by KoAkademy's role-gated AI Copilot agents. */
+data class AdminAiPendingApproval(
+    val approvalId: String,
+    val tool: String,
+    val reason: String,
+    val argumentsSummary: String = "",
+)
+
+/** Summary of a domain tool invocation executed by an AI Copilot agent. */
+data class AdminAiToolCallSummary(
+    val id: String,
+    val name: String,
+    val status: String,
+    val successful: Boolean = true,
+)
+
+/** Role-gated AI agent option exposed by `GET /api/v1/ai/agents`. */
+data class KoAiAgentOption(
+    val key: String,
+    val label: String,
+    val subtitle: String,
+    val suggestions: List<String> = emptyList(),
+)
+
+/** Structured response from the mobile AI Copilot / Admin AI Assistant. */
 data class AdminAiReply(
     val answer: String,
     val metrics: List<AdminDeskHighlight> = emptyList(),
     val suggestions: List<String> = emptyList(),
+    val conversationId: String? = null,
+    val agentKey: String? = null,
+    val status: String = "completed",
+    val mode: String = "kpi",
+    val pendingApprovals: List<AdminAiPendingApproval> = emptyList(),
+    val toolCalls: List<AdminAiToolCallSummary> = emptyList(),
 )
 
 /** Grade release readiness snapshot for a class offering. */

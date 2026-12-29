@@ -10,6 +10,7 @@ enum class ClassDay(val short: String, val long: String) {
     Thu("Thu", "Thursday"),
     Fri("Fri", "Friday"),
     Sat("Sat", "Saturday"),
+    Sun("Sun", "Sunday"),
 }
 
 data class ClassSession(

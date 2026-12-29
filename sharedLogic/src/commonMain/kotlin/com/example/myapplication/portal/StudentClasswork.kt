@@ -178,6 +178,15 @@ data class StudentSubmission(
             status == StudentSubmissionStatus.Returned
 }
 
+data class QuizQuestionSpec(
+    val id: String,
+    val kind: String = "multiple_choice",
+    val prompt: String,
+    val choices: List<String> = emptyList(),
+    val points: Int = 1,
+    val correctAnswer: String? = null,
+)
+
 data class StudentClassPost(
     val id: Long,
     val classId: Long,
@@ -199,6 +208,7 @@ data class StudentClassPost(
     val totalPoints: Int? = null,
     val audienceMode: String = "all_students",
     val rubric: List<ClassRubricCriterion> = emptyList(),
+    val quizQuestions: List<QuizQuestionSpec> = emptyList(),
     val attachments: List<ClassAttachment> = emptyList(),
     val mySubmission: StudentSubmission? = null,
     val createdAt: String? = null,

@@ -50,7 +50,10 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
@@ -107,7 +110,12 @@ import com.example.myapplication.portal.PortalAccount
 import com.example.myapplication.portal.buildGateScanLogCsv
 import com.example.myapplication.server.InstitutionBrandConfig
 import com.example.myapplication.ui.HapticPattern
+import com.example.myapplication.ui.LocalAppPreferences
 import com.example.myapplication.ui.LocalOfflineMutationQueue
+import com.example.myapplication.ui.fetchAdminDeltaSnapshot
+import com.example.myapplication.ui.portal.AdminEnrollmentPipelineSheet
+import com.example.myapplication.ui.portal.AdminExportJobsAndDuplicatesSheet
+import com.example.myapplication.ui.portal.AdminRoleDesksSheet
 import com.example.myapplication.ui.LocalSilentPortalRefresh
 import com.example.myapplication.ui.PdfDocumentSpec
 import com.example.myapplication.ui.PdfTableRow
@@ -119,9 +127,12 @@ import com.example.myapplication.ui.components.KoDestructiveConfirmDialog
 import com.example.myapplication.ui.components.KoMorphChip
 import com.example.myapplication.ui.components.KoSwitch
 import com.example.myapplication.ui.components.KoTextField
+import com.example.myapplication.ui.currentIsoUtcTimestamp
+import com.example.myapplication.ui.generateKoClientUuid
 import com.example.myapplication.ui.portal.PortalPage
 import com.example.myapplication.ui.portal.PortalSessionState
 import com.example.myapplication.ui.portal.PortalTab
+import com.example.myapplication.ui.recordGateScanOnServer
 import com.example.myapplication.ui.rememberPlatformActions
 import com.example.myapplication.ui.retryAdminFailedJobs
 import com.example.myapplication.ui.submitAdminIncidentReport
@@ -188,11 +199,20 @@ fun AdminToolsSettingsHubScreen(
     portalState: PortalSessionState,
     innerPadding: PaddingValues,
     onOpenToolPage: (AdminToolRouteRequest) -> Unit,
+    authToken: String? = null,
     selectedPage: AdminToolPageId? = null,
     onOpenRecordsCategory: ((AdminRecordCategory, String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
+    val preferences = LocalAppPreferences.current
+    val scope = rememberCoroutineScope()
+    var showCredentialRequestsSheet by remember { mutableStateOf(false) }
+    var showRoleDesksSheet by remember { mutableStateOf(false) }
+    var showEnrollmentPipelineSheet by remember { mutableStateOf(false) }
+    var showExportJobsAndDuplicatesSheet by remember { mutableStateOf(false) }
+    var deltaSyncStatus by remember { mutableStateOf<String?>(null) }
+    var deltaSyncBusy by remember { mutableStateOf(false) }
 
     val maintenanceOn = portalState.adminMaintenanceModeOverride ?: data.termContext.maintenanceMode
     val activeFeaturesCount = data.featureToggles.count { toggle ->
@@ -352,6 +372,99 @@ fun AdminToolsSettingsHubScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Multi-Campus Switcher (shown when admin has access to 2+ organizations)
+        AdminOrganizationSwitcherCard(
+            institution = institution,
+            authToken = authToken,
+        )
+
+        // Built KoAkademy Admin REST engines: Credentials, Role Desks, Enrollment Pipeline & Waitlists, Export Jobs & Duplicates
+        SettingsSectionEyebrow("Operations & Workflow Engines")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            var needsWorkflowDivider = false
+            if (data.hasAnyPermission(AdminPermission.MANAGE_DOCUMENTS, AdminPermission.MANAGE_STUDENTS)) {
+                EditorialSettingsMenuRow(
+                    icon = Icons.Outlined.VerifiedUser,
+                    glyphShape = squircleGlyph,
+                    glyphContainer = colors.primaryContainer,
+                    glyphTint = colors.onPrimaryContainer,
+                    title = "Credential Requests Queue",
+                    subtitle = "Process TOR, Diploma & Good Moral requests",
+                    onClick = { showCredentialRequestsSheet = true },
+                )
+                needsWorkflowDivider = true
+            }
+            if (needsWorkflowDivider) EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Dashboard,
+                glyphShape = cookieGlyph,
+                glyphContainer = colors.tertiaryContainer,
+                glyphTint = colors.onTertiaryContainer,
+                title = "Role-Specific Operations Desks",
+                subtitle = "Switch Executive, Registrar, Finance, Academic & IT desks",
+                onClick = { showRoleDesksSheet = true },
+            )
+            if (data.hasAnyPermission(AdminPermission.MANAGE_STUDENTS, AdminPermission.MANAGE_CLASSES)) {
+                EditorialInsetDivider()
+                EditorialSettingsMenuRow(
+                    icon = Icons.Outlined.School,
+                    glyphShape = cloverGlyph,
+                    glyphContainer = colors.secondaryContainer,
+                    glyphTint = colors.onSecondaryContainer,
+                    title = "Enrollments, Waitlists & Load Changes",
+                    subtitle = "Transition enrollments, auto-assign waitlists & review Add/Drop",
+                    onClick = { showEnrollmentPipelineSheet = true },
+                )
+            }
+            EditorialInsetDivider()
+            EditorialSettingsMenuRow(
+                icon = Icons.Outlined.Build,
+                glyphShape = archGlyph,
+                glyphContainer = colors.primaryContainer,
+                glyphTint = colors.onPrimaryContainer,
+                title = "Export Jobs & Duplicate Student Merge",
+                subtitle = "Retry/cancel background exports & merge duplicate profiles",
+                onClick = { showExportJobsAndDuplicatesSheet = true },
+            )
+        }
+
+        if (!institution.isDemo && !authToken.isNullOrBlank()) {
+            Surface(
+                onClick = {
+                    if (deltaSyncBusy) return@Surface
+                    deltaSyncBusy = true
+                    scope.launch {
+                        fetchAdminDeltaSnapshot(institution.serverUrl, authToken)
+                            .onSuccess { rawJson ->
+                                preferences?.cachedAdminDeltaJson = rawJson
+                                deltaSyncStatus = "Offline delta mirror updated (${rawJson.length / 1024} KB cached for offline search)."
+                            }
+                            .onFailure { err -> deltaSyncStatus = err.message ?: "Delta sync failed." }
+                        deltaSyncBusy = false
+                    }
+                },
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Outlined.Sync, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (deltaSyncBusy) "Syncing Offline Delta Mirror…" else "Sync Offline Delta Search Cache", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            deltaSyncStatus ?: "Cache students, classes, faculty, holds & gate logs for offline search",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -553,6 +666,38 @@ fun AdminToolsSettingsHubScreen(
         }
 
         Spacer(Modifier.height(12.dp))
+    }
+
+    if (showCredentialRequestsSheet) {
+        AdminCredentialRequestsSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showCredentialRequestsSheet = false },
+        )
+    }
+
+    if (showRoleDesksSheet) {
+        AdminRoleDesksSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showRoleDesksSheet = false },
+        )
+    }
+
+    if (showEnrollmentPipelineSheet) {
+        AdminEnrollmentPipelineSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showEnrollmentPipelineSheet = false },
+        )
+    }
+
+    if (showExportJobsAndDuplicatesSheet) {
+        AdminExportJobsAndDuplicatesSheet(
+            institution = institution,
+            authToken = authToken,
+            onDismiss = { showExportJobsAndDuplicatesSheet = false },
+        )
     }
 }
 
@@ -1138,10 +1283,12 @@ private fun AdminGateScannerPage(
     val colors = MaterialTheme.colorScheme
     val platformActions = rememberPlatformActions()
     val mutationQueue = LocalOfflineMutationQueue.current
+    val silentPortalRefresh = LocalSilentPortalRefresh.current
     val scope = rememberCoroutineScope()
     val isLive = !institution.isDemo && institution.serverUrl.isNotBlank() && !authToken.isNullOrBlank()
 
     val activeCheckpoint = portalState.adminActiveCheckpoint
+    var scanDirection by remember { mutableStateOf("entry") }
     var torchEnabled by remember { mutableStateOf(false) }
     var latestScan by remember { mutableStateOf(portalState.adminGateScans.firstOrNull()) }
     var latestResolved by remember { mutableStateOf<ResolvedScannedStudent?>(null) }
@@ -1162,6 +1309,8 @@ private fun AdminGateScannerPage(
     ) {
         if (rawId.isBlank() && explicitEmail.isBlank()) return
         scope.launch {
+            val scannedAtIso = currentIsoUtcTimestamp()
+            val clientScanId = generateKoClientUuid()
             val resolved = resolveScannedStudent(
                 rawValue = rawId,
                 formatLabel = formatLabel,
@@ -1171,31 +1320,58 @@ private fun AdminGateScannerPage(
                 authToken = authToken,
             ) ?: return@launch
 
+            val serverLogged = if (isLive && platformActions.isNetworkAvailable()) {
+                recordGateScanOnServer(
+                    serverUrl = institution.serverUrl,
+                    token = authToken.orEmpty(),
+                    studentId = resolved.studentId,
+                    email = resolved.email,
+                    direction = scanDirection,
+                    gateLabel = checkpoint.gateLabel,
+                    checkpointType = checkpoint.name.lowercase(),
+                    scannedAtIso = scannedAtIso,
+                    clientScanId = clientScanId,
+                )
+            } else {
+                null
+            }
+
             val record = GateScanRecord(
-                id = "SCAN-${100 + portalState.adminGateScans.size}",
-                studentId = resolved.studentId,
-                studentName = resolved.fullName,
+                id = clientScanId,
+                studentId = serverLogged?.studentId?.ifBlank { resolved.studentId } ?: resolved.studentId,
+                studentName = serverLogged?.fullName?.ifBlank { resolved.fullName } ?: resolved.fullName,
                 program = resolved.program,
                 gateLabel = checkpoint.gateLabel,
-                status = resolved.status,
-                note = "${resolved.note} · $formatLabel",
+                status = serverLogged?.status ?: resolved.status,
+                note = serverLogged?.note?.ifBlank { "${resolved.note} · $formatLabel" } ?: "${resolved.note} · $formatLabel",
                 timestamp = "Just now",
-                syncedToServer = resolved.syncedToServer,
+                syncedToServer = serverLogged?.syncedToServer == true,
+                direction = scanDirection,
+                clientScanId = clientScanId,
+                scannedAtIso = scannedAtIso,
             )
             portalState.addGateScan(record)
             latestScan = record
             latestResolved = resolved
-            if (isLive && !resolved.syncedToServer && mutationQueue != null) {
+            if (isLive && !record.syncedToServer && mutationQueue != null) {
                 mutationQueue.enqueue(
                     kind = OfflineMutationKind.GateScan,
-                    summary = "Gate scan: ${resolved.fullName} (${resolved.studentId}) · ${checkpoint.shortLabel}",
+                    summary = "Gate ${scanDirection}: ${resolved.fullName} (${resolved.studentId}) · ${checkpoint.shortLabel}",
                     payload = mapOf(
                         "student_id" to resolved.studentId,
                         "email" to resolved.email,
-                        "checkpoint" to checkpoint.gateLabel,
+                        "direction" to scanDirection,
+                        "gate_label" to checkpoint.gateLabel,
+                        "checkpoint_type" to checkpoint.name.lowercase(),
+                        "scanned_at" to scannedAtIso,
+                        "client_scan_id" to clientScanId,
                     ),
+                    dedupeKey = "gate:$clientScanId",
                 )
-                statusNote = "Offline — queued gate scan for ${resolved.fullName} to auto-sync when connected."
+                statusNote = "Offline — queued ${scanDirection} log for ${resolved.fullName} (captured $scannedAtIso)."
+            } else if (record.syncedToServer) {
+                statusNote = "Recorded ${scanDirection.uppercase()} for ${record.studentName} at ${checkpoint.gateLabel}."
+                silentPortalRefresh()
             }
             platformActions.performHapticFeedback(
                 when (record.status) {
@@ -1242,7 +1418,17 @@ private fun AdminGateScannerPage(
             }
         }
 
-        // Checkpoint selector
+        // Direction + Checkpoint selector
+        SettingsSectionEyebrow("Direction")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("entry" to "Gate Entry", "exit" to "Gate Exit").forEach { (dirKey, label) ->
+                KoMorphChip(
+                    label = label,
+                    selected = scanDirection == dirKey,
+                    onClick = { scanDirection = dirKey },
+                )
+            }
+        }
         SettingsSectionEyebrow("Active Checkpoint")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(AdminScanTransactionType.entries) { checkpoint ->
