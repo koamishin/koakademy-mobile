@@ -58,3 +58,28 @@ jobs:
             echo "playRelease manifest must not include REQUEST_INSTALL_PACKAGES" >&2
             exit 1
           fi
+
+  fdroid-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build F-Droid and run host tests
+        run: bash scripts/ci/gradlew_retry.sh -Pfdroid=true :sharedLogic:testAndroidHostTest :sharedUI:testAndroidHostTest :androidApp:assembleFdroidRelease --no-daemon
+      - name: Check free-software runtime and APK manifest
+        run: |
+          set -euo pipefail
+          bash scripts/ci/gradlew_retry.sh -Pfdroid=true :androidApp:dependencies --configuration fdroidReleaseRuntimeClasspath --no-daemon --no-configuration-cache > fdroid-dependencies.txt
+          APK=(androidApp/build/outputs/apk/fdroid/release/*.apk)
+          test "${#APK[@]}" -eq 1
+          bash scripts/ci/verify_fdroid_artifact.sh fdroid-dependencies.txt "${APK[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-candidate-unsigned
+          path: |
+            androidApp/build/outputs/apk/fdroid/release/*.apk
+            fdroid-dependencies.txt

@@ -1,0 +1,7 @@
+KoAkademy Mobile is a companion for institutions using the open-source, self-hosted KoAkademy academic platform. Connect to your school's server by entering its address or scanning its connection QR code. A built-in preview campus lets you explore without a school account.
+
+Students can view their schedules, grades, attendance, enrollment, curriculum progress and tuition information. Faculty can access classes, rosters, attendance and grading. Available features depend on the institution's server and your account permissions.
+
+The F-Droid build includes an offline QR/barcode scanner, local class reminders, and optional self-hosted notification polling/ntfy. Native passkeys require Android 14 or later, a compatible credential provider, and a correctly configured school server. Other supported sign-in options depend on the institution. This build does not include Firebase Messaging, native Google sign-in SDKs or an in-app APK installer.
+
+No centralized KoAkademy cloud account is necessary. For live academic data, you need an account with your institution.

@@ -105,3 +105,15 @@ Android builds split cleanly into two Gradle `distribution` flavors for both Tie
   - Android debug build / install: `./gradlew :androidApp:installDirectDebug` (or `:androidApp:installPlayDebug`)
   - Connect emulator to local KoAkademy Laravel server (`php artisan serve --host=0.0.0.0 --port=8000`): use `http://10.0.2.2:8000`.
   - iOS build/tests: open [`iosApp/`](./iosApp) in Xcode or run `./gradlew :sharedLogic:iosSimulatorArm64Test` on macOS.
+
+## License
+
+KoAkademy Mobile source code is licensed under the [GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)](LICENSE). Third-party dependencies and bundled fonts retain their respective licenses; see [FONT-LICENSES.md](FONT-LICENSES.md).
+
+## F-Droid distribution
+
+The free-software Android build uses the same multi-institution package ID, `com.koamishin.koakademy`, and supports the standard student/faculty workflows. Use:
+```sh
+./gradlew -Pfdroid=true :androidApp:assembleFdroidRelease
+```
+It omits the proprietary Google services SDKs and the direct APK self-updater. See [F-Droid build and submission notes](docs/FDROID.md) for requirements, differences, signing and verification. Inclusion in F-Droid is not yet confirmed.
