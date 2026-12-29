@@ -57,12 +57,18 @@ def wait_for(label, exact=True, seconds=90, scroll=False):
         if scroll and misses in (2, 4, 6):
             shell("input", "swipe", "540", "1750", "540", "850", "400")
         time.sleep(1)
+    pid = subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, timeout=10)
+    print("App process:", pid.stdout.decode(errors="replace").strip() or "not running", flush=True)
     raise AssertionError(f"Visible app element not found: {label}")
 
 
 def tap(label, exact=True, bottom=False, scroll=False):
     matches = wait_for(label, exact, scroll=scroll)
+    actionable = [m for m in matches if m[0].get("clickable") == "true"]
+    if actionable:
+        matches = actionable
     _, bounds = max(matches, key=lambda x: x[1][1]) if bottom else matches[0]
+    print("tap", label, bounds, flush=True)
     x1, y1, x2, y2 = bounds
     shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
     time.sleep(0.75)
@@ -105,7 +111,8 @@ try:
     shell("svc", "data", "disable")
     launch_preview(capture=True)
     tap("Student", scroll=True)
-    tap("Sign in", scroll=True)
+    wait_for("2024-00123", exact=False)
+    tap("Sign in", bottom=True, scroll=True)
     wait_for("Home")
     wait_for("Schedule")
     screenshot("04-student-home")
@@ -118,7 +125,8 @@ try:
     screenshot("06-student-grades")
     launch_preview()
     tap("Faculty", scroll=True)
-    tap("Sign in", scroll=True)
+    wait_for("F-2019-004", exact=False)
+    tap("Sign in", bottom=True, scroll=True)
     wait_for("Good day,", exact=False)
     screenshot("07-faculty-home")
     tap("Classes", bottom=True)
