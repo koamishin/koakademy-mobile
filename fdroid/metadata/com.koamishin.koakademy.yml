@@ -1,0 +1,25 @@
+Categories:
+  - Science & Education
+License: AGPL-3.0-or-later
+SourceCode: https://github.com/koamishin/koakademy-mobile
+IssueTracker: https://github.com/koamishin/koakademy-mobile/issues
+
+RepoType: git
+Repo: https://github.com/koamishin/koakademy-mobile.git
+
+Builds:
+  - versionName: 0.5.35
+    versionCode: 535
+    commit: v0.5.35
+    subdir: androidApp
+    gradle:
+      - fdroid
+    gradleprops:
+      - fdroid=true
+    prebuild:
+      - python3 ../scripts/fdroid/prepare_source.py
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 0.5.35
+CurrentVersionCode: 535
