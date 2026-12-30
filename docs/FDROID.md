@@ -34,7 +34,7 @@ CI builds both standard variants and an unsigned F-Droid release, runs FOSS-spec
 ./gradlew -Pfdroid=true :androidApp:dependencies --configuration fdroidReleaseRuntimeClasspath
 fdroid lint com.koamishin.koakademy
 fdroid scanner com.koamishin.koakademy
-fdroid build --test --force com.koamishin.koakademy
+fdroid build --test --scan-binary --stop com.koamishin.koakademy
 ```
 
 Run the last three commands in a checkout of fdroiddata containing the candidate metadata, not this app checkout. F-Droid's environment must support the pinned SDK/Gradle/Kotlin versions. A CI success is not an F-Droid acceptance or proof of reproducibility.
@@ -55,7 +55,7 @@ Do not publish a F-Droid APK alongside GitHub direct APKs under an ambiguous nam
 
 The Fastlane English listing in `fastlane/metadata/android/en-US` includes seven original emulator captures. The [prospective 0.5.35 recipe](../fdroid/metadata/com.koamishin.koakademy.yml) is pinned to the intended `v0.5.35` tag. Until that tag exists, override its `commit` field with the exact candidate commit only in a local test copy, then run metadata lint, the official source scanner and the independent build. Verify the final tag again before proposing the fdroiddata merge request.
 
-The recipe runs `scripts/fdroid/prepare_source.py` in the disposable build checkout to remove the unused Google-only sign-in/ML Kit declarations and the non-allowlisted Maven Central mirror while retaining the free-software build flavor and standard Maven Central. It checks exact expected source blocks and fails if the source changes. It neither ignores scanner findings nor changes the direct or Play builds.
+The recipe runs `scripts/fdroid/prepare_source.py` in the disposable build checkout to remove the unused Google-only sign-in/ML Kit declarations and the non-allowlisted Maven Central mirror while retaining the free-software build flavor and standard Maven Central. It checks exact expected source blocks and fails if the source changes. The disposable build also uses the build server's installed OpenJDK 21 rather than Gradle's vendor-specific downloadable daemon JDK. Use OpenJDK 21 for an independent build; do not pass `--force` or skip scans. It neither ignores scanner findings nor changes the direct or Play builds.
 
 This is a prospective recipe, not an F-Droid acceptance or published release. Confirm the F-Droid build server can resolve only permitted dependencies; do not skip or suppress scanner findings to make a build pass. If signed reproducible APKs are used, add the verified `Binaries` URL pattern and `AllowedAPKSigningKeys` per the F-Droid documentation before enabling updates. Verify that public-development/real-user eligibility is met and document distribution differences honestly.
 

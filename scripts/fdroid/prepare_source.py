@@ -41,3 +41,11 @@ remove_exact(
     "                else implementation(libs.mlkit.barcode.scanning)\n",
     1,
 )
+
+# Use the F-Droid build environment's OpenJDK 21, not a network-fetched
+# vendor-specific daemon toolchain. Direct/Play builds retain their pin.
+daemon = ROOT / "gradle/gradle-daemon-jvm.properties"
+properties = daemon.read_text(encoding="utf-8").splitlines()
+if "toolchainVendor=AZUL" not in properties or "toolchainVersion=21" not in properties:
+    raise SystemExit("Gradle daemon toolchain changed; review the F-Droid recipe")
+daemon.write_text("toolchainVersion=21\n", encoding="utf-8")
