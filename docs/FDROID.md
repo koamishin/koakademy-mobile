@@ -39,6 +39,12 @@ fdroid build --test --force com.koamishin.koakademy
 
 Run the last three commands in a checkout of fdroiddata containing the candidate metadata, not this app checkout. F-Droid's environment must support the pinned SDK/Gradle/Kotlin versions. A CI success is not an F-Droid acceptance or proof of reproducibility.
 
+### Android device smoke test and listing screenshots
+
+On 2026-12-30, [the AOSP device smoke workflow](https://github.com/koamishin/koakademy-mobile/actions/runs/52687794733) passed at source revision `a1fc1c5f7e1adb57252d65af1a81b58a7f6f7c5b`. It installed the release F-Droid APK with a disposable test-only signature on Android 15 (API 35), verified the absence of Google Play Services, Google Services Framework and Play Store, and ran with Wi-Fi and mobile data disabled. Both student and faculty preview sign-ins, first-login notification permission, the Terracotta-to-Cobalt launcher icon change, stable portal activity, relaunch without clearing app data, student schedule and grades, and faculty classes navigation passed.
+
+Seven original 1080 × 2400 PNG captures from that run are included in `fastlane/metadata/android/en-US/images/phoneScreenshots/` in listing order: student home, schedule, grades, faculty home, classes, onboarding and campus connection. They contain bundled synthetic preview data, not live institution records. The full eight-screen evidence and test result remain in the workflow artifact. No real school login, biometric passkey ceremony, physical camera or push-delivery test was performed; independent F-Droid scanner, build and reproducibility checks still remain.
+
 ## Signing and publication
 
 Prefer a reproducible developer-signed release. The package is `com.koamishin.koakademy`; the developer signing key must be the **generic KoAkademy** release key, not any school's white-label key. Never export a private key into fdroiddata. F-Droid can verify reproducible upstream APKs and apply their existing signature; otherwise F-Droid signs with its own key. A different signing certificate requires a fresh install or a separate app ID and updated server Digital Asset Links; it cannot transparently update an existing APK signed by a different key.
