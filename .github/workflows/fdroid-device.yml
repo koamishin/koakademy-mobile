@@ -64,12 +64,23 @@ jobs:
             sleep 3
           done
           timeout 10 adb shell getprop sys.boot_completed | tr -d '\r' | grep -qx 1
-          adb shell input keyevent 82
+          # sys.boot_completed can precede the launcher's first focused window.
+          # Premature injected key events caused Quickstep (not KoAkademy) ANRs.
+          sleep 15
+          adb shell wm dismiss-keyguard
           adb shell wm size 1080x2400
           adb shell wm density 420
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb shell settings put global "$scale" 0
           done
+          for attempt in $(seq 1 45); do
+            FOCUS="$(timeout 10 adb shell dumpsys window | grep 'mCurrentFocus' || true)"
+            if [[ "$FOCUS" == *com.android.launcher3* ]]; then break; fi
+            sleep 2
+          done
+          [[ "$FOCUS" == *com.android.launcher3* ]]
+          echo "Launcher focused; allowing post-configuration initialization to settle."
+          sleep 10
           APK=(androidApp/build/outputs/apk/fdroid/release/*.apk)
           test "${#APK[@]}" -eq 1
           keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/device-test.jks" -storepass android -keypass android -alias device-test -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Ephemeral Device Test"

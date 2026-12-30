@@ -102,10 +102,11 @@ def launch_preview(capture=False):
     shell("am", "force-stop", PACKAGE)
     result = shell("pm", "clear", PACKAGE)
     assert "Success" in result
+    if capture:
+        assert launcher_component().endswith("/com.example.myapplication.LauncherTerracotta")
     shell("monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     wait_for("Continue", seconds=100)
     if capture:
-        assert launcher_component().endswith("/com.example.myapplication.LauncherTerracotta")
         screenshot("01-onboarding")
     tap("Skip")
     wait_for("Try preview")
