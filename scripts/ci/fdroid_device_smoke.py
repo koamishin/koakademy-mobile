@@ -41,13 +41,40 @@ def nodes_with(root, label, exact=True):
     return matches
 
 
-def wait_for(label, exact=True, seconds=90, scroll=False):
+def accept_preview_notifications(root):
+    # Android 13+ asks on first login after a fresh data clear. Only handle the
+    # exact notification request from the system permission controller on this
+    # disposable, offline emulator; never dismiss arbitrary system dialogs.
+    controller = "com.android.permissioncontroller"
+    message = any(n.get("package") == controller
+                  and n.get("resource-id") == controller + ":id/permission_message"
+                  and n.get("text") == "Allow KoAkademy to send you notifications?"
+                  for n in root.iter("node"))
+    if not message:
+        return False
+    buttons = [n for n in root.iter("node")
+               if n.get("package") == controller
+               and n.get("resource-id") == controller + ":id/permission_allow_button"
+               and n.get("enabled") == "true" and n.get("clickable") == "true"]
+    assert len(buttons) == 1, "Expected one notification permission allow button"
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", buttons[0].get("bounds", "")))
+    assert x2 > x1 and y2 > y1
+    shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    print("Accepted Android notification permission in offline preview", flush=True)
+    return True
+
+
+def wait_for(label, exact=True, seconds=90, scroll=False, notifications=False):
     deadline = time.monotonic() + seconds
     misses = 0
     while time.monotonic() < deadline:
         try:
             root = dump()
         except (subprocess.SubprocessError, ET.ParseError):
+            time.sleep(1)
+            continue
+        if notifications and accept_preview_notifications(root):
+            notifications = False
             time.sleep(1)
             continue
         matches = nodes_with(root, label, exact)
@@ -130,7 +157,7 @@ try:
     tap("Student", scroll=True)
     wait_for("2024-00123", exact=False)
     tap("Sign in", bottom=True, scroll=True)
-    wait_for("Home")
+    wait_for("Home", notifications=True)
     wait_for("Schedule")
     assert_preview_launcher()
     screenshot("04-student-home")
@@ -151,7 +178,7 @@ try:
     tap("Faculty", scroll=True)
     wait_for("F-2019-004", exact=False)
     tap("Sign in", bottom=True, scroll=True)
-    wait_for("Good day,", exact=False)
+    wait_for("Good day,", exact=False, notifications=True)
     assert_preview_launcher()
     screenshot("07-faculty-home")
     tap("Classes", bottom=True)
