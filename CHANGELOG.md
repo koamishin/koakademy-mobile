@@ -7,6 +7,15 @@ Release notes on GitHub Releases are automatically generated from the matching s
 
 ## [Unreleased]
 
+## [v0.5.35] - 2026-12-30
+
+### Bug Fixes
+- Keep the signed-in Android portal task open when changing the launcher icon; relaunch via the new icon retains the session.
+
+### Build & CI
+- Verify both offline student and faculty preview roles on Android 15 without Google services, including real schedule, grades and classes screens.
+- Include seven genuine Fastlane screenshots and prepare F-Droid's independent build recipe with narrowly scoped source cleanup.
+
 ## [v0.5.34] - 2026-12-30
 
 ### What's New
@@ -378,7 +387,8 @@ Release notes on GitHub Releases are automatically generated from the matching s
 ### What's New
 - Initial release of **KoAkademy Mobile** — Compose Multiplatform Android companion for KoAkademy with Student & Faculty live sync, offline cache, Find Your School discovery, capability gating, and two-tier white-label branding.
 
-[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.27...HEAD
+[Unreleased]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.35...HEAD
+[v0.5.35]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.34...v0.5.35
 [v0.5.27]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.26...v0.5.27
 [v0.5.26]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.25...v0.5.26
 [v0.5.25]: https://github.com/koamishin/koakademy-mobile/compare/v0.5.24...v0.5.25
