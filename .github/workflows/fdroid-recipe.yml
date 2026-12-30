@@ -68,6 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/fdroid-recipe"
+          # fdroidserver 2.4.6 obtains SOURCE_DATE_EPOCH before initializing
+          # its source checkout. Seed the pristine source at the pinned SHA.
+          git clone --no-checkout https://github.com/koamishin/koakademy-mobile.git build/com.koamishin.koakademy
+          git -C build/com.koamishin.koakademy checkout --detach "$(cat candidate-revision.txt)"
+          test "$(git -C build/com.koamishin.koakademy rev-parse HEAD)" = "$(cat candidate-revision.txt)"
+          test -z "$(git -C build/com.koamishin.koakademy status --porcelain)"
           fdroid build --test --scan-binary --stop --verbose com.koamishin.koakademy 2>&1 | tee build.log
           APK=(tmp/com.koamishin.koakademy_*.apk)
           test "${#APK[@]}" -eq 1
