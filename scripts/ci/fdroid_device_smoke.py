@@ -83,6 +83,21 @@ def screenshot(name):
     print("captured", name, flush=True)
 
 
+def launcher_component():
+    return shell("cmd", "package", "resolve-activity", "--brief",
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                 "-p", PACKAGE).splitlines()[-1]
+
+
+def assert_preview_launcher():
+    component = launcher_component()
+    assert component.endswith("/com.example.myapplication.LauncherCobalt"), component
+    foreground = shell("dumpsys", "activity", "activities")
+    assert any("MainActivity" in line and PACKAGE in line for line in foreground.splitlines()
+               if "mResumedActivity" in line or "topResumedActivity" in line), "Portal activity is not resumed"
+    print("Cobalt launcher alias selected; stable MainActivity remains foreground", flush=True)
+
+
 def launch_preview(capture=False):
     shell("am", "force-stop", PACKAGE)
     result = shell("pm", "clear", PACKAGE)
@@ -90,6 +105,7 @@ def launch_preview(capture=False):
     shell("monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     wait_for("Continue", seconds=100)
     if capture:
+        assert launcher_component().endswith("/com.example.myapplication.LauncherTerracotta")
         screenshot("01-onboarding")
     tap("Skip")
     wait_for("Try preview")
@@ -115,7 +131,14 @@ try:
     tap("Sign in", bottom=True, scroll=True)
     wait_for("Home")
     wait_for("Schedule")
+    assert_preview_launcher()
     screenshot("04-student-home")
+    # Return via the new drawer alias, without clearing or restarting app data.
+    shell("input", "keyevent", "KEYCODE_HOME")
+    shell("monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    wait_for("Home")
+    wait_for("Schedule")
+    assert_preview_launcher()
     tap("Schedule", bottom=True)
     wait_for("Schedule")
     wait_for("Day", scroll=False)
@@ -128,12 +151,13 @@ try:
     wait_for("F-2019-004", exact=False)
     tap("Sign in", bottom=True, scroll=True)
     wait_for("Good day,", exact=False)
+    assert_preview_launcher()
     screenshot("07-faculty-home")
     tap("Classes", bottom=True)
     wait_for("Classes & schedule")
     screenshot("08-faculty-classes")
     print("PASS: offline onboarding, both preview logins and student/faculty screen navigation.", flush=True)
-    (OUT / "result.txt").write_text("PASS: AOSP API 35 without Google services; installed release APK with disposable test signature; offline onboarding, student/faculty preview sign-in, schedule, grades and classes screens. Live school login, real biometrics and camera not exercised.\n")
+    (OUT / "result.txt").write_text("PASS: AOSP API 35 without Google services; installed release APK with disposable test signature; offline onboarding, student/faculty preview sign-in, Cobalt launcher switch and relaunch, schedule, grades and classes screens. Live school login, real biometrics and camera not exercised.\n")
 except Exception as exc:
     print(f"FAIL: {exc}", flush=True)
     (OUT / "result.txt").write_text(f"FAIL: {exc}\n")

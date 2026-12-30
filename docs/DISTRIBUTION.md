@@ -163,7 +163,7 @@ Android enforces strict security rules on compiled launcher manifests, so KoAkad
 |---|---|---|
 | **In-app Branding & Material 3 Palette** | **Exact school name**, short code, support contact, capability pills, and full Material 3 color scheme generated from `primary_color`. | `InstitutionConfig.kt` + `Theme.kt` (`dynamicSchoolSeed`) |
 | **Android Recents Task Switcher** | Updates the app switcher title to the **exact arbitrary `institution.name`** (e.g., `St. Jude College`) and renders a school-colored monogram bitmap icon. | `Activity.setTaskDescription(...)` in `PlatformActions.android.kt` |
-| **App Drawer Launcher Icon** | Automatically switches the installed app drawer icon to the closest hue-matched adaptive crest (**Terracotta**, **Emerald**, **Cobalt**, **Plum**, or **Amber**) without closing the app (`DONT_KILL_APP`). | 5 `<activity-alias>` entries in `AndroidManifest.xml` + `PackageManager.setComponentEnabledSetting` |
+| **App Drawer Launcher Icon** | Automatically switches the installed app drawer icon to the closest hue-matched adaptive crest (**Terracotta**, **Emerald**, **Cobalt**, **Plum**, or **Amber**) without closing the portal task. | 5 `<activity-alias>` entries targeting a separate no-display `LauncherEntryActivity`; the stable `MainActivity` owns the portal task, while `PackageManager.setComponentEnabledSetting` switches the drawer icon. |
 | **Pinned Home Screen App Icon** | Places a real Home Screen shortcut using a dynamically rendered adaptive icon (exact `primary_color` + `short_name` monogram) and the **exact arbitrary `institution.name`** as its label. | `ShortcutManager.requestPinShortcut(...)` |
 | **Home Screen Glance Widget** | Header dynamically displays `<INSTITUTION NAME> · UP NEXT` or `<INSTITUTION NAME> · TEACHING` and refreshes on default server changes. | `KoAkademyWidget.kt` + `KoAkademyWidgetReceiver` |
 
@@ -202,7 +202,7 @@ Property reference (`androidApp/build.gradle.kts`):
 
 To replace the default academic crest foreground/backgrounds for a Tier 2 build:
 - Override `androidApp/src/main/res/drawable/ic_koakademy_launcher_fg.xml` and `ic_launcher_bg_*.xml` (or supply a custom `res` overlay in a CI build step) without modifying Kotlin files in `:sharedLogic` or `:sharedUI`.
-- Because `androidApp/src/main/AndroidManifest.xml` declares launcher aliases with explicit class names (`com.example.myapplication.LauncherTerracotta`, etc.) targeting `.MainActivity`, Gradle builds cleanly for any custom `applicationId`.
+- Because `androidApp/src/main/AndroidManifest.xml` declares launcher aliases with explicit class names (`com.example.myapplication.LauncherTerracotta`, etc.) targeting `.LauncherEntryActivity`, which forwards to `.MainActivity` in its own task, Gradle builds cleanly for any custom `applicationId`.
 
 ### 4.3 Build Signed White-Label APKs / App Bundles
 
