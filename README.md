@@ -1,6 +1,24 @@
 # KoAkademy Mobile
 
-First-party mobile companion for **[KoAkademy](https://github.com/koamishin/koakademy)** — the open-source self-hosted academic management platform for enrollment, schedules, grading, attendance, and finance. Built with Kotlin Multiplatform and **Material 3 Expressive** targeting Android (`minSdk` 30) and iOS.
+First-party mobile companion for **[KoAkademy](https://github.com/yukazakiri/koakademy)** — the open-source self-hosted academic management platform for enrollment, schedules, grading, attendance, and finance. Built with Kotlin Multiplatform and **Material 3 Expressive** targeting Android (`minSdk` 30) and iOS.
+
+[Download for Android](https://github.com/koamishin/koakademy-mobile/releases/latest) · [Project website](https://koakademy.koamishin.com/) · [Server](https://github.com/yukazakiri/koakademy) · [Windows desktop](https://github.com/koamishin/koakademy-desktop) · [Report an issue](https://github.com/koamishin/koakademy-mobile/issues)
+
+## Try it without a school account
+
+1. Download the official `KoAkademy-<version>.apk` from [GitHub Releases](https://github.com/koamishin/koakademy-mobile/releases/latest) on Android 11 or newer.
+2. Open the app and choose **Continue with built-in preview campus**.
+3. Use a [preview student or faculty account](#preview-demo-accounts-when-not-connected-to-a-live-server) to explore schedules, grades, tuition information and classes using fictional campus data.
+
+<div align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" alt="Student home in the built-in preview campus" width="205" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" alt="Student schedule in the built-in preview campus" width="205" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" alt="Faculty home in the built-in preview campus" width="205" />
+</div>
+
+*Actual Android screenshots with synthetic data. The normal Android APK is available on GitHub; inclusion in the main F-Droid repository has not been approved.*
+
+For a real institution, connect only to the compatible KoAkademy server provided by your school. Schools evaluating the beta should start with isolated, fictional data.
 
 ---
 
@@ -44,7 +62,7 @@ First-party mobile companion for **[KoAkademy](https://github.com/koamishin/koak
 KoAkademy supports a **Two-Tier Distribution Model** so every campus gets automatic upstream app updates while customizing branding and backend features.
 
 ### Option A — Tier 1: Use the Official KoAkademy App (Recommended)
-Schools self-hosting KoAkademy (`C:\Users\MIS\koakademy`) **do not fork mobile code or manage app-store accounts**:
+Schools self-hosting [KoAkademy Server](https://github.com/yukazakiri/koakademy) **do not fork mobile code or manage app-store accounts**:
 
 1. **Public Bootstrap Endpoint (`/api/v1/public/mobile-config`):**
    - Copy [`docs/laravel-companion/PublicMobileConfigController.php`](./docs/laravel-companion/PublicMobileConfigController.php) into your Laravel app and register the route from [`docs/laravel-companion/mobile-routes.php`](./docs/laravel-companion/mobile-routes.php).
